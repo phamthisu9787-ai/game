@@ -30,8 +30,19 @@ export const CanvasIconButton: React.FC<CanvasIconButtonProps> = ({
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = size * dpr;
     canvas.height = size * dpr;
+    let lastDraw = 0;
+    const frameInterval = hovered ? 33 : 66;
 
-    const draw = (now: number) => {
+    const baseColor =
+      variant === 'rage'
+        ? '#F59E0B'
+        : variant === 'passive'
+          ? '#38BDF8'
+          : accentColor || '#38BDF8';
+    const secColor =
+      variant === 'rage' ? '#EF4444' : variant === 'passive' ? '#818CF8' : '#0EA5E9';
+
+    const drawFrame = (now: number) => {
       const t = now * 0.001;
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -41,22 +52,14 @@ export const CanvasIconButton: React.FC<CanvasIconButtonProps> = ({
       const cy = size * 0.5;
       const r = size * 0.42;
 
-      const baseColor =
-        variant === 'rage'
-          ? '#F59E0B'
-          : variant === 'passive'
-            ? '#38BDF8'
-            : accentColor || '#38BDF8';
-      const secColor =
-        variant === 'rage' ? '#EF4444' : variant === 'passive' ? '#818CF8' : '#0EA5E9';
-
-      // Glowing canvas button plate
-      const bgGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
-      bgGrad.addColorStop(0, hovered ? `${baseColor}55` : `${baseColor}2A`);
-      bgGrad.addColorStop(1, '#0B0F1A');
-      ctx.fillStyle = bgGrad;
+      // Glowing canvas button plate (concentric fill instead of per-frame radial gradient)
+      ctx.fillStyle = '#0B0F1A';
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = hovered ? `${baseColor}44` : `${baseColor}22`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.84, 0, Math.PI * 2);
       ctx.fill();
 
       // Rotating dashed outer ring
@@ -76,7 +79,6 @@ export const CanvasIconButton: React.FC<CanvasIconButtonProps> = ({
       ctx.save();
       ctx.translate(cx, cy);
       if (variant === 'passive') {
-        // Sparking orbital diamond / passive core
         const pulse = 1 + Math.sin(t * 4) * 0.08;
         ctx.scale(pulse, pulse);
         ctx.fillStyle = baseColor;
@@ -90,20 +92,14 @@ export const CanvasIconButton: React.FC<CanvasIconButtonProps> = ({
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Orbiting dot
         const a = t * 3;
         ctx.fillStyle = secColor;
         ctx.beginPath();
         ctx.arc(Math.cos(a) * 10, Math.sin(a) * 10, 2.2, 0, Math.PI * 2);
         ctx.fill();
       } else if (variant === 'rage') {
-        // Stylized Rage Flame emblem
         const flicker = Math.sin(t * 9) * 1.1;
-        const fGrad = ctx.createLinearGradient(0, -10, 0, 9);
-        fGrad.addColorStop(0, '#FEF08A');
-        fGrad.addColorStop(0.55, '#F59E0B');
-        fGrad.addColorStop(1, '#DC2626');
-        ctx.fillStyle = fGrad;
+        ctx.fillStyle = '#F59E0B';
         ctx.beginPath();
         ctx.moveTo(0, -10 + flicker * 0.5);
         ctx.quadraticCurveTo(8, -2, 6, 6);
@@ -111,12 +107,15 @@ export const CanvasIconButton: React.FC<CanvasIconButtonProps> = ({
         ctx.quadraticCurveTo(-8, -2, 0, -10 + flicker * 0.5);
         ctx.closePath();
         ctx.fill();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(0, 2.5, 3.6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(0, 3, 2.6, 0, Math.PI * 2);
+        ctx.arc(0, 3, 2.2, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Crisp Play triangle inside energy crescent (skill preview)
         const pulse = hovered ? 1.1 : 1 + Math.sin(t * 3.5) * 0.05;
         ctx.scale(pulse, pulse);
         ctx.fillStyle = hovered ? '#FFFFFF' : baseColor;
@@ -132,11 +131,17 @@ export const CanvasIconButton: React.FC<CanvasIconButtonProps> = ({
       }
       ctx.restore();
       ctx.restore();
-
-      raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
+    drawFrame(performance.now());
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden || now - lastDraw < frameInterval) return;
+      lastDraw = now;
+      drawFrame(now);
+    };
+
+    raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [variant, accentColor, hovered, size]);
 

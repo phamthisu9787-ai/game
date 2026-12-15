@@ -95,32 +95,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 max-w-6xl mx-auto flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
-        <div className="flex items-center gap-4">
+    <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-6 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-6xl mx-auto flex flex-col gap-4 sm:gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-800">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <button
             onClick={() => {
               soundEngine.playSfx('click');
               onBack();
             }}
-            className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             Back
           </button>
-          <div>
-            <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
               Settings & Controls
             </h1>
-            <p className="text-xs text-slate-400">
-              Tùy chỉnh phím P1/P2 chống xung đột, âm thanh và chất lượng đồ họa
+            <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+              Nút bấm Mobile, âm thanh, đồ họa &amp; phím tắt
             </p>
           </div>
         </div>
 
         <button
           onClick={resetKeys}
-          className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-xs font-semibold text-amber-400 transition-colors"
+          className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-xs font-semibold text-amber-400 transition-colors shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           Reset Phím Mặc Định
@@ -133,15 +133,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* P1 & P2 Keybindings */}
-        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        {/* P1 & P2 Keybindings (Shown second on mobile so Mobile Touch & Audio/Visuals appear first) */}
+        <div className="order-2 lg:order-1 lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
           {([0, 1] as const).map((pIdx) => {
             const keys = pIdx === 0 ? settings.p1Keys : settings.p2Keys;
             return (
               <div
                 key={pIdx}
-                className="bg-[#141824] border border-slate-800 rounded-xl p-4 space-y-2.5"
+                className="bg-[#141824] border border-slate-800 rounded-xl p-4 space-y-2"
               >
                 <h2
                   className={`font-display text-xl font-bold uppercase pb-2 border-b border-slate-800 ${
@@ -156,12 +156,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   return (
                     <div
                       key={action}
-                      className="flex items-center justify-between text-xs py-1"
+                      className="flex items-center justify-between text-xs py-0.5 min-h-[40px]"
                     >
                       <span className="text-slate-300">{label}</span>
                       <button
                         onClick={() => setListening({ player: pIdx, action })}
-                        className={`min-w-[84px] px-2.5 py-1.5 rounded font-mono-num font-bold border transition-colors ${
+                        className={`min-w-[88px] min-h-[38px] px-2.5 rounded font-mono-num font-bold border transition-colors ${
                           isListening
                             ? 'bg-amber-500 border-amber-400 text-slate-950'
                             : 'bg-[#0F131F] border-slate-700 text-white hover:border-slate-500'
@@ -177,9 +177,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           })}
         </div>
 
-        {/* Visuals & Audio */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 space-y-4">
+        {/* Visuals, Audio & Mobile Touch Controls (Shown first on mobile) */}
+        <div className="order-1 lg:order-2 lg:col-span-5 space-y-4 sm:space-y-5">
+          <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3 sm:space-y-4">
             <h2 className="font-display text-xl font-bold uppercase text-white pb-2 border-b border-slate-800">
               Visuals & Gameplay
             </h2>
@@ -195,7 +195,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               return (
                 <label
                   key={item.key}
-                  className="flex items-center justify-between text-sm text-slate-200 cursor-pointer"
+                  className="flex items-center justify-between min-h-[40px] text-sm text-slate-200 cursor-pointer gap-3"
                 >
                   <span>{item.label}</span>
                   <input
@@ -204,7 +204,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     onChange={(e) =>
                       onChange({ ...settings, [k]: e.target.checked })
                     }
-                    className="accent-amber-500 w-4 h-4"
+                    className="accent-amber-500 w-5 h-5 shrink-0"
                   />
                 </label>
               );
@@ -219,7 +219,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <button
                     key={q}
                     onClick={() => onChange({ ...settings, graphicsQuality: q })}
-                    className={`py-2 text-xs font-semibold rounded capitalize border ${
+                    className={`min-h-[40px] text-xs font-semibold rounded capitalize border ${
                       settings.graphicsQuality === q
                         ? 'bg-sky-500 border-sky-400 text-slate-950'
                         : 'bg-[#0F131F] border-slate-800 text-slate-300'
@@ -232,12 +232,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           </div>
 
-          <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 space-y-4">
+          <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3 sm:space-y-4">
             <h2 className="font-display text-xl font-bold uppercase text-white pb-2 border-b border-slate-800">
               Audio Settings
             </h2>
 
-            <label className="flex items-center justify-between text-sm text-slate-200 cursor-pointer">
+            <label className="flex items-center justify-between min-h-[40px] text-sm text-slate-200 cursor-pointer">
               <span>Bật âm thanh</span>
               <input
                 type="checkbox"
@@ -245,7 +245,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 onChange={(e) =>
                   onChange({ ...settings, soundEnabled: e.target.checked })
                 }
-                className="accent-emerald-500 w-4 h-4"
+                className="accent-emerald-500 w-5 h-5"
               />
             </label>
 
@@ -291,13 +291,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
             <button
               onClick={() => onChange(structuredClone(DEFAULT_SETTINGS))}
-              className="w-full py-2 text-xs font-semibold text-slate-300 bg-[#0F131F] hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors"
+              className="w-full min-h-[42px] text-xs font-semibold text-slate-300 bg-[#0F131F] hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors"
             >
               Khôi phục toàn bộ cài đặt mặc định
             </button>
           </div>
 
-          <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 space-y-4">
+          <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h2 className="font-display text-xl font-bold uppercase text-white">
                 Mobile Touch Controls
@@ -309,13 +309,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
                   })
                 }
-                className="text-[11px] font-semibold text-amber-400 hover:text-amber-300"
+                className="text-xs font-semibold text-amber-400 hover:text-amber-300 min-h-[36px] px-2"
               >
                 Reset vị trí
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="text-slate-200">Kiểu di chuyển</span>
               <div className="flex items-center gap-1 p-1 bg-[#0F131F] border border-slate-800 rounded-lg">
                 {(['joystick', 'arrows'] as const).map((mode) => (
@@ -327,7 +327,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         touchControls: { ...settings.touchControls, moveMode: mode },
                       })
                     }
-                    className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                    className={`px-3 min-h-[36px] rounded text-xs font-semibold transition-colors ${
                       settings.touchControls.moveMode === mode
                         ? 'bg-sky-500 text-slate-950'
                         : 'text-slate-300 hover:text-white'

@@ -19,6 +19,7 @@ export interface ActiveHitbox {
   forceCrit?: boolean;
   castId?: number;
   hitMinionIds?: string[];
+  hitFighterIndices?: number[];
 }
 
 export interface ActiveBeam {
@@ -32,6 +33,9 @@ export interface ActiveBeam {
   color: string;
   skillId: string;
   castId?: number;
+  startedAt?: number;
+  clashLocked?: boolean;
+  clashResolved?: boolean;
 }
 
 export interface FighterSnapshot {
@@ -42,7 +46,9 @@ export interface FighterSnapshot {
 }
 
 export interface FighterEntity {
-  index: 0 | 1;
+  index: number;
+  team: 0 | 1;
+  playerName?: string;
   def: CharacterDef;
   x: number;
   y: number;
@@ -65,8 +71,18 @@ export interface FighterEntity {
   jumpForce: number;
   weight: number;
   cdrFactor: number; // e.g., 0.9 = 10% CDR
+  dashCdrFactor: number;
   rageGainFactor: number;
   statusResistFactor: number;
+  lifestealPct: number;
+  thornReflectPct: number;
+  critDamageBonus: number;
+  hpRegenPerSec: number;
+  antiHealPct: number;
+  armorPiercePct: number;
+  executeDmgPct: number;
+  skillDmgPct: number;
+  startingRage: number;
 
   // Rage
   rage: number; // 0..100
@@ -112,8 +128,13 @@ export interface FighterEntity {
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
+  poisonTimer: number;
+  poisonDps: number;
+  sleepTimer: number;
   freezeTimer: number;
   timeStopTimer: number;
+  antiHealTimer: number;
+  antiHealFactor: number;
 
   // Character-Specific Mechanics
   tankerTimer: number; // BảoC V
@@ -127,7 +148,8 @@ export interface FighterEntity {
   rollingTimer: number; // BảoC X
   shadowExecTimer: number; // Ninja V delayed assassination
   shadowExecCastId: number;
-  milkCharge: number; // Bò Chiến Binh X hold (0..5)
+  milkCharge: number; // Bò Chiến Binh X hold (0..2)
+  boBeamLockTimer: number; // Bò Chiến Binh 5s skill lock after firing Beam Sữa
   activeBeam: ActiveBeam | null;
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
   skillHitCounts: Record<string, number>;
@@ -140,9 +162,10 @@ export interface FighterEntity {
   history: FighterSnapshot[];
   lastHitTakenTime: number;
   seraphinaRegenAccum: number;
-  infinityTimer: number; // Gojo Limitless 10s shield when HP < 10%
+  infinityTimer: number; // Gojo Limitless 2s shield when HP < 10%
   infinityUsedThisRound: boolean;
   gojoContactCooldown: number;
+  gojoDomainUnlockAnnounced: boolean;
   sukunaDashComboTimer: number;
   sukunaCounterTimer: number;
   sukunaBarrageTimer: number;
@@ -155,6 +178,37 @@ export interface FighterEntity {
   vineAngle: number;
   vineAngularVel: number;
   vineCooldown: number;
+  wallClingSide: -1 | 0 | 1;
+  wallStamina: number;
+  wallClingDuration: number;
+  wallCooldown: number;
+  xiBeoFoodTimer: number;
+  xiBeoSlamActive: boolean;
+  xiBeoSlamHitAny: boolean;
+  baocSlamActive: boolean;
+  baocSlamCastId: number;
+  baocSlamHitAny: boolean;
+  xiBeoBlinkTimer: number;
+  xiBeoBlinkRemaining: number;
+  xiBeoBlinkCastId: number;
+  bananaPeelTimer: number;
+  bananaBodyMissing: boolean;
+  bananaBowTimer: number;
+  bananaBallTimer: number;
+  bananaBallCastId: number;
+  greenBananaTimer: number;
+  bananaBunchActive: boolean;
+  bananaBunchDepleted: boolean;
+  bananaPeelArmorTimer: number;
+  strangeIllusionTimer: number;
+  strangeIllusionCenterX: number;
+  strangeIllusionCenterY: number;
+  strangeIllusionStartY: number;
+  strangeIllusionTargetIdx: number;
+  strangeIllusionTeleportStep: number;
+  strangeIllusionTick: number;
+  strangeIllusionCastId: number;
+  strangeSuspendedTimer: number;
 
   // Match Stats
   roundsWon: number;

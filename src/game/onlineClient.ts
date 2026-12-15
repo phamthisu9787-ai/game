@@ -6,6 +6,7 @@ import {
   OnlineRole,
   OnlineRoomRules,
   OnlineRoomState,
+  OnlineTeamSlot,
   PublicRoomSummary,
   RemoteInputPacket,
   RoomVisibility,
@@ -79,8 +80,14 @@ class OnlineClientService {
     if (this.state.memberId && room.host.id === this.state.memberId) {
       return 'host';
     }
-    if (this.state.memberId && room.activeChallengerId === this.state.memberId) {
-      return 'guest';
+    if (this.state.memberId) {
+      const seated = [...(room.teamRed || []), ...(room.teamBlue || [])];
+      if (seated.some((p) => p.id === this.state.memberId)) {
+        return 'guest';
+      }
+      if (room.activeChallengerId === this.state.memberId) {
+        return 'guest';
+      }
     }
     if (this.state.role === 'host') return 'host';
     return 'spectator';
@@ -270,6 +277,7 @@ class OnlineClientService {
     maxPlayers?: number;
     autoRotateWinner?: boolean;
     characterId: string;
+    characterLevel?: number;
     accessories: string[];
     accessoryLevels: Record<string, number>;
     rules?: Partial<OnlineRoomRules>;
@@ -295,6 +303,7 @@ class OnlineClientService {
     code: string;
     name: string;
     characterId: string;
+    characterLevel?: number;
     accessories: string[];
     accessoryLevels: Record<string, number>;
   }): Promise<AckResponse> {
@@ -310,7 +319,10 @@ class OnlineClientService {
           this.lastSnapshotCache = res.lastSnapshot || null;
           this.emitState();
 
-          if (res.room.status === 'playing' && res.room.guest) {
+          if (
+            res.room.status === 'playing' &&
+            ((res.room.teamRed?.length && res.room.teamBlue?.length) || res.room.guest)
+          ) {
             this.dispatchCustom('room:match_start', res.room);
           }
         }
@@ -322,6 +334,7 @@ class OnlineClientService {
   public updateSelection(payload: {
     name?: string;
     characterId?: string;
+    characterLevel?: number;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): void {
@@ -347,6 +360,15 @@ class OnlineClientService {
 
   public setChallenger(memberId: string): void {
     this.ensureConnected().emit('room:set_challenger', { memberId });
+  }
+
+  public async switchTeam(targetTeam: OnlineTeamSlot): Promise<AckResponse> {
+    const socket = this.ensureConnected();
+    return new Promise((resolve) => {
+      socket.emit('room:switch_team', { targetTeam }, (res: AckResponse) => {
+        resolve(res || { ok: false, error: 'Không thể đổi đội.' });
+      });
+    });
   }
 
   public sendChat(text: string): void {

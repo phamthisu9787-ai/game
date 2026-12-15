@@ -80,10 +80,14 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
     let last = performance.now();
 
     const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (document.hidden) {
+        last = now;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       engine.stepSkillPreview(dt, canvas.width, canvas.height);
-      raf = requestAnimationFrame(tick);
     };
 
     raf = requestAnimationFrame(tick);
@@ -123,33 +127,33 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-[#141824] border border-slate-700 rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl"
+        className="bg-[#141824] border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 bg-[#0F131F]">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-800 bg-[#0F131F]">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400 truncate">
               {headerSubtitle}
             </div>
-            <h3 className="font-display text-2xl font-bold uppercase text-white leading-tight">
+            <h3 className="font-display text-xl sm:text-2xl font-bold uppercase text-white leading-tight truncate">
               {headerTitle}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors shrink-0"
             aria-label="Đóng"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 bg-[#0B0D14]">
+        <div className="p-3 sm:p-4 bg-[#0B0D14]">
           <div className="relative rounded-xl overflow-hidden border border-slate-800 bg-black">
             <canvas
               ref={canvasRef}
@@ -157,7 +161,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
               height={320}
               className="w-full h-auto block"
             />
-            <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2">
+            <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-black/70 border border-slate-700 text-[11px] font-mono-num text-slate-200 flex items-center gap-1">
                 <Play className="w-3 h-3 text-sky-400" />
                 AUTO-LOOP
@@ -171,13 +175,13 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
           </div>
         </div>
 
-        <div className="px-5 py-4 space-y-3 border-t border-slate-800">
+        <div className="px-4 sm:px-5 py-3.5 space-y-3 border-t border-slate-800">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onChangeTarget({ kind: 'passive' })}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                className={`flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-xs font-semibold border transition-colors ${
                   target.kind === 'passive'
                     ? 'bg-sky-500 border-sky-400 text-slate-950'
                     : 'bg-[#0F131F] border-slate-700 text-sky-300 hover:border-sky-500/60'
@@ -193,7 +197,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
                     key={sk.id}
                     type="button"
                     onClick={() => onChangeTarget({ kind: 'skill', slot: idx as 0 | 1 | 2 })}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    className={`px-2.5 min-h-[36px] rounded-lg text-xs font-semibold border transition-colors ${
                       active
                         ? 'bg-sky-500 border-sky-400 text-slate-950'
                         : 'bg-[#0F131F] border-slate-700 text-slate-300 hover:border-slate-500'
@@ -206,7 +210,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeTarget({ kind: 'rage' })}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                className={`flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-xs font-semibold border transition-colors ${
                   target.kind === 'rage'
                     ? 'bg-amber-500 border-amber-400 text-slate-950'
                     : 'bg-[#0F131F] border-slate-700 text-amber-400 hover:border-amber-500/60'
@@ -222,7 +226,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
                 <button
                   type="button"
                   onClick={onToggleRage}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  className={`flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg text-xs font-semibold border transition-colors ${
                     isRage
                       ? 'bg-amber-500 border-amber-400 text-slate-950'
                       : 'bg-[#0F131F] border-slate-700 text-amber-400 hover:border-amber-500/60'
@@ -237,7 +241,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
                 onClick={() =>
                   engineRef.current?.configureSkillPreview(charId, activeSlot, effectiveRage, target.kind)
                 }
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white transition-colors"
+                className="flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Replay

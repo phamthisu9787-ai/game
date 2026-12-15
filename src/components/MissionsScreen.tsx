@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Calendar, CalendarRange, Check, Coins, Gift } from 'lucide-react';
-import { DAILY_MISSIONS, WEEKLY_MISSIONS, syncMissionPeriods } from '../game/missions';
+import {
+  getDailyMissions,
+  getWeeklyMissions,
+  MISSION_TYPE_POOL,
+  syncMissionPeriods,
+} from '../game/missions';
 import { soundEngine } from '../game/audio';
 import { MissionFrequency, MissionState } from '../game/types';
 
@@ -25,7 +30,10 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   const [filter, setFilter] = useState<MissionFilter>('all');
   const synced = syncMissionPeriods(missions);
 
-  const list = tab === 'daily' ? DAILY_MISSIONS : WEEKLY_MISSIONS;
+  const dailyList = getDailyMissions(synced.dailyPeriodKey);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
+
+  const list = tab === 'daily' ? dailyList : weeklyList;
   const progressMap = tab === 'daily' ? synced.dailyProgress : synced.weeklyProgress;
   const claimedList = tab === 'daily' ? synced.dailyClaimed : synced.weeklyClaimed;
 
@@ -34,10 +42,10 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   );
   const completedCountInTab = list.filter((m) => claimedList.includes(m.id)).length;
 
-  const dailyClaimableCount = DAILY_MISSIONS.filter(
+  const dailyClaimableCount = dailyList.filter(
     (m) => (synced.dailyProgress[m.id] || 0) >= m.target && !synced.dailyClaimed.includes(m.id)
   ).length;
-  const weeklyClaimableCount = WEEKLY_MISSIONS.filter(
+  const weeklyClaimableCount = weeklyList.filter(
     (m) => (synced.weeklyProgress[m.id] || 0) >= m.target && !synced.weeklyClaimed.includes(m.id)
   ).length;
 
@@ -65,32 +73,32 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
     });
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 max-w-6xl mx-auto flex flex-col gap-5">
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
-        <div className="flex items-center gap-4">
+    <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-6 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] max-w-6xl mx-auto flex flex-col gap-4 sm:gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-slate-800">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
           <button
             onClick={() => {
               soundEngine.playSfx('click');
               onBack();
             }}
-            className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             Back
           </button>
-          <div>
-            <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
-              Missions & Rewards ({DAILY_MISSIONS.length + WEEKLY_MISSIONS.length})
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
+              Missions ({dailyList.length + weeklyList.length})
             </h1>
-            <p className="text-xs text-slate-400">
-              25 nhiệm vụ ngày + 25 nhiệm vụ tuần — tính tiến độ khi đấu 1P vs Bot (Normal trở lên)
+            <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+              Xoay vòng từ {MISSION_TYPE_POOL.length} nhiệm vụ · Thưởng 10–100 Xu (Bot Normal+)
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 px-4 py-2 bg-[#141824] border border-slate-800 rounded-lg">
+        <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824] border border-slate-800 rounded-lg shrink-0">
           <Coins className="w-4 h-4 text-amber-400" />
-          <span className="font-mono-num text-base font-bold text-amber-300">
+          <span className="font-mono-num text-sm sm:text-base font-bold text-amber-300">
             {coins.toLocaleString()}
           </span>
         </div>
@@ -98,21 +106,21 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
 
       {/* Tabs + Filters + Claim All */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg w-full sm:w-auto">
             <button
               onClick={() => {
                 soundEngine.playSfx('click');
                 setTab('daily');
               }}
-              className={`px-4 py-2 text-sm font-semibold rounded-md transition-colors flex items-center gap-2 ${
+              className={`px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 sm:gap-2 ${
                 tab === 'daily'
                   ? 'bg-amber-500 text-slate-950'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              <Calendar className="w-4 h-4" />
-              Hàng Ngày ({DAILY_MISSIONS.length})
+              <Calendar className="w-4 h-4 shrink-0" />
+              Hàng Ngày ({dailyList.length})
               {dailyClaimableCount > 0 && (
                 <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
                   {dailyClaimableCount}
@@ -124,14 +132,14 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                 soundEngine.playSfx('click');
                 setTab('weekly');
               }}
-              className={`px-4 py-2 text-sm font-semibold rounded-md transition-colors flex items-center gap-2 ${
+              className={`px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 sm:gap-2 ${
                 tab === 'weekly'
                   ? 'bg-amber-500 text-slate-950'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              <CalendarRange className="w-4 h-4" />
-              Hàng Tuần ({WEEKLY_MISSIONS.length})
+              <CalendarRange className="w-4 h-4 shrink-0" />
+              Hàng Tuần ({weeklyList.length})
               {weeklyClaimableCount > 0 && (
                 <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
                   {weeklyClaimableCount}
@@ -140,7 +148,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg text-xs">
+          <div className="flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg text-xs overflow-x-auto no-scrollbar w-full sm:w-auto">
             {(
               [
                 ['all', 'Tất cả'],
@@ -155,7 +163,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                   soundEngine.playSfx('click');
                   setFilter(val);
                 }}
-                className={`px-2.5 py-1.5 rounded font-semibold transition-colors ${
+                className={`flex-1 sm:flex-none whitespace-nowrap px-3 min-h-[36px] rounded font-semibold transition-colors ${
                   filter === val
                     ? 'bg-slate-700 text-white'
                     : 'text-slate-400 hover:text-white'
@@ -167,7 +175,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center justify-between sm:justify-end gap-3 w-full lg:w-auto">
           <span className="text-xs text-slate-400 font-mono-num">
             {completedCountInTab}/{list.length} đã nhận ·{' '}
             {tab === 'daily' ? synced.dailyPeriodKey : synced.weeklyPeriodKey}
@@ -178,7 +186,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                 soundEngine.playSfx('buy');
                 onClaimAll(tab);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm rounded-lg transition-colors"
+              className="flex items-center gap-2 px-4 min-h-[42px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm rounded-lg transition-colors shrink-0"
             >
               <Gift className="w-4 h-4" />
               Nhận Tất Cả ({claimableInTab.length})
@@ -249,7 +257,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
 
                 <div>
                   {isClaimed ? (
-                    <div className="w-full py-2 px-3 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-400 text-xs font-semibold flex items-center justify-center gap-1.5">
+                    <div className="w-full min-h-[40px] px-3 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-400 text-xs font-semibold flex items-center justify-center gap-1.5">
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
                       Đã nhận thưởng
                     </div>
@@ -259,13 +267,13 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                         soundEngine.playSfx('buy');
                         onClaimMission(mission.id, mission.frequency);
                       }}
-                      className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Gift className="w-3.5 h-3.5" />
                       Nhận +{mission.reward} Xu
                     </button>
                   ) : (
-                    <div className="w-full py-2 px-3 rounded-lg bg-[#0F131F] border border-slate-800 text-slate-500 text-xs font-semibold text-center">
+                    <div className="w-full min-h-[40px] px-3 rounded-lg bg-[#0F131F] border border-slate-800 text-slate-500 text-xs font-semibold flex items-center justify-center">
                       Chưa hoàn thành
                     </div>
                   )}

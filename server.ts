@@ -16,7 +16,9 @@ type WeatherType =
   | 'sandstorm'
   | 'heatwave';
 
-type OnlineVariant = 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+type OnlineVariant = 'standard';
+type OnlineTeamSize = 1 | 2 | 3 | 4;
+type OnlineTeamSlot = 0 | 1 | 'spectator';
 type RoomVisibility = 'public' | 'private';
 type OnlineRole = 'host' | 'guest' | 'spectator';
 type ControlAction =
@@ -35,10 +37,12 @@ type ControlAction =
 interface RoomPlayerInternal {
   id: string;
   role: OnlineRole;
+  team: OnlineTeamSlot;
   socketId: string;
   token: string;
   name: string;
   characterId: string;
+  characterLevel: number;
   accessories: string[];
   accessoryLevels: Record<string, number>;
   ready: boolean;
@@ -49,6 +53,7 @@ interface RoomPlayerInternal {
 
 interface RoomRules {
   variant: OnlineVariant;
+  teamSize: OnlineTeamSize;
   mapId: string;
   roundTime: number;
   totalRounds: number;
@@ -73,7 +78,7 @@ interface RoomInternal {
   rules: RoomRules;
   expiresAt: number;
   lastActivityAt: number;
-  lastInputSeq: number;
+  lastInputSeqByMember: Map<string, number>;
   lastSnapshotTick: number;
   lastSnapshot: unknown | null;
 }
@@ -103,6 +108,9 @@ const ALLOWED_CHARS = new Set([
   'gojo',
   'sukuna',
   'megumi',
+  'xi_beo',
+  'goat',
+  'banana_guy',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -114,6 +122,16 @@ const ALLOWED_ACCESSORIES = new Set([
   'acc_bloodgem',
   'acc_rageorb',
   'acc_scarf',
+  'acc_vampiric_fang',
+  'acc_feather',
+  'acc_thorn_cloak',
+  'acc_crit_crown',
+  'acc_spirit_core',
+  'acc_cursed_seal',
+  'acc_armor_breaker',
+  'acc_assassin_dagger',
+  'acc_arcane_orb',
+  'acc_war_horn',
 ]);
 
 const ALLOWED_MAPS = new Set([
@@ -140,9 +158,6 @@ const ALLOWED_WEATHERS = new Set([
 
 const ALLOWED_VARIANTS = new Set<OnlineVariant>([
   'standard',
-  'koth',
-  'random_chaos',
-  'sudden_death',
 ]);
 
 const CONTROL_ACTIONS: ControlAction[] = [
@@ -195,14 +210,26 @@ function sanitizeCharId(raw: unknown): string {
   return typeof raw === 'string' && ALLOWED_CHARS.has(raw) ? raw : 'doraemon';
 }
 
+function sanitizeCharLevel(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(3, Math.floor(n)));
+}
+
 function sanitizeVisibility(raw: unknown, fallback: RoomVisibility = 'private'): RoomVisibility {
   return raw === 'public' || raw === 'private' ? raw : fallback;
 }
 
-function sanitizeMaxPlayers(raw: unknown, fallback = 6): number {
+function sanitizeMaxPlayers(raw: unknown, fallback = 8): number {
   const n = Number(raw);
   if (!Number.isFinite(n)) return fallback;
-  return Math.max(2, Math.min(8, Math.floor(n)));
+  return Math.max(2, Math.min(12, Math.floor(n)));
+}
+
+function sanitizeTeamSize(raw: unknown, fallback: OnlineTeamSize = 1): OnlineTeamSize {
+  const n = Number(raw);
+  if (n === 1 || n === 2 || n === 3 || n === 4) return n;
+  return fallback;
 }
 
 function sanitizeAccessories(raw: unknown): string[] {
@@ -233,6 +260,7 @@ function sanitizeAccLevels(raw: unknown): Record<string, number> {
 function sanitizeRules(raw: unknown, prev?: RoomRules): RoomRules {
   const base: RoomRules = prev || {
     variant: 'standard',
+    teamSize: 1,
     mapId: 'city',
     roundTime: 90,
     totalRounds: 3,
@@ -247,13 +275,16 @@ function sanitizeRules(raw: unknown, prev?: RoomRules): RoomRules {
     typeof r.variant === 'string' && ALLOWED_VARIANTS.has(r.variant as OnlineVariant)
       ? (r.variant as OnlineVariant)
       : base.variant;
+  const teamSize = sanitizeTeamSize(r.teamSize, base.teamSize);
   const mapId = typeof r.mapId === 'string' && ALLOWED_MAPS.has(r.mapId) ? r.mapId : base.mapId;
   const roundTime = [0, 60, 90, 120, 180].includes(Number(r.roundTime))
     ? Number(r.roundTime)
     : base.roundTime;
-  const totalRounds = [1, 3, 5].includes(Number(r.totalRounds))
-    ? Number(r.totalRounds)
-    : base.totalRounds;
+  const parsedRounds = Math.floor(Number(r.totalRounds));
+  const totalRounds =
+    Number.isFinite(parsedRounds) && parsedRounds >= 1 && parsedRounds <= 15
+      ? parsedRounds
+      : base.totalRounds;
   const weather =
     typeof r.weather === 'string' && ALLOWED_WEATHERS.has(r.weather)
       ? (r.weather as WeatherType | 'random')
@@ -261,6 +292,7 @@ function sanitizeRules(raw: unknown, prev?: RoomRules): RoomRules {
 
   return {
     variant,
+    teamSize,
     mapId,
     roundTime,
     totalRounds,
@@ -287,19 +319,67 @@ function generateRoomCode(): string {
   return crypto.randomBytes(3).toString('hex').toUpperCase();
 }
 
+function getTeams(room: RoomInternal): {
+  teamRed: RoomPlayerInternal[];
+  teamBlue: RoomPlayerInternal[];
+} {
+  const teamRed: RoomPlayerInternal[] = [];
+  const teamBlue: RoomPlayerInternal[] = [];
+  const cap = room.rules.teamSize;
+
+  if (room.host.team !== 0 && room.host.team !== 1) {
+    room.host.team = 0;
+  }
+
+  const allPlayers = [room.host, ...room.members];
+  for (const p of allPlayers) {
+    if (p.team === 0 && teamRed.length < cap) {
+      teamRed.push(p);
+    } else if (p.team === 1 && teamBlue.length < cap) {
+      teamBlue.push(p);
+    } else if (p.id === room.host.id) {
+      if (teamRed.length < cap) {
+        p.team = 0;
+        teamRed.push(p);
+      } else {
+        p.team = 1;
+        teamBlue.push(p);
+      }
+    } else {
+      p.team = 'spectator';
+    }
+  }
+
+  return { teamRed, teamBlue };
+}
+
 function syncRoles(room: RoomInternal): RoomPlayerInternal | null {
-  let activeGuest = room.members.find((m) => m.id === room.activeChallengerId) || null;
-  if (!activeGuest && room.members.length > 0) {
-    activeGuest = room.members.find((m) => m.connected) || room.members[0];
-    room.activeChallengerId = activeGuest.id;
+  if (room.rules.teamSize === 1 && room.members.length > 0) {
+    const { teamBlue } = getTeams(room);
+    if (teamBlue.length === 0) {
+      const candidate =
+        room.members.find((m) => m.id === room.activeChallengerId && m.team !== 0) ||
+        room.members.find((m) => m.connected && m.team !== 0) ||
+        room.members.find((m) => m.team !== 0) ||
+        null;
+      if (candidate) {
+        candidate.team = 1;
+      }
+    }
   }
-  if (!activeGuest) {
-    room.activeChallengerId = null;
-  }
+
+  const { teamRed, teamBlue } = getTeams(room);
+  room.host.role = 'host';
+  room.host.ready = true;
+
   for (const m of room.members) {
-    m.role = m.id === room.activeChallengerId ? 'guest' : 'spectator';
+    m.role = m.team === 0 || m.team === 1 ? 'guest' : 'spectator';
   }
-  return activeGuest;
+
+  const primaryOpponent =
+    room.host.team === 0 ? teamBlue[0] || null : teamRed[0] || null;
+  room.activeChallengerId = primaryOpponent ? primaryOpponent.id : null;
+  return primaryOpponent;
 }
 
 function findPlayerInRoom(room: RoomInternal, memberId: string): RoomPlayerInternal | null {
@@ -311,8 +391,10 @@ function toPublicPlayer(p: RoomPlayerInternal) {
   return {
     id: p.id,
     role: p.role,
+    team: p.team,
     name: p.name,
     characterId: p.characterId,
+    characterLevel: p.characterLevel,
     accessories: p.accessories,
     accessoryLevels: p.accessoryLevels,
     ready: p.ready,
@@ -323,6 +405,7 @@ function toPublicPlayer(p: RoomPlayerInternal) {
 
 function toPublicRoom(room: RoomInternal) {
   const activeGuest = syncRoles(room);
+  const { teamRed, teamBlue } = getTeams(room);
   return {
     code: room.code,
     roomName: room.roomName,
@@ -332,6 +415,8 @@ function toPublicRoom(room: RoomInternal) {
     countdownSeconds: room.countdownSeconds,
     host: toPublicPlayer(room.host),
     guest: activeGuest ? toPublicPlayer(activeGuest) : null,
+    teamRed: teamRed.map(toPublicPlayer),
+    teamBlue: teamBlue.map(toPublicPlayer),
     members: room.members.map(toPublicPlayer),
     activeChallengerId: room.activeChallengerId,
     autoRotateWinner: room.autoRotateWinner,
@@ -351,8 +436,9 @@ function getPublicRoomList() {
       roomName: room.roomName,
       hostName: room.host.name,
       status: room.status,
-      playerCount: 1 + room.members.length,
+      memberCount: 1 + room.members.length,
       maxPlayers: room.maxPlayers,
+      teamSize: room.rules.teamSize,
       variant: room.rules.variant,
       mapId: room.rules.mapId,
     });
@@ -361,7 +447,7 @@ function getPublicRoomList() {
     const aWait = a.status === 'waiting' ? 0 : 1;
     const bWait = b.status === 'waiting' ? 0 : 1;
     if (aWait !== bWait) return aWait - bWait;
-    return b.playerCount - a.playerCount;
+    return b.memberCount - a.memberCount;
   });
   return list;
 }
@@ -420,24 +506,28 @@ function leavePreviousMembership(io: Server, socket: Socket): void {
   const leaving = room.members[idx];
   if (leaving.disconnectTimer) clearTimeout(leaving.disconnectTimer);
 
-  const wasGuest = leaving.id === room.activeChallengerId;
-  const wasPlaying = wasGuest && room.status === 'playing';
+  const wasSeated = leaving.team === 0 || leaving.team === 1;
+  const wasPlaying = wasSeated && room.status === 'playing';
   room.members.splice(idx, 1);
+  room.lastInputSeqByMember.delete(leaving.id);
 
-  if (wasGuest) {
+  if (wasSeated) {
     cancelCountdown(room);
-    room.activeChallengerId = null;
-    if (wasPlaying) {
-      room.status = 'waiting';
+    if (leaving.id === room.activeChallengerId) {
+      room.activeChallengerId = null;
     }
     syncRoles(room);
+    const { teamRed, teamBlue } = getTeams(room);
+    if (wasPlaying && (teamRed.length === 0 || teamBlue.length === 0)) {
+      room.status = 'waiting';
+    }
     touchRoom(room);
     io.to(room.code).emit('room:peer_left', {
       role: 'guest',
-      wasPlaying,
+      wasPlaying: wasPlaying && (teamRed.length === 0 || teamBlue.length === 0),
       message: wasPlaying
         ? `${leaving.name} đã thoát trận đấu.`
-        : `${leaving.name} (Người đấu P2) đã rời phòng.`,
+        : `${leaving.name} đã rời đội hình.`,
     });
   } else {
     touchRoom(room);
@@ -445,6 +535,29 @@ function leavePreviousMembership(io: Server, socket: Socket): void {
 
   io.to(room.code).emit('room:state', toPublicRoom(room));
   broadcastPublicRooms(io);
+}
+
+function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string } {
+  syncRoles(room);
+  const { teamRed, teamBlue } = getTeams(room);
+  if (!room.host.connected) {
+    return { ok: false, error: 'Host chưa kết nối ổn định.' };
+  }
+  if (teamRed.length === 0 || teamBlue.length === 0) {
+    return {
+      ok: false,
+      error: 'Cần ít nhất 1 người chơi ở cả Đội Đỏ và Đội Xanh để bắt đầu.',
+    };
+  }
+  for (const p of [...teamRed, ...teamBlue]) {
+    if (!p.connected) {
+      return { ok: false, error: `${p.name} đang mất kết nối.` };
+    }
+    if (p.id !== room.host.id && !p.ready) {
+      return { ok: false, error: `${p.name} chưa nhấn Sẵn sàng.` };
+    }
+  }
+  return { ok: true };
 }
 
 async function startServer() {
@@ -456,7 +569,7 @@ async function startServer() {
     cors: { origin: true, credentials: true },
     pingInterval: 10000,
     pingTimeout: 8000,
-    maxHttpBufferSize: 128 * 1024,
+    maxHttpBufferSize: 512 * 1024,
   });
 
   app.get('/api/health', (_req, res) => {
@@ -477,7 +590,7 @@ async function startServer() {
       socket.emit('room:public_list', list);
     });
 
-    // 1. Host creates a Public or Private multi-player room (2..8 players)
+    // 1. Host creates a Public or Private multi-player room (1v1..4v4)
     socket.on('room:create', (payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'room_write', 8, 10000)) {
         ack?.({ ok: false, error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau vài giây.' });
@@ -491,7 +604,8 @@ async function startServer() {
       const memberId = crypto.randomUUID().slice(0, 10);
       const hostName = sanitizeName(p.name, 'Player 1');
       const visibility = sanitizeVisibility(p.visibility, 'private');
-      const maxPlayers = sanitizeMaxPlayers(p.maxPlayers, 6);
+      const rules = sanitizeRules(p.rules);
+      const maxPlayers = Math.max(rules.teamSize * 2, sanitizeMaxPlayers(p.maxPlayers, Math.max(6, rules.teamSize * 2)));
       const roomName = sanitizeName(p.roomName, `Phòng của ${hostName}`, 28);
       const now = Date.now();
 
@@ -507,10 +621,12 @@ async function startServer() {
         host: {
           id: memberId,
           role: 'host',
+          team: 0,
           socketId: socket.id,
           token,
           name: hostName,
           characterId: sanitizeCharId(p.characterId),
+          characterLevel: sanitizeCharLevel(p.characterLevel),
           accessories: sanitizeAccessories(p.accessories),
           accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
           ready: true,
@@ -520,10 +636,10 @@ async function startServer() {
         },
         members: [],
         activeChallengerId: null,
-        rules: sanitizeRules(p.rules),
+        rules,
         expiresAt: now + ROOM_IDLE_TTL_MS,
         lastActivityAt: now,
-        lastInputSeq: -1,
+        lastInputSeqByMember: new Map(),
         lastSnapshotTick: -1,
         lastSnapshot: null,
       };
@@ -538,7 +654,7 @@ async function startServer() {
       broadcastPublicRooms(io);
     });
 
-    // 2. Player joins a room by code or from Public Browser (P2 Challenger if free, else Spectator!)
+    // 2. Player joins a room and automatically seats on Red/Blue if slot open, else Spectator
     socket.on('room:join', (payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'room_write', 8, 10000)) {
         ack?.({ ok: false, error: 'Bạn thử vào phòng quá nhanh, vui lòng đợi.' });
@@ -571,16 +687,29 @@ async function startServer() {
 
       const token = crypto.randomUUID();
       const memberId = crypto.randomUUID().slice(0, 10);
-      const canTakeChallengerSlot =
-        !room.activeChallengerId && (room.status === 'waiting' || room.status === 'ended');
+      const { teamRed, teamBlue } = getTeams(room);
+      const cap = room.rules.teamSize;
+
+      let assignedTeam: OnlineTeamSlot = 'spectator';
+      if (room.status === 'waiting' || room.status === 'ended') {
+        if (teamBlue.length < cap && teamBlue.length <= teamRed.length) {
+          assignedTeam = 1;
+        } else if (teamRed.length < cap) {
+          assignedTeam = 0;
+        } else if (teamBlue.length < cap) {
+          assignedTeam = 1;
+        }
+      }
 
       const member: RoomPlayerInternal = {
         id: memberId,
-        role: canTakeChallengerSlot ? 'guest' : 'spectator',
+        role: assignedTeam === 'spectator' ? 'spectator' : 'guest',
+        team: assignedTeam,
         socketId: socket.id,
         token,
         name: sanitizeName(p.name, `Người chơi ${room.members.length + 2}`),
         characterId: sanitizeCharId(p.characterId),
+        characterLevel: sanitizeCharLevel(p.characterLevel),
         accessories: sanitizeAccessories(p.accessories),
         accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
         ready: false,
@@ -590,9 +719,6 @@ async function startServer() {
       };
 
       room.members.push(member);
-      if (canTakeChallengerSlot) {
-        room.activeChallengerId = member.id;
-      }
       syncRoles(room);
       touchRoom(room);
       socketToRoom.set(socket.id, { code, memberId: member.id });
@@ -673,6 +799,7 @@ async function startServer() {
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
 
       if (p.characterId !== undefined) player.characterId = sanitizeCharId(p.characterId);
+      if (p.characterLevel !== undefined) player.characterLevel = sanitizeCharLevel(p.characterLevel);
       if (p.accessories !== undefined) player.accessories = sanitizeAccessories(p.accessories);
       if (p.accessoryLevels !== undefined) player.accessoryLevels = sanitizeAccLevels(p.accessoryLevels);
       if (p.name !== undefined) player.name = sanitizeName(p.name, player.name);
@@ -684,7 +811,65 @@ async function startServer() {
       }
     });
 
-    // 5. Ready / Unready Toggle (for Guest challenger)
+    // 4b. Switch Team Slot (Team Red = 0, Team Blue = 1, or Spectator)
+    socket.on('room:switch_team', (payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkRateLimit(socket.id, 'lobby_update', 15, 5000)) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || (room.status !== 'waiting' && room.status !== 'ended')) {
+        ack?.({ ok: false, error: 'Không thể đổi đội khi trận đang diễn ra.' });
+        return;
+      }
+
+      const player = findPlayerInRoom(room, membership.memberId);
+      if (!player) return;
+
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const targetTeam: OnlineTeamSlot | null =
+        p.targetTeam === 0 || p.targetTeam === 1 || p.targetTeam === 'spectator'
+          ? p.targetTeam
+          : null;
+      if (targetTeam === null) {
+        ack?.({ ok: false, error: 'Đội mục tiêu không hợp lệ.' });
+        return;
+      }
+
+      if (player.id === room.host.id && targetTeam === 'spectator') {
+        ack?.({ ok: false, error: 'Host phải ở một trong hai đội thi đấu.' });
+        return;
+      }
+
+      if (player.team === targetTeam) {
+        ack?.({ ok: true, room: toPublicRoom(room) });
+        return;
+      }
+
+      const { teamRed, teamBlue } = getTeams(room);
+      const cap = room.rules.teamSize;
+      if (targetTeam === 0 && teamRed.length >= cap) {
+        ack?.({ ok: false, error: `Đội Đỏ đã đủ ${cap}/${cap} người.` });
+        return;
+      }
+      if (targetTeam === 1 && teamBlue.length >= cap) {
+        ack?.({ ok: false, error: `Đội Xanh đã đủ ${cap}/${cap} người.` });
+        return;
+      }
+
+      cancelCountdown(room);
+      player.team = targetTeam;
+      if (player.id !== room.host.id) {
+        player.ready = false;
+      }
+      syncRoles(room);
+      touchRoom(room);
+
+      const state = toPublicRoom(room);
+      io.to(room.code).emit('room:state', state);
+      ack?.({ ok: true, room: state });
+    });
+
+    // 5. Ready / Unready Toggle (for any seated Guest)
     socket.on('room:ready', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'lobby_update', 15, 5000)) return;
       const membership = socketToRoom.get(socket.id);
@@ -695,9 +880,9 @@ async function startServer() {
       const player = findPlayerInRoom(room, membership.memberId);
       if (!player) return;
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-      player.ready = Boolean(p.ready);
+      player.ready = player.id === room.host.id ? true : Boolean(p.ready);
 
-      if (!player.ready && room.status === 'countdown' && player.id === room.activeChallengerId) {
+      if (!player.ready && room.status === 'countdown' && (player.team === 0 || player.team === 1)) {
         cancelCountdown(room);
       }
 
@@ -705,7 +890,7 @@ async function startServer() {
       io.to(room.code).emit('room:state', toPublicRoom(room));
     });
 
-    // 6. Host updates room rules (Map, Mode variant, Rounds, Weather, Rage)
+    // 6. Host updates room rules (Team size, Map, Mode variant, Rounds, Weather, Rage)
     socket.on('room:update_rules', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'lobby_update', 20, 5000)) return;
       const membership = socketToRoom.get(socket.id);
@@ -714,7 +899,32 @@ async function startServer() {
       if (!room || membership.memberId !== room.host.id) return;
       if (room.status !== 'waiting' && room.status !== 'ended') return;
 
+      const prevSize = room.rules.teamSize;
       room.rules = sanitizeRules(payload, room.rules);
+      room.maxPlayers = Math.max(room.maxPlayers, room.rules.teamSize * 2);
+
+      if (room.rules.teamSize !== prevSize) {
+        cancelCountdown(room);
+        // Auto-seat spectators if team size grew so players jump right into open slots
+        if (room.rules.teamSize > prevSize) {
+          for (const m of room.members) {
+            if (m.team !== 'spectator') continue;
+            const { teamRed, teamBlue } = getTeams(room);
+            if (teamBlue.length < room.rules.teamSize && teamBlue.length <= teamRed.length) {
+              m.team = 1;
+              m.ready = false;
+            } else if (teamRed.length < room.rules.teamSize) {
+              m.team = 0;
+              m.ready = false;
+            } else if (teamBlue.length < room.rules.teamSize) {
+              m.team = 1;
+              m.ready = false;
+            }
+          }
+        }
+      }
+
+      syncRoles(room);
       touchRoom(room);
       io.to(room.code).emit('room:state', toPublicRoom(room));
       broadcastPublicRooms(io);
@@ -732,7 +942,7 @@ async function startServer() {
       if (p.visibility !== undefined) room.visibility = sanitizeVisibility(p.visibility, room.visibility);
       if (p.roomName !== undefined) room.roomName = sanitizeName(p.roomName, room.roomName, 28);
       if (p.maxPlayers !== undefined) {
-        const minReq = 1 + room.members.length;
+        const minReq = Math.max(1 + room.members.length, room.rules.teamSize * 2);
         room.maxPlayers = Math.max(minReq, sanitizeMaxPlayers(p.maxPlayers, room.maxPlayers));
       }
       if (typeof p.autoRotateWinner === 'boolean') {
@@ -744,14 +954,14 @@ async function startServer() {
       broadcastPublicRooms(io);
     });
 
-    // 6c. Host selects which room member fights as P2 Challenger
+    // 6c. Host promotes/assigns a room member to opponent slot
     socket.on('room:set_challenger', (payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'lobby_update', 15, 5000)) return;
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
       const room = rooms.get(membership.code);
       if (!room || membership.memberId !== room.host.id) {
-        ack?.({ ok: false, error: 'Chỉ Host mới có thể chọn đối thủ P2.' });
+        ack?.({ ok: false, error: 'Chỉ Host mới có thể điều chỉnh người đấu.' });
         return;
       }
       if (room.status === 'playing') {
@@ -768,8 +978,19 @@ async function startServer() {
       }
 
       cancelCountdown(room);
-      room.activeChallengerId = target.id;
+      const opponentTeam: 0 | 1 = room.host.team === 0 ? 1 : 0;
+      const { teamRed, teamBlue } = getTeams(room);
+      const oppRoster = opponentTeam === 1 ? teamBlue : teamRed;
+      if (oppRoster.length >= room.rules.teamSize && oppRoster.length > 0) {
+        const bumped = oppRoster[oppRoster.length - 1];
+        if (bumped && bumped.id !== target.id) {
+          bumped.team = 'spectator';
+          bumped.ready = false;
+        }
+      }
+      target.team = opponentTeam;
       target.ready = false;
+      room.activeChallengerId = target.id;
       syncRoles(room);
       touchRoom(room);
 
@@ -796,9 +1017,9 @@ async function startServer() {
       io.to(room.code).emit('room:chat', {
         id: crypto.randomUUID().slice(0, 8),
         senderName: player.name,
-        role: player.role,
+        senderRole: player.role,
         text,
-        ts: Date.now(),
+        timestamp: Date.now(),
       });
     });
 
@@ -814,20 +1035,16 @@ async function startServer() {
       }
       if (room.status !== 'waiting' && room.status !== 'ended') return;
 
-      const activeGuest = syncRoles(room);
-      if (!activeGuest || !activeGuest.connected) {
-        ack?.({ ok: false, error: 'Cần có ít nhất 1 đối thủ P2 kết nối trong phòng.' });
-        return;
-      }
-      if (!activeGuest.ready) {
-        ack?.({ ok: false, error: `${activeGuest.name} (P2) chưa nhấn Sẵn sàng.` });
+      const check = validateMatchReady(room);
+      if (!check.ok) {
+        ack?.({ ok: false, error: check.error });
         return;
       }
 
       cancelCountdown(room);
       room.status = 'countdown';
       room.countdownSeconds = 3;
-      room.lastInputSeq = -1;
+      room.lastInputSeqByMember.clear();
       room.lastSnapshotTick = -1;
       room.lastSnapshot = null;
       touchRoom(room);
@@ -840,8 +1057,8 @@ async function startServer() {
           cancelCountdown(room);
           return;
         }
-        const currGuest = syncRoles(room);
-        if (!currGuest || !currGuest.connected || !currGuest.ready || !room.host.connected) {
+        const recheck = validateMatchReady(room);
+        if (!recheck.ok) {
           cancelCountdown(room);
           io.to(room.code).emit('room:state', toPublicRoom(room));
           broadcastPublicRooms(io);
@@ -863,7 +1080,7 @@ async function startServer() {
       }, 1000);
     });
 
-    // 8. Host returns room to waiting lobby (with optional auto-rotation of next P2 challenger!)
+    // 8. Host returns room to waiting lobby
     socket.on('room:return_lobby', () => {
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
@@ -873,14 +1090,20 @@ async function startServer() {
       cancelCountdown(room);
       room.status = 'waiting';
       room.lastSnapshot = null;
-      room.lastInputSeq = -1;
+      room.lastInputSeqByMember.clear();
       room.lastSnapshotTick = -1;
 
-      if (room.autoRotateWinner && room.members.length >= 2) {
+      if (room.autoRotateWinner && room.rules.teamSize === 1 && room.members.length >= 2) {
         const currIdx = room.members.findIndex((m) => m.id === room.activeChallengerId);
         if (currIdx >= 0) {
+          const prevMember = room.members[currIdx];
           const nextIdx = (currIdx + 1) % room.members.length;
-          room.activeChallengerId = room.members[nextIdx].id;
+          const nextMember = room.members[nextIdx];
+          if (prevMember && nextMember && prevMember.id !== nextMember.id) {
+            prevMember.team = 'spectator';
+            nextMember.team = room.host.team === 0 ? 1 : 0;
+            room.activeChallengerId = nextMember.id;
+          }
         }
       }
       for (const m of room.members) {
@@ -908,19 +1131,25 @@ async function startServer() {
       destroyRoom(io, room, 'host_closed', 'Host đã đóng phòng.');
     });
 
-    // 10. Active Challenger (Guest P2) sends battle input -> validated & forwarded to Host
+    // 10. Any seated non-host player sends battle input -> validated & tagged with authoritative fighterIndex -> forwarded to Host
     socket.on('battle:input', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'battle_input', 45, 1000)) return;
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
       const room = rooms.get(membership.code);
       if (!room || room.status !== 'playing' || !room.host.connected) return;
-      if (membership.memberId !== room.activeChallengerId) return;
+      if (membership.memberId === room.host.id) return;
+
+      const { teamRed, teamBlue } = getTeams(room);
+      const seatedOrder = [...teamRed, ...teamBlue];
+      const fighterIndex = seatedOrder.findIndex((p) => p.id === membership.memberId);
+      if (fighterIndex < 0) return;
 
       if (!payload || typeof payload !== 'object') return;
       const p = payload as Record<string, unknown>;
       const seq = Number(p.seq);
-      if (!Number.isInteger(seq) || seq < 0 || seq <= room.lastInputSeq) return;
+      const prevSeq = room.lastInputSeqByMember.get(membership.memberId) ?? -1;
+      if (!Number.isInteger(seq) || seq < 0 || seq <= prevSeq) return;
       if (!p.actions || typeof p.actions !== 'object') return;
 
       const rawActions = p.actions as Record<string, unknown>;
@@ -930,16 +1159,17 @@ async function startServer() {
       }
       const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
 
-      room.lastInputSeq = seq;
+      room.lastInputSeqByMember.set(membership.memberId, seq);
       room.lastActivityAt = Date.now();
       io.to(room.host.socketId).emit('battle:input', {
         seq,
         actions: cleanActions,
         doubleTapDashDir: dtd,
+        fighterIndex,
       });
     });
 
-    // 11. Host sends authoritative battle snapshot -> broadcast to P2 Challenger AND all Spectators
+    // 11. Host sends authoritative battle snapshot (2..8 fighters) -> broadcast to Guests AND Spectators
     socket.on('battle:snapshot', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'battle_snapshot', 40, 1000)) return;
       const membership = socketToRoom.get(socket.id);
@@ -951,7 +1181,7 @@ async function startServer() {
       const p = payload as Record<string, unknown>;
       const tick = Number(p.tick);
       if (!Number.isInteger(tick) || tick < 0 || tick <= room.lastSnapshotTick) return;
-      if (!Array.isArray(p.fighters) || p.fighters.length !== 2) return;
+      if (!Array.isArray(p.fighters) || p.fighters.length < 2 || p.fighters.length > 8) return;
 
       room.lastSnapshotTick = tick;
       room.lastSnapshot = payload;
@@ -959,7 +1189,7 @@ async function startServer() {
       socket.to(room.code).emit('battle:snapshot', payload);
     });
 
-    // 12. Host sends authoritative Match Over result -> broadcast to P2 & Spectators
+    // 12. Host sends authoritative Match Over result -> broadcast & credit wins to winning team
     socket.on('battle:match_over', (payload: unknown) => {
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
@@ -967,11 +1197,20 @@ async function startServer() {
       if (!room || membership.memberId !== room.host.id) return;
 
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-      if (p.winner === 'p1') {
-        room.host.wins += 1;
-      } else if (p.winner === 'p2') {
-        const guest = syncRoles(room);
-        if (guest) guest.wins += 1;
+      const { teamRed, teamBlue } = getTeams(room);
+      const winTeam =
+        p.winnerTeam === 0 || p.winnerTeam === 1
+          ? p.winnerTeam
+          : p.winner === 'p1'
+            ? 0
+            : p.winner === 'p2'
+              ? 1
+              : null;
+
+      if (winTeam === 0) {
+        for (const player of teamRed) player.wins += 1;
+      } else if (winTeam === 1) {
+        for (const player of teamBlue) player.wins += 1;
       }
 
       room.status = 'ended';
@@ -996,7 +1235,7 @@ async function startServer() {
       if (!player || player.socketId !== socket.id) return;
 
       player.connected = false;
-      if (player.id === room.host.id || player.id === room.activeChallengerId) {
+      if (player.id === room.host.id || player.team === 0 || player.team === 1) {
         cancelCountdown(room);
         socket.to(room.code).emit('room:peer_disconnected', {
           role: player.role,
@@ -1022,19 +1261,25 @@ async function startServer() {
           );
         } else {
           socketToRoom.delete(currentPlayer.socketId);
+          currentRoom.lastInputSeqByMember.delete(currentPlayer.id);
           const idx = currentRoom.members.findIndex((m) => m.id === currentPlayer.id);
-          const wasGuest = currentPlayer.id === currentRoom.activeChallengerId;
-          const wasPlaying = wasGuest && currentRoom.status === 'playing';
+          const wasSeated = currentPlayer.team === 0 || currentPlayer.team === 1;
+          const wasPlaying = wasSeated && currentRoom.status === 'playing';
           if (idx >= 0) currentRoom.members.splice(idx, 1);
 
-          if (wasGuest) {
-            currentRoom.activeChallengerId = null;
-            if (wasPlaying) currentRoom.status = 'waiting';
+          if (wasSeated) {
+            if (currentPlayer.id === currentRoom.activeChallengerId) {
+              currentRoom.activeChallengerId = null;
+            }
             syncRoles(currentRoom);
+            const { teamRed, teamBlue } = getTeams(currentRoom);
+            if (wasPlaying && (teamRed.length === 0 || teamBlue.length === 0)) {
+              currentRoom.status = 'waiting';
+            }
             touchRoom(currentRoom);
             io.to(currentRoom.code).emit('room:peer_left', {
               role: 'guest',
-              wasPlaying,
+              wasPlaying: wasPlaying && (teamRed.length === 0 || teamBlue.length === 0),
               message: wasPlaying
                 ? `${currentPlayer.name} mất kết nối quá lâu và đã thoát trận.`
                 : `${currentPlayer.name} đã mất kết nối.`,

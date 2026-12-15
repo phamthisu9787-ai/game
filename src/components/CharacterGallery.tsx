@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
+import { getCharacterLevelScale, MAX_CHARACTER_LEVEL } from '../game/shopData';
 import { FighterAnimState } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
@@ -9,12 +10,14 @@ import { CanvasSkillPreview, PreviewTarget } from './CanvasSkillPreview';
 
 interface CharacterGalleryProps {
   unlockedCharacters: string[];
+  characterLevels?: Record<string, number>;
   onBack: () => void;
   onGoToShop: () => void;
 }
 
 export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
   unlockedCharacters,
+  characterLevels = {},
   onBack,
   onGoToShop,
 }) => {
@@ -25,26 +28,30 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
 
   const selected = CHARACTERS.find((c) => c.id === selectedId) || CHARACTERS[0];
   const isUnlocked = unlockedCharacters.includes(selected.id);
+  const selectedLevel = isUnlocked
+    ? Math.max(1, Math.min(MAX_CHARACTER_LEVEL, characterLevels[selected.id] || 1))
+    : 1;
+  const selectedScale = getCharacterLevelScale(selectedLevel);
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 flex flex-col max-w-7xl mx-auto">
-      <header className="flex items-center justify-between gap-4 pb-6 border-b border-slate-800">
-        <div className="flex items-center gap-4">
+    <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-6 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col max-w-7xl mx-auto">
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-4 sm:pb-6 border-b border-slate-800">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <button
             onClick={() => {
               soundEngine.playSfx('click');
               onBack();
             }}
-            className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             Back
           </button>
-          <div>
-            <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
               Character Roster
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] sm:text-xs text-slate-400">
               {unlockedCharacters.length} / {CHARACTERS.length} Chiến binh đã mở khóa
             </p>
           </div>
@@ -55,15 +62,15 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
             soundEngine.playSfx('click');
             onGoToShop();
           }}
-          className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm rounded-lg transition-colors"
+          className="px-4 min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm rounded-lg transition-colors shrink-0"
         >
           Mở khóa thêm tại Shop
         </button>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-6 flex-1">
-        {/* Roster Grid */}
-        <div className="lg:col-span-5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3 content-start max-h-[75vh] overflow-y-auto pr-1">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 pt-4 sm:pt-6 flex-1">
+        {/* Roster Grid (Horizontal swipe strip on mobile, 2-col scrollable grid on desktop) */}
+        <div className="lg:col-span-5 flex flex-row lg:grid lg:grid-cols-2 gap-2.5 sm:gap-3 content-start overflow-x-auto lg:overflow-x-visible lg:max-h-[75vh] lg:overflow-y-auto pb-2 lg:pb-0 lg:pr-1 snap-x no-scrollbar">
           {CHARACTERS.map((char) => {
             const owned = unlockedCharacters.includes(char.id);
             const active = char.id === selected.id;
@@ -74,7 +81,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                   soundEngine.playSfx('click');
                   setSelectedId(char.id);
                 }}
-                className={`flex items-center gap-3 p-3 rounded-lg border text-left transition-all ${
+                className={`min-w-[164px] sm:min-w-[180px] lg:min-w-0 shrink-0 snap-start flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-lg border text-left transition-all ${
                   active
                     ? 'bg-[#1D2436] border-amber-400'
                     : 'bg-[#141824] border-slate-800 hover:border-slate-600'
@@ -90,7 +97,12 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-semibold text-sm text-white truncate">{char.name}</span>
                     {owned ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                          Lv.{Math.max(1, Math.min(MAX_CHARACTER_LEVEL, characterLevels[char.id] || 1))}
+                        </span>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      </div>
                     ) : (
                       <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     )}
@@ -103,13 +115,13 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
         </div>
 
         {/* Large Character Showcase */}
-        <div className="lg:col-span-7 bg-[#141824] border border-slate-800 rounded-xl p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start">
-            <div className="bg-[#0B0D14] border border-slate-800 rounded-xl p-3 flex flex-col items-center gap-3 shrink-0">
+        <div className="lg:col-span-7 bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-6 space-y-5 sm:space-y-6">
+          <div className="flex flex-col sm:flex-row gap-4 sm:gap-6 items-center sm:items-start">
+            <div className="bg-[#0B0D14] border border-slate-800 rounded-xl p-3 flex flex-col items-center gap-3 shrink-0 w-full sm:w-auto">
               <CanvasCharacterPreview
                 charId={selected.id}
-                width={185}
-                height={185}
+                width={170}
+                height={170}
                 animState={previewAnim}
                 isRage={previewRage}
               />
@@ -118,7 +130,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                   <button
                     key={st}
                     onClick={() => setPreviewAnim(st)}
-                    className={`px-2 py-1 text-[11px] font-medium rounded capitalize transition-colors ${
+                    className={`px-2.5 min-h-[34px] text-xs font-medium rounded capitalize transition-colors ${
                       previewAnim === st
                         ? 'bg-sky-500 text-slate-950'
                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -129,7 +141,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                 ))}
                 <button
                   onClick={() => setPreviewRage((r) => !r)}
-                  className={`px-2 py-1 text-[11px] font-medium rounded flex items-center gap-1 transition-colors ${
+                  className={`px-2.5 min-h-[34px] text-xs font-medium rounded flex items-center gap-1 transition-colors ${
                     previewRage
                       ? 'bg-amber-500 text-slate-950'
                       : 'bg-slate-800 text-amber-400 hover:bg-slate-700'
@@ -144,8 +156,15 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
             <div className="flex-1 space-y-4 w-full">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs font-medium text-slate-400">
-                    {selected.archetype} · {isUnlocked ? 'Đã sở hữu' : `Chưa mở khóa (${selected.price} Coins)`}
+                  <div className="text-xs font-medium text-slate-400 flex items-center gap-2">
+                    <span>
+                      {selected.archetype} · {isUnlocked ? 'Đã sở hữu' : `Chưa mở khóa (${selected.price} Coins)`}
+                    </span>
+                    {isUnlocked && (
+                      <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                        Lv.{selectedLevel}/{MAX_CHARACTER_LEVEL}
+                      </span>
+                    )}
                   </div>
                   <h2 className="font-display text-4xl font-extrabold uppercase text-white">
                     {selected.name}
@@ -157,11 +176,41 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
               {/* Stats Bars */}
               <div className="grid grid-cols-2 gap-3 pt-1">
                 {[
-                  { label: 'HP', val: selected.stats.hp, max: 2000, display: `${selected.stats.hp}`, color: 'bg-emerald-500' },
-                  { label: 'Damage', val: selected.stats.damage, max: 60, display: `${selected.stats.damage}`, color: 'bg-red-500' },
-                  { label: 'Defense', val: selected.stats.defense, max: 35, display: `${selected.stats.defense}`, color: 'bg-sky-500' },
-                  { label: 'Speed', val: selected.stats.speed, max: 420, display: `${selected.stats.speed}`, color: 'bg-amber-400' },
-                  { label: 'Crit Rate', val: selected.stats.critRate * 100, max: 35, display: `${Math.round(selected.stats.critRate * 100)}%`, color: 'bg-purple-400' },
+                  {
+                    label: 'HP',
+                    val: Math.round(selected.stats.hp * selectedScale.hpMult),
+                    max: 2500,
+                    display: `${Math.round(selected.stats.hp * selectedScale.hpMult)}`,
+                    color: 'bg-emerald-500',
+                  },
+                  {
+                    label: 'Damage',
+                    val: Math.round(selected.stats.damage * selectedScale.dmgMult),
+                    max: 75,
+                    display: `${Math.round(selected.stats.damage * selectedScale.dmgMult)}`,
+                    color: 'bg-red-500',
+                  },
+                  {
+                    label: 'Defense',
+                    val: Math.round(selected.stats.defense * selectedScale.defMult),
+                    max: 42,
+                    display: `${Math.round(selected.stats.defense * selectedScale.defMult)}`,
+                    color: 'bg-sky-500',
+                  },
+                  {
+                    label: 'Speed',
+                    val: Math.round(selected.stats.speed * selectedScale.spdMult),
+                    max: 460,
+                    display: `${Math.round(selected.stats.speed * selectedScale.spdMult)}`,
+                    color: 'bg-amber-400',
+                  },
+                  {
+                    label: 'Crit Rate',
+                    val: selected.stats.critRate * 100,
+                    max: 35,
+                    display: `${Math.round(selected.stats.critRate * 100)}%`,
+                    color: 'bg-purple-400',
+                  },
                 ].map((st) => (
                   <div key={st.label} className="space-y-1">
                     <div className="flex justify-between text-xs">

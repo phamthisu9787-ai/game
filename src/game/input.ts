@@ -73,6 +73,15 @@ export class InputManager {
   private remoteOverride: [RemoteInputFlags | null, RemoteInputFlags | null] = [null, null];
   private remoteDoubleTap: [-1 | 0 | 1, -1 | 0 | 1] = [0, 0];
   private exportDoubleTap: [-1 | 0 | 1, -1 | 0 | 1] = [0, 0];
+  private remoteFighters = new Map<
+    number,
+    {
+      override: RemoteInputFlags | null;
+      doubleTap: -1 | 0 | 1;
+      prev: PlayerInputState;
+      curr: PlayerInputState;
+    }
+  >();
 
   private bindings: [PlayerKeyBindings, PlayerKeyBindings];
 
@@ -113,6 +122,26 @@ export class InputManager {
     this.remoteOverride[player] = packet.actions;
     if (packet.doubleTapDashDir === -1 || packet.doubleTapDashDir === 1) {
       this.remoteDoubleTap[player] = packet.doubleTapDashDir;
+    }
+  }
+
+  public setRemoteFighterInput(fighterIndex: number, packet: RemoteInputPacket): void {
+    let slot = this.remoteFighters.get(fighterIndex);
+    if (!slot) {
+      slot = {
+        override: null,
+        doubleTap: 0,
+        prev: createEmptyState(),
+        curr: createEmptyState(),
+      };
+      this.remoteFighters.set(fighterIndex, slot);
+    }
+    slot.override = packet.actions;
+    if (packet.doubleTapDashDir === -1 || packet.doubleTapDashDir === 1) {
+      slot.doubleTap = packet.doubleTapDashDir;
+    }
+    if (fighterIndex === 0 || fighterIndex === 1) {
+      this.setRemoteInput(fighterIndex, packet);
     }
   }
 
@@ -206,9 +235,31 @@ export class InputManager {
         prev.holdDuration[action] = curr.holdDuration[action];
       }
     }
+
+    for (const slot of this.remoteFighters.values()) {
+      const remote = slot.override;
+      for (const action of ACTIONS) {
+        const isDown = remote ? Boolean(remote[action]) : false;
+        const wasDown = slot.prev[action];
+        slot.curr[action] = isDown;
+        slot.curr.justPressed[action] = isDown && !wasDown;
+        slot.curr.justReleased[action] = !isDown && wasDown;
+        slot.curr.holdDuration[action] = isDown ? slot.prev.holdDuration[action] + dt : 0;
+      }
+      slot.curr.doubleTapDashDir = slot.doubleTap;
+      slot.doubleTap = 0;
+      for (const action of ACTIONS) {
+        slot.prev[action] = slot.curr[action];
+        slot.prev.holdDuration[action] = slot.curr.holdDuration[action];
+      }
+    }
   }
 
   public getPlayerInput(index: 0 | 1): PlayerInputState {
     return this.currState[index];
+  }
+
+  public getRemoteFighterInput(fighterIndex: number): PlayerInputState {
+    return this.remoteFighters.get(fighterIndex)?.curr || createEmptyState();
   }
 }

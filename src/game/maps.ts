@@ -177,6 +177,26 @@ export const MAPS: MapDef[] = [
   },
 ];
 
+export const PRACTICE_MAP: MapDef = {
+  id: 'practice_arena',
+  name: 'Phòng Tập Combo',
+  subtitle: 'Sân phẳng trống hoàn toàn · Không có Platform · Luyện tập cùng Dummy 4.000 HP.',
+  worldWidth: 2200,
+  worldHeight: 1000,
+  groundY: 780,
+  gravityScale: 1.0,
+  frictionScale: 1.0,
+  skyTop: '#0B101D',
+  skyBottom: '#162038',
+  groundColor: '#1E293B',
+  groundTrim: '#38BDF8',
+  accentColor: '#38BDF8',
+  allowedWeathers: ['sunny'],
+  theme: 'training',
+  platforms: [],
+};
+
 export function getMapById(id: string): MapDef {
+  if (id === PRACTICE_MAP.id) return PRACTICE_MAP;
   return MAPS.find((m) => m.id === id) || MAPS[0];
 }

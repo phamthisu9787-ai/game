@@ -45,26 +45,62 @@ export class DynamicCamera {
     shakeEnabled: boolean,
     compactMobile = false
   ): void {
+    this.updatePoints(
+      dt,
+      [
+        { x: p1x, y: p1y },
+        { x: p2x, y: p2y },
+      ],
+      worldWidth,
+      worldHeight,
+      viewportW,
+      viewportH,
+      shakeEnabled,
+      compactMobile
+    );
+  }
+
+  public updatePoints(
+    dt: number,
+    points: { x: number; y: number }[],
+    worldWidth: number,
+    worldHeight: number,
+    viewportW: number,
+    viewportH: number,
+    shakeEnabled: boolean,
+    compactMobile = false
+  ): void {
     if (
       viewportW <= 0 ||
       viewportH <= 0 ||
       worldWidth <= 0 ||
       worldHeight <= 0 ||
       !Number.isFinite(dt) ||
-      dt <= 0
+      dt <= 0 ||
+      points.length === 0
     ) {
       return;
     }
-    if (!Number.isFinite(p1x) || !Number.isFinite(p1y) || !Number.isFinite(p2x) || !Number.isFinite(p2y)) {
-      return;
-    }
 
-    const midX = (p1x + p2x) * 0.5;
-    const midY = (p1y + p2y) * 0.5 + (compactMobile ? 18 : -80);
-    const dist = Math.hypot(p1x - p2x, p1y - p2y);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const pt of points) {
+      if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) return;
+
+    const midX = (minX + maxX) * 0.5;
+    const midY = (minY + maxY) * 0.5 + (compactMobile ? 18 : -80);
+    const dist = Math.hypot(maxX - minX, maxY - minY);
 
     // Zoom in when close, zoom out smoothly when far apart (and scale down on mobile touch view)
-    const minZoom = Math.max(viewportW / worldWidth, compactMobile ? 0.44 : 0.58);
+    const minZoom = Math.max(viewportW / worldWidth, compactMobile ? 0.42 : 0.52);
     const maxZoom = compactMobile ? 0.86 : 1.24;
     const baseSpan = compactMobile ? Math.max(660, dist + 580) : Math.max(520, dist + 440);
     const verticalSpan = compactMobile
@@ -92,14 +128,14 @@ export class DynamicCamera {
     const halfViewW = (viewportW * 0.5) / this.zoom;
     const halfViewH = (viewportH * 0.5) / this.zoom;
 
-    const minX = halfViewW;
-    const maxX = Math.max(minX, worldWidth - halfViewW);
-    const minY = halfViewH;
+    const minBoundX = halfViewW;
+    const maxBoundX = Math.max(minBoundX, worldWidth - halfViewW);
+    const minBoundY = halfViewH;
     const bottomPad = compactMobile ? 160 : 0;
-    const maxY = Math.max(minY, worldHeight + bottomPad - halfViewH);
+    const maxBoundY = Math.max(minBoundY, worldHeight + bottomPad - halfViewH);
 
-    this.x = Math.max(minX, Math.min(maxX, this.x));
-    this.y = Math.max(minY, Math.min(maxY, this.y));
+    this.x = Math.max(minBoundX, Math.min(maxBoundX, this.x));
+    this.y = Math.max(minBoundY, Math.min(maxBoundY, this.y));
 
     if (shakeEnabled && this.shakeTime > 0) {
       this.shakeTime -= dt;

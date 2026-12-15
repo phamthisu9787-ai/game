@@ -13,7 +13,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
-import { DEFAULT_TOUCH_CONTROLS } from '../game/storage';
+import {
+  DEFAULT_TOUCH_CONTROLS,
+  DEFAULT_TOUCH_POSITIONS,
+  PORTRAIT_TOUCH_POSITIONS,
+} from '../game/storage';
 import {
   CharacterDef,
   ControlAction,
@@ -57,6 +61,38 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const [selectedId, setSelectedId] = useState<TouchControlId>('move');
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [panelAtBottom, setPanelAtBottom] = useState(false);
+  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 800,
+    h: typeof window !== 'undefined' ? window.innerHeight : 450,
+  }));
+
+  useEffect(() => {
+    const syncVp = () => {
+      setViewport({
+        w: window.visualViewport?.width || window.innerWidth,
+        h: window.visualViewport?.height || window.innerHeight,
+      });
+    };
+    window.addEventListener('resize', syncVp);
+    window.addEventListener('orientationchange', syncVp);
+    window.visualViewport?.addEventListener('resize', syncVp);
+    return () => {
+      window.removeEventListener('resize', syncVp);
+      window.removeEventListener('orientationchange', syncVp);
+      window.visualViewport?.removeEventListener('resize', syncVp);
+    };
+  }, []);
+
+  const isPortraitNarrow = viewport.w < 560 && viewport.h > viewport.w;
+  const usingUneditedLandscapeDefaults = (Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]).every(
+    (k) =>
+      Math.abs((touchSettings.positions[k]?.xPct ?? 0) - DEFAULT_TOUCH_POSITIONS[k].xPct) < 0.5 &&
+      Math.abs((touchSettings.positions[k]?.yPct ?? 0) - DEFAULT_TOUCH_POSITIONS[k].yPct) < 0.5
+  );
+  const effectivePositions =
+    !editing && isPortraitNarrow && usingUneditedLandscapeDefaults
+      ? PORTRAIT_TOUCH_POSITIONS
+      : touchSettings.positions;
 
   const joystickRef = useRef<HTMLDivElement | null>(null);
   const joyPointerIdRef = useRef<number | null>(null);
@@ -124,7 +160,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const getScale = (id: TouchControlId): number => {
     const base = id === 'move' ? touchSettings.joystickScale : touchSettings.buttonScale;
     const indiv = touchSettings.individualScales[id] ?? 1;
-    return Math.max(0.55, Math.min(1.5, base * indiv));
+    const portraitFit = isPortraitNarrow ? 0.92 : 1;
+    return Math.max(0.58, Math.min(1.5, base * indiv * portraitFit));
   };
 
   // Play-mode button pointer handlers
@@ -237,12 +274,12 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   };
 
   const wrapControlStyle = (id: TouchControlId): React.CSSProperties => {
-    const pos = touchSettings.positions[id];
+    const pos = effectivePositions[id] || touchSettings.positions[id];
     return {
       left: `${pos.xPct}%`,
       top: `${pos.yPct}%`,
       transform: 'translate(-50%, -50%)',
-      opacity: editing ? Math.max(0.85, touchSettings.opacity) : touchSettings.opacity,
+      opacity: editing ? Math.max(0.88, touchSettings.opacity) : touchSettings.opacity,
     };
   };
 
@@ -253,14 +290,14 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         : 'ring-1 ring-dashed ring-white/50 cursor-grab active:cursor-grabbing'
       : '';
 
-  const s1Size = Math.round(46 * getScale('skill1'));
-  const s2Size = Math.round(46 * getScale('skill2'));
-  const s3Size = Math.round(46 * getScale('skill3'));
-  const attackSize = Math.round(60 * getScale('attack'));
-  const blockSize = Math.round(44 * getScale('block'));
-  const dashSize = Math.round(44 * getScale('dash'));
-  const rageSize = Math.round(44 * getScale('rage'));
-  const arrowBtnSize = Math.round(36 * moveScale);
+  const s1Size = Math.max(44, Math.round(48 * getScale('skill1')));
+  const s2Size = Math.max(44, Math.round(48 * getScale('skill2')));
+  const s3Size = Math.max(44, Math.round(48 * getScale('skill3')));
+  const attackSize = Math.max(54, Math.round(62 * getScale('attack')));
+  const blockSize = Math.max(42, Math.round(46 * getScale('block')));
+  const dashSize = Math.max(42, Math.round(46 * getScale('dash')));
+  const rageSize = Math.max(42, Math.round(46 * getScale('rage')));
+  const arrowBtnSize = Math.max(40, Math.round(42 * moveScale));
 
   const renderSkillButton = (slot: 0 | 1 | 2) => {
     const id: TouchControlId = slot === 0 ? 'skill1' : slot === 1 ? 'skill2' : 'skill3';
@@ -534,8 +571,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       {/* Layout Customizer Floating Panel */}
       {editing && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-md bg-[#141824]/95 border border-slate-700 rounded-xl p-3 shadow-2xl space-y-2.5 pointer-events-auto ${
-            panelAtBottom ? 'bottom-3' : 'top-3'
+          className={`fixed left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-md max-h-[80dvh] overflow-y-auto bg-[#141824]/95 border border-slate-700 rounded-xl p-3 shadow-2xl space-y-2.5 pointer-events-auto ${
+            panelAtBottom
+              ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'top-[max(0.75rem,env(safe-area-inset-top))]'
           }`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
@@ -552,7 +591,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
               <button
                 type="button"
                 onClick={() => setPanelAtBottom((b) => !b)}
-                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 border border-slate-700"
+                className="px-2.5 min-h-[36px] rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700"
               >
                 {panelAtBottom ? 'Lên trên' : 'Xuống dưới'}
               </button>
@@ -562,7 +601,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                   soundEngine.playSfx('click');
                   onChangeTouchSettings(structuredClone(DEFAULT_TOUCH_CONTROLS));
                 }}
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700"
                 title="Đặt lại mặc định"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -573,7 +612,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                   soundEngine.playSfx('click');
                   onFinishEditing();
                 }}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+                className="flex items-center gap-1 px-3 min-h-[36px] rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
               >
                 <Check className="w-3.5 h-3.5" />
                 Xong
@@ -581,27 +620,58 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             </div>
           </div>
 
-          {/* Mode switch: Joystick vs Arrow Buttons */}
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-300 font-medium">Chế độ di chuyển</span>
-            <div className="flex items-center gap-1 p-0.5 bg-[#0B0D14] border border-slate-800 rounded-lg">
-              {(['joystick', 'arrows'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playSfx('click');
-                    onChangeTouchSettings({ ...touchSettings, moveMode: mode });
-                  }}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    touchSettings.moveMode === mode
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {mode === 'joystick' ? 'Joystick' : 'Mũi tên'}
-                </button>
-              ))}
+          {/* Mode switch + Orientation Presets */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-300 font-medium">Di chuyển</span>
+              <div className="flex items-center gap-1 p-0.5 bg-[#0B0D14] border border-slate-800 rounded-lg">
+                {(['joystick', 'arrows'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      onChangeTouchSettings({ ...touchSettings, moveMode: mode });
+                    }}
+                    className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                      touchSettings.moveMode === mode
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {mode === 'joystick' ? 'Joystick' : 'Mũi tên'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onChangeTouchSettings({
+                    ...touchSettings,
+                    positions: structuredClone(DEFAULT_TOUCH_POSITIONS),
+                  });
+                }}
+                className="px-2 py-1.5 rounded bg-[#0B0D14] hover:bg-slate-800 border border-slate-700 text-[10px] font-semibold text-slate-300"
+              >
+                Mẫu Ngang
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onChangeTouchSettings({
+                    ...touchSettings,
+                    positions: structuredClone(PORTRAIT_TOUCH_POSITIONS),
+                  });
+                }}
+                className="px-2 py-1.5 rounded bg-[#0B0D14] hover:bg-slate-800 border border-slate-700 text-[10px] font-semibold text-slate-300"
+              >
+                Mẫu Dọc
+              </button>
             </div>
           </div>
 

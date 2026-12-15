@@ -1,5 +1,5 @@
 import { createInitialMissionState, syncMissionPeriods } from './missions';
-import { MAX_ACCESSORY_LEVEL } from './shopData';
+import { MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from './shopData';
 import {
   GameSettings,
   PlayerKeyBindings,
@@ -40,21 +40,32 @@ export const DEFAULT_P2_KEYS: PlayerKeyBindings = {
 };
 
 export const DEFAULT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = {
-  move: { xPct: 14, yPct: 79 },
-  attack: { xPct: 90, yPct: 83 },
-  skill1: { xPct: 78, yPct: 86 },
-  skill2: { xPct: 80, yPct: 71 },
-  skill3: { xPct: 90, yPct: 66 },
-  block: { xPct: 68, yPct: 86 },
-  dash: { xPct: 70, yPct: 71 },
-  rage: { xPct: 90, yPct: 50 },
+  move: { xPct: 14, yPct: 77 },
+  attack: { xPct: 89, yPct: 81 },
+  skill1: { xPct: 77, yPct: 84 },
+  skill2: { xPct: 79, yPct: 68 },
+  skill3: { xPct: 89, yPct: 63 },
+  block: { xPct: 67, yPct: 84 },
+  dash: { xPct: 69, yPct: 68 },
+  rage: { xPct: 89, yPct: 47 },
+};
+
+export const PORTRAIT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = {
+  move: { xPct: 19, yPct: 82 },
+  attack: { xPct: 86, yPct: 83 },
+  skill1: { xPct: 69, yPct: 86 },
+  skill2: { xPct: 72, yPct: 75 },
+  skill3: { xPct: 87, yPct: 71 },
+  block: { xPct: 54, yPct: 86 },
+  dash: { xPct: 57, yPct: 75 },
+  rage: { xPct: 87, yPct: 60 },
 };
 
 export const DEFAULT_TOUCH_CONTROLS: TouchControlsSettings = {
   moveMode: 'joystick',
-  buttonScale: 0.85,
-  joystickScale: 0.88,
-  opacity: 0.82,
+  buttonScale: 0.9,
+  joystickScale: 0.92,
+  opacity: 0.84,
   positions: { ...DEFAULT_TOUCH_POSITIONS },
   individualScales: {},
 };
@@ -87,6 +98,7 @@ export const STARTER_CHARACTER_IDS = [
 export const DEFAULT_SAVE_DATA: SaveData = {
   coins: 0,
   unlockedCharacters: [...STARTER_CHARACTER_IDS],
+  characterLevels: {},
   unlockedAccessories: [],
   accessoryLevels: {},
   equippedP1Accessories: [],
@@ -101,11 +113,9 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalCrits: 0,
     totalCoinsEarned: 0,
     unlockedAchievements: [],
-    bestSurvivalWave: 0,
-    kothWins: 0,
-    chaosWins: 0,
   },
   missions: createInitialMissionState(),
+  redeemedCodes: [],
 };
 
 export function loadSaveData(): SaveData {
@@ -122,6 +132,16 @@ export function loadSaveData(): SaveData {
       ? parsed.unlockedAccessories.filter((id): id is string => typeof id === 'string')
       : [];
 
+    const sanitizedCharLevels: Record<string, number> = {};
+    const rawCharLevels =
+      parsed.characterLevels && typeof parsed.characterLevels === 'object' ? parsed.characterLevels : {};
+    for (const charId of unlockedChars) {
+      const rawLvl = Number((rawCharLevels as Record<string, unknown>)[charId]);
+      sanitizedCharLevels[charId] = Number.isFinite(rawLvl)
+        ? Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(rawLvl)))
+        : 1;
+    }
+
     const sanitizedLevels: Record<string, number> = {};
     const rawLevels = parsed.accessoryLevels && typeof parsed.accessoryLevels === 'object' ? parsed.accessoryLevels : {};
     for (const accId of unlockedAccs) {
@@ -137,6 +157,7 @@ export function loadSaveData(): SaveData {
     return {
       coins: safeNum(parsed.coins, DEFAULT_SAVE_DATA.coins, 0),
       unlockedCharacters: unlockedChars,
+      characterLevels: sanitizedCharLevels,
       unlockedAccessories: unlockedAccs,
       accessoryLevels: sanitizedLevels,
       equippedP1Accessories: Array.isArray(parsed.equippedP1Accessories)
@@ -174,9 +195,18 @@ export function loadSaveData(): SaveData {
             }
           }
         }
+        const rawQuality = parsed.settings?.graphicsQuality;
+        const graphicsQuality =
+          rawQuality === 'potato' ||
+          rawQuality === 'low' ||
+          rawQuality === 'medium' ||
+          rawQuality === 'high'
+            ? rawQuality
+            : DEFAULT_SETTINGS.graphicsQuality;
         return {
           ...DEFAULT_SETTINGS,
           ...(parsed.settings || {}),
+          graphicsQuality,
           musicVolume: Math.min(1, safeNum(parsed.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
           sfxVolume: Math.min(1, safeNum(parsed.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
           p1Keys: { ...DEFAULT_P1_KEYS, ...(parsed.settings?.p1Keys || {}) },
@@ -211,11 +241,11 @@ export function loadSaveData(): SaveData {
         unlockedAchievements: Array.isArray(parsed.stats?.unlockedAchievements)
           ? parsed.stats.unlockedAchievements.filter((id): id is string => typeof id === 'string')
           : [],
-        bestSurvivalWave: safeNum(parsed.stats?.bestSurvivalWave, 0),
-        kothWins: safeNum(parsed.stats?.kothWins, 0),
-        chaosWins: safeNum(parsed.stats?.chaosWins, 0),
       },
       missions: syncMissionPeriods(parsed.missions),
+      redeemedCodes: Array.isArray(parsed.redeemedCodes)
+        ? parsed.redeemedCodes.filter((c): c is string => typeof c === 'string')
+        : [],
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

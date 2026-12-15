@@ -14,28 +14,35 @@ class SoundEngine {
   private musicTimer: number | null = null;
   private stepIndex = 0;
 
+  private noiseBufferCache = new Map<string, AudioBuffer>();
+  private lastSfxAt = new Map<string, number>();
+
   private ensureContext(): AudioContext | null {
     if (!this.soundEnabled) return null;
     if (typeof window === 'undefined') return null;
 
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.musicGain = this.ctx.createGain();
-      this.sfxGain = this.ctx.createGain();
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.musicGain = this.ctx.createGain();
+        this.sfxGain = this.ctx.createGain();
 
-      this.musicGain.connect(this.masterGain);
-      this.sfxGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-      this.applyVolumes();
-    }
+        this.musicGain.connect(this.masterGain);
+        this.sfxGain.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+        this.applyVolumes();
+      }
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    return this.ctx;
   }
 
   public unlock(): void {
@@ -59,10 +66,14 @@ class SoundEngine {
 
   private applyVolumes(): void {
     if (!this.ctx || !this.masterGain || !this.musicGain || !this.sfxGain) return;
-    const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(this.soundEnabled ? 1 : 0, now, 0.02);
-    this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.35, now, 0.04);
-    this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.65, now, 0.02);
+    try {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.setTargetAtTime(this.soundEnabled ? 1 : 0, now, 0.02);
+      this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.35, now, 0.04);
+      this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.65, now, 0.02);
+    } catch {
+      // Ignore AudioContext scheduling error
+    }
   }
 
   public playMusic(track: MusicTrack): void {
@@ -76,7 +87,11 @@ class SoundEngine {
 
     this.musicTimer = window.setInterval(() => {
       if (!this.soundEnabled || !this.ctx || this.ctx.state !== 'running') return;
-      this.tickMusic(track, this.stepIndex++);
+      try {
+        this.tickMusic(track, this.stepIndex++);
+      } catch {
+        // Prevent audio timer errors from surfacing
+      }
     }, tempoMs);
   }
 
@@ -201,51 +216,68 @@ class SoundEngine {
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
-    const now = ctx.currentTime;
 
-    const tone = (
-      f1: number,
-      f2: number,
-      dur: number,
-      type: OscillatorType = 'sine',
-      vol = 0.35,
-      delay = 0
-    ) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(f1, now + delay);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur);
-      gain.gain.setValueAtTime(vol, now + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
-      osc.connect(gain);
-      gain.connect(this.sfxGain!);
-      osc.start(now + delay);
-      osc.stop(now + delay + dur + 0.02);
-    };
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const lastMs = this.lastSfxAt.get(kind) ?? -999;
+    if (kind !== 'victory' && kind !== 'defeat' && nowMs - lastMs < 25) {
+      return;
+    }
+    this.lastSfxAt.set(kind, nowMs);
 
-    const noise = (dur: number, vol = 0.25, highpass = 400, delay = 0) => {
-      const bufSize = Math.floor(ctx.sampleRate * dur);
-      const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = highpass;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(vol, now + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.sfxGain!);
-      src.start(now + delay);
-    };
+    try {
+      const now = ctx.currentTime;
 
-    switch (kind) {
+      const tone = (
+        f1: number,
+        f2: number,
+        dur: number,
+        type: OscillatorType = 'sine',
+        vol = 0.35,
+        delay = 0
+      ) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(Math.max(20, f1), now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur);
+        gain.gain.setValueAtTime(Math.max(0.001, vol), now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxGain!);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.02);
+      };
+
+      const noise = (dur: number, vol = 0.25, highpass = 400, delay = 0) => {
+        const bufSize = Math.max(64, Math.floor(ctx.sampleRate * Math.max(0.02, dur)));
+        const cacheKey = `${ctx.sampleRate}_${bufSize}`;
+        let buffer = this.noiseBufferCache.get(cacheKey);
+        if (!buffer) {
+          buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          if (this.noiseBufferCache.size > 16) {
+            this.noiseBufferCache.clear();
+          }
+          this.noiseBufferCache.set(cacheKey, buffer);
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = highpass;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(Math.max(0.001, vol), now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.sfxGain!);
+        src.start(now + delay);
+      };
+
+      switch (kind) {
       case 'click':
         tone(620, 820, 0.05, 'triangle', 0.18);
         break;
@@ -324,11 +356,14 @@ class SoundEngine {
         tone(783.99, 783.99, 0.14, 'triangle', 0.32, 0.24);
         tone(1046.5, 1046.5, 0.38, 'triangle', 0.35, 0.38);
         break;
-      case 'defeat':
-        tone(392, 370, 0.18, 'sawtooth', 0.25, 0);
-        tone(349.23, 311.13, 0.2, 'sawtooth', 0.25, 0.18);
-        tone(293.66, 220, 0.4, 'sawtooth', 0.28, 0.38);
-        break;
+        case 'defeat':
+          tone(392, 370, 0.18, 'sawtooth', 0.25, 0);
+          tone(349.23, 311.13, 0.2, 'sawtooth', 0.25, 0.18);
+          tone(293.66, 220, 0.4, 'sawtooth', 0.28, 0.38);
+          break;
+      }
+    } catch {
+      // Ignore WebAudio scheduling errors when context is interrupted
     }
   }
 }

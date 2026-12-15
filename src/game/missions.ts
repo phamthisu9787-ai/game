@@ -1,462 +1,501 @@
-import { MatchResult, MissionDef, MissionState } from './types';
+import { MatchResult, MissionDef, MissionFrequency, MissionState } from './types';
 
-export const DAILY_MISSIONS: MissionDef[] = [
+interface MissionTemplate {
+  typeId: string;
+  title: string;
+  dailyTarget: number;
+  weeklyTarget: number;
+  dailyReward: number; // 10..40
+  weeklyReward: number; // 15..100
+  mode: 'add' | 'max';
+  buildDescription: (target: number, freq: MissionFrequency) => string;
+  evaluate: (result: MatchResult, isWin: boolean) => number;
+}
+
+const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
+  { id: 'doraemon', name: 'Doraemon', title: 'Bảo Bối Thế Kỷ 22' },
+  { id: 'baoc', name: 'Bão C', title: 'Nắm Đấm Rực Cháy' },
+  { id: 'ninja', name: 'Ninja', title: 'Ảnh Sát Nhẫn Giả' },
+  { id: 'bo_chien_binh', name: 'Bò Chiến Binh', title: 'Cơn Thịnh Nộ Đồng Cỏ' },
+  { id: 'mit_to_bit', name: 'Mít Tơ Bít', title: 'Triệu Phú Tác Chiến' },
+  { id: 'mahoraga', name: 'Mahoraga', title: 'Bánh Xe Thích Nghi' },
+  { id: 'pyra', name: 'Pyra', title: 'Ngọn Lửa Phượng Hoàng' },
+  { id: 'glacius', name: 'Uraume', title: 'Tinh Tú Băng Ngưng · JJK' },
+  { id: 'volt', name: 'Kashimo', title: 'Thần Sấm Thời Chiến · JJK' },
+  { id: 'titan', name: 'Titan', title: 'Búa Tạ Thần Sơn' },
+  { id: 'seraphina', name: 'Seraphina', title: 'Ánh Sáng Thiên Sứ' },
+  { id: 'graviton', name: 'Graviton', title: 'Chúa Tể Trọng Lực' },
+  { id: 'boomer', name: 'Kim Jong Un', title: 'Lãnh Tụ Hạt Nhân' },
+  { id: 'chronos', name: 'Dr. Strange', title: 'Phù Thủy Tối Thượng' },
+  { id: 'kensei', name: 'Kensei', title: 'Kiếm Thánh Độc Cô' },
+  { id: 'chef_bun_bo', name: 'Đầu Bếp Bún Bò', title: 'Chảo Lửa Cố Đô' },
+  { id: 'steve', name: 'Steve', title: 'Thợ Mỏ Kim Cương' },
+  { id: 'gojo', name: 'Gojo', title: 'Chú Thuật Sư Vô Hạ Hạn' },
+  { id: 'sukuna', name: 'Sukuna', title: 'Nguyền Vương Tái Lâm' },
+  { id: 'megumi', name: 'Megumi', title: 'Thập Chủng Ảnh Pháp' },
+  { id: 'xi_beo', name: 'Xị Béo', title: 'Đại Ca Ăn Vặt' },
+  { id: 'goat', name: 'Goat', title: 'Chiến Dê Đỉnh Núi' },
+  { id: 'banana_guy', name: 'Banana Guy', title: 'Chiến Thần Vỏ Chuối' },
+];
+
+const MAP_MISSION_DEFS: { id: string; name: string }[] = [
+  { id: 'city', name: 'Thành Phố Ánh Sáng' },
+  { id: 'colosseum', name: 'Đấu Trường La Mã' },
+  { id: 'forest', name: 'Rừng Ma Thuật' },
+  { id: 'factory', name: 'Nhà Máy Thép' },
+  { id: 'space', name: 'Trạm Vũ Trụ' },
+  { id: 'volcano', name: 'Núi Lửa Địa Ngục' },
+  { id: 'snowpeak', name: 'Đỉnh Tuyết Vĩnh Cửu' },
+];
+
+const WEATHER_MISSION_DEFS: { id: string; name: string }[] = [
+  { id: 'sunny', name: 'Trời Quang Nắng Ráo' },
+  { id: 'rain', name: 'Mưa Rào Nặng Hạt' },
+  { id: 'thunderstorm', name: 'Bão Sấm Sét' },
+  { id: 'snow', name: 'Tuyết Rơi Nhẹ' },
+  { id: 'blizzard', name: 'Bão Tuyết Cuồng Nộ' },
+  { id: 'fog', name: 'Sương Mù Dày Đặc' },
+  { id: 'sandstorm', name: 'Bão Cát Sa Mạc' },
+  { id: 'heatwave', name: 'Nắng Nóng Thiêu Đốt' },
+];
+
+const CORE_TEMPLATES: MissionTemplate[] = [
   {
-    id: 'daily_play_2',
-    frequency: 'daily',
-    title: 'Khởi Động Đấu Trường',
-    description: 'Hoàn thành 2 trận đấu với Bot (độ khó Normal trở lên).',
-    metric: 'matches_played',
-    target: 2,
-    reward: 20,
+    typeId: 'matches_played',
+    title: 'Khởi Động Sa Trường',
+    dailyTarget: 2,
+    weeklyTarget: 20,
+    dailyReward: 15,
+    weeklyReward: 55,
+    mode: 'add',
+    buildDescription: (t) => `Hoàn thành ${t} trận đấu với Bot (độ khó Normal trở lên).`,
+    evaluate: () => 1,
   },
   {
-    id: 'daily_snowpeak_1',
-    frequency: 'daily',
-    title: 'Chiến Binh Bão Tuyết',
-    description: 'Giành 1 chiến thắng giữa cơn bão tuyết tại Đỉnh Tuyết Vĩnh Cửu.',
-    metric: 'snowpeak_wins',
-    target: 1,
-    reward: 35,
+    typeId: 'matches_won',
+    title: 'Chiến Thắng Vinh Quang',
+    dailyTarget: 2,
+    weeklyTarget: 15,
+    dailyReward: 25,
+    weeklyReward: 75,
+    mode: 'add',
+    buildDescription: (t) => `Giành ${t} chiến thắng trước Bot (độ khó Normal trở lên).`,
+    evaluate: (_r, isWin) => (isWin ? 1 : 0),
   },
   {
-    id: 'daily_win_1',
-    frequency: 'daily',
-    title: 'Chiến Thắng Trong Ngày',
-    description: 'Giành 2 chiến thắng trước Bot (độ khó Normal trở lên).',
-    metric: 'matches_won',
-    target: 2,
-    reward: 25,
+    typeId: 'kills_hunter',
+    title: 'Thợ Săn Hạ Gục',
+    dailyTarget: 5,
+    weeklyTarget: 45,
+    dailyReward: 20,
+    weeklyReward: 70,
+    mode: 'add',
+    buildDescription: (t) => `Hạ gục đối thủ ${t} lần trước Bot (Normal trở lên).`,
+    evaluate: (r) => r.p1Stats.kills,
   },
   {
-    id: 'daily_win_4',
-    frequency: 'daily',
-    title: 'Chuỗi Thắng Áp Đảo',
-    description: 'Giành 4 chiến thắng trước Bot (Normal trở lên) trong ngày.',
-    metric: 'matches_won',
-    target: 4,
-    reward: 45,
-  },
-  {
-    id: 'daily_kills_6',
-    frequency: 'daily',
-    title: 'Thợ Săn Trong Ngày',
-    description: 'Hạ gục 6 lần trước Bot (Normal trở lên).',
-    metric: 'kills',
-    target: 6,
-    reward: 30,
-  },
-  {
-    id: 'daily_kills_12',
-    frequency: 'daily',
-    title: 'Đồ Tể Đấu Trường',
-    description: 'Hạ gục 12 lần trước Bot (Normal trở lên).',
-    metric: 'kills',
-    target: 12,
-    reward: 50,
-  },
-  {
-    id: 'daily_skills_15',
-    frequency: 'daily',
-    title: 'Bậc Thầy Kỹ Năng',
-    description: 'Thi triển 20 lần kỹ năng khi đấu với Bot (Normal trở lên).',
-    metric: 'skills_used',
-    target: 20,
-    reward: 25,
-  },
-  {
-    id: 'daily_skills_45',
-    frequency: 'daily',
-    title: 'Cơn Mưa Chiêu Thức',
-    description: 'Thi triển 45 lần kỹ năng khi đấu với Bot (Normal trở lên).',
-    metric: 'skills_used',
-    target: 45,
-    reward: 45,
-  },
-  {
-    id: 'daily_combo_6',
-    frequency: 'daily',
-    title: 'Liên Hoàn Kích',
-    description: 'Đạt chuỗi Combo tối thiểu 10 hits trước Bot (Normal trở lên).',
-    metric: 'max_combo',
-    target: 10,
-    reward: 30,
-  },
-  {
-    id: 'daily_crits_15',
-    frequency: 'daily',
+    typeId: 'crits_precision',
     title: 'Nhãn Quan Sắc Bén',
-    description: 'Gây 15 đòn Chí mạng (Critical) trước Bot (Normal trở lên).',
-    metric: 'crits',
-    target: 15,
-    reward: 30,
+    dailyTarget: 12,
+    weeklyTarget: 95,
+    dailyReward: 20,
+    weeklyReward: 65,
+    mode: 'add',
+    buildDescription: (t) => `Gây ${t} đòn Chí mạng (Critical) trước Bot (Normal trở lên).`,
+    evaluate: (r) => r.p1Stats.critsLanded,
   },
   {
-    id: 'daily_dmg_8k',
-    frequency: 'daily',
+    typeId: 'skills_caster',
+    title: 'Cơn Mưa Chiêu Thức',
+    dailyTarget: 20,
+    weeklyTarget: 160,
+    dailyReward: 18,
+    weeklyReward: 60,
+    mode: 'add',
+    buildDescription: (t) => `Thi triển ${t} lần kỹ năng khi đấu với Bot (Normal trở lên).`,
+    evaluate: (r) => r.p1Stats.skillsUsed,
+  },
+  {
+    typeId: 'damage_total',
     title: 'Cơn Thịnh Nộ Sát Thương',
-    description: 'Gây 8.000 sát thương trước Bot (Normal trở lên).',
-    metric: 'damage_dealt',
-    target: 8000,
-    reward: 35,
+    dailyTarget: 6500,
+    weeklyTarget: 85000,
+    dailyReward: 25,
+    weeklyReward: 85,
+    mode: 'add',
+    buildDescription: (t) => `Gây tổng cộng ${t.toLocaleString()} sát thương trước Bot (Normal+).`,
+    evaluate: (r) => Math.round(r.p1Stats.damageDealt),
   },
   {
-    id: 'daily_rage_2',
-    frequency: 'daily',
-    title: 'Bùng Nổ Nộ Khí',
-    description: 'Kích hoạt Chế độ Nộ (Rage Mode) 2 lần trong ngày.',
-    metric: 'rage_used',
-    target: 2,
-    reward: 25,
+    typeId: 'max_combo',
+    title: 'Liên Hoàn Kích Tuyệt Kỹ',
+    dailyTarget: 9,
+    weeklyTarget: 18,
+    dailyReward: 22,
+    weeklyReward: 70,
+    mode: 'max',
+    buildDescription: (t) => `Đạt chuỗi Combo từ ${t} hits trở lên trong 1 trận (Normal+).`,
+    evaluate: (r) => r.p1Stats.maxCombo,
   },
   {
-    id: 'daily_rage_5',
-    frequency: 'daily',
-    title: 'Hồi Sinh Trong Nộ Hỏa',
-    description: 'Kích hoạt Chế độ Nộ (Rage Mode) 5 lần trong ngày.',
-    metric: 'rage_used',
-    target: 5,
-    reward: 45,
-  },
-  {
-    id: 'daily_block_6',
-    frequency: 'daily',
-    title: 'Khiên Thép Vững Chãi',
-    description: 'Đỡ đòn thành công (Block) 6 lần trước đòn đánh của Bot.',
-    metric: 'blocks_landed',
-    target: 6,
-    reward: 30,
-  },
-  {
-    id: 'daily_dash_15',
-    frequency: 'daily',
-    title: 'Bước Nhảy Bóng Đêm',
-    description: 'Sử dụng Lướt (Dash) 15 lần khi giao chiến với Bot.',
-    metric: 'dashes_used',
-    target: 15,
-    reward: 25,
-  },
-  {
-    id: 'daily_break_3',
-    frequency: 'daily',
-    title: 'Phá Hủy Địa Hình',
-    description: 'Phá vỡ 3 Platform bằng chiêu thức hủy diệt hoặc magma.',
-    metric: 'platforms_broken',
-    target: 3,
-    reward: 35,
-  },
-  {
-    id: 'daily_hard_win_1',
-    frequency: 'daily',
+    typeId: 'hard_plus_wins',
     title: 'Vượt Ngưỡng Khắc Nghiệt',
-    description: 'Giành 1 chiến thắng trước Bot độ khó Hard hoặc Expert.',
-    metric: 'hard_plus_wins',
-    target: 1,
-    reward: 40,
+    dailyTarget: 1,
+    weeklyTarget: 10,
+    dailyReward: 30,
+    weeklyReward: 90,
+    mode: 'add',
+    buildDescription: (t) => `Đánh bại Bot ở độ khó Hard hoặc Expert ${t} lần.`,
+    evaluate: (r, isWin) => (isWin && (r.botDifficulty === 'hard' || r.botDifficulty === 'expert') ? 1 : 0),
   },
   {
-    id: 'daily_fast_win_1',
-    frequency: 'daily',
-    title: 'Chớp Nhoáng Trong Ngày',
-    description: 'Thắng 1 trận trước Bot Hard hoặc Expert trong vòng 45 giây.',
-    metric: 'fast_wins',
-    target: 1,
-    reward: 50,
-  },
-  {
-    id: 'daily_flawless_1',
-    frequency: 'daily',
-    title: 'Thắng Tuyệt Đối',
-    description: 'Giành chiến thắng hoàn hảo (không thua round nào) trước Bot.',
-    metric: 'flawless_wins',
-    target: 1,
-    reward: 40,
-  },
-  {
-    id: 'daily_clutch_1',
-    frequency: 'daily',
-    title: 'Lội Ngược Dòng Ngoạn Mục',
-    description: 'Giành chiến thắng khi HP từng tụt xuống dưới 15%.',
-    metric: 'clutch_wins',
-    target: 1,
-    reward: 55,
-  },
-  {
-    id: 'daily_koth_1',
-    frequency: 'daily',
-    title: 'Chinh Phục Đồi Vương',
-    description: 'Chiến thắng 1 trận ở chế độ King of the Hill (Normal+).',
-    metric: 'koth_wins',
-    target: 1,
-    reward: 40,
-  },
-  {
-    id: 'daily_chaos_1',
-    frequency: 'daily',
-    title: 'Đùa Với Hỗn Loạn',
-    description: 'Chiến thắng 1 trận ở chế độ Random Chaos (Normal+).',
-    metric: 'chaos_wins',
-    target: 1,
-    reward: 40,
-  },
-  {
-    id: 'daily_sudden_1',
-    frequency: 'daily',
-    title: 'Một Chạm Tử Thần',
-    description: 'Chiến thắng 1 trận ở chế độ Sudden Death (Normal+).',
-    metric: 'sudden_death_wins',
-    target: 1,
-    reward: 40,
-  },
-  {
-    id: 'daily_survival_wave_3',
-    frequency: 'daily',
-    title: 'Sức Bền Sinh Tồn',
-    description: 'Đạt tối thiểu Wave 3 trong 1 lượt chơi Survival (Normal+).',
-    metric: 'survival_waves',
-    target: 3,
-    reward: 40,
-  },
-  {
-    id: 'daily_forest_win_1',
-    frequency: 'daily',
-    title: 'Chúa Tể Dây Leo',
-    description: 'Giành 1 chiến thắng tại bản đồ Rừng Ma Thuật.',
-    metric: 'forest_wins',
-    target: 1,
-    reward: 35,
-  },
-];
-
-export const WEEKLY_MISSIONS: MissionDef[] = [
-  {
-    id: 'weekly_play_25',
-    frequency: 'weekly',
-    title: 'Chiến Binh Bền Bỉ',
-    description: 'Hoàn thành 25 trận đấu với Bot (Normal trở lên) trong tuần.',
-    metric: 'matches_played',
-    target: 25,
-    reward: 90,
-  },
-  {
-    id: 'weekly_play_50',
-    frequency: 'weekly',
-    title: 'Lão Luyện Sa Trường',
-    description: 'Hoàn thành 50 trận đấu với Bot (Normal trở lên) trong tuần.',
-    metric: 'matches_played',
-    target: 50,
-    reward: 160,
-  },
-  {
-    id: 'weekly_win_18',
-    frequency: 'weekly',
-    title: 'Bá Chủ Đấu Trường',
-    description: 'Giành 20 chiến thắng trước Bot (Normal trở lên) trong tuần.',
-    metric: 'matches_won',
-    target: 20,
-    reward: 130,
-  },
-  {
-    id: 'weekly_hard_10',
-    frequency: 'weekly',
-    title: 'Thử Thách Khắc Nghiệt',
-    description: 'Đánh bại Bot ở độ khó Hard hoặc Expert 12 lần.',
-    metric: 'hard_plus_wins',
-    target: 12,
-    reward: 150,
-  },
-  {
-    id: 'weekly_expert_5',
-    frequency: 'weekly',
+    typeId: 'expert_wins',
     title: 'Ác Mộng Của AI',
-    description: 'Đánh bại Bot ở độ khó Expert 8 lần.',
-    metric: 'expert_wins',
-    target: 8,
-    reward: 230,
+    dailyTarget: 1,
+    weeklyTarget: 6,
+    dailyReward: 40,
+    weeklyReward: 100,
+    mode: 'add',
+    buildDescription: (t) => `Đánh bại Bot ở độ khó Expert ${t} lần.`,
+    evaluate: (r, isWin) => (isWin && r.botDifficulty === 'expert' ? 1 : 0),
   },
   {
-    id: 'weekly_kills_45',
-    frequency: 'weekly',
-    title: 'Lưỡi Hái Tử Thần',
-    description: 'Hạ gục 55 lần trước Bot (Normal trở lên) trong tuần.',
-    metric: 'kills',
-    target: 55,
-    reward: 120,
+    typeId: 'fast_wins_45',
+    title: 'Tốc Chiến Chớp Nhoáng',
+    dailyTarget: 1,
+    weeklyTarget: 5,
+    dailyReward: 35,
+    weeklyReward: 85,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) trong vòng 45 giây.`,
+    evaluate: (r, isWin) => (isWin && r.durationSeconds <= 45 ? 1 : 0),
   },
   {
-    id: 'weekly_kills_110',
-    frequency: 'weekly',
-    title: 'Huyền Thoại Săn Mạng',
-    description: 'Hạ gục 110 lần trước Bot (Normal trở lên) trong tuần.',
-    metric: 'kills',
-    target: 110,
-    reward: 210,
+    typeId: 'ultra_fast_wins_30',
+    title: 'Sát Thủ Siêu Thanh',
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 38,
+    weeklyReward: 95,
+    mode: 'add',
+    buildDescription: (t) => `Kết liễu và thắng ${t} trận trước Bot (Normal+) dưới 30 giây.`,
+    evaluate: (r, isWin) => (isWin && r.durationSeconds <= 30 ? 1 : 0),
   },
   {
-    id: 'weekly_crits_100',
-    frequency: 'weekly',
-    title: 'Bậc Thầy Chí Mạng',
-    description: 'Gây 120 đòn Chí mạng (Critical) trước Bot (Normal trở lên).',
-    metric: 'crits',
-    target: 120,
-    reward: 110,
+    typeId: 'rage_used',
+    title: 'Bùng Nổ Nộ Khí',
+    dailyTarget: 2,
+    weeklyTarget: 18,
+    dailyReward: 18,
+    weeklyReward: 65,
+    mode: 'add',
+    buildDescription: (t) => `Kích hoạt Chế độ Nộ (Rage Mode) ${t} lần.`,
+    evaluate: (r) => r.p1Stats.rageUsed || 0,
   },
   {
-    id: 'weekly_skills_150',
-    frequency: 'weekly',
-    title: 'Bão Tố Kỹ Năng',
-    description: 'Thi triển 200 lần kỹ năng trước Bot (Normal trở lên).',
-    metric: 'skills_used',
-    target: 200,
-    reward: 100,
+    typeId: 'blocks_landed',
+    title: 'Khiên Thép Vững Chãi',
+    dailyTarget: 5,
+    weeklyTarget: 35,
+    dailyReward: 20,
+    weeklyReward: 65,
+    mode: 'add',
+    buildDescription: (t) => `Đỡ đòn thành công (Block) ${t} lần trước Bot.`,
+    evaluate: (r) => r.p1Stats.blocksLanded || 0,
   },
   {
-    id: 'weekly_dmg_100k',
-    frequency: 'weekly',
-    title: 'Hủy Diệt Toàn Diện',
-    description: 'Gây tổng cộng 120.000 sát thương trước Bot (Normal trở lên).',
-    metric: 'damage_dealt',
-    target: 120000,
-    reward: 170,
-  },
-  {
-    id: 'weekly_combo_18',
-    frequency: 'weekly',
-    title: 'Vũ Điệu Vô Tận',
-    description: 'Thực hiện chuỗi Combo 20 hits trở lên trước Bot (Normal trở lên).',
-    metric: 'max_combo',
-    target: 20,
-    reward: 150,
-  },
-  {
-    id: 'weekly_blitz_5',
-    frequency: 'weekly',
-    title: 'Tốc Chiến Tốc Thắng',
-    description: 'Thắng 6 trận trước Bot Hard hoặc Expert dưới 45 giây.',
-    metric: 'fast_wins',
-    target: 6,
-    reward: 170,
-  },
-  {
-    id: 'weekly_rage_20',
-    frequency: 'weekly',
-    title: 'Cuồng Nộ Bất Tận',
-    description: 'Kích hoạt Chế độ Nộ (Rage Mode) 20 lần trong tuần.',
-    metric: 'rage_used',
-    target: 20,
-    reward: 120,
-  },
-  {
-    id: 'weekly_block_40',
-    frequency: 'weekly',
-    title: 'Bức Tường Bất Khả Xâm Phạm',
-    description: 'Đỡ đòn thành công (Block) 40 lần trước Bot trong tuần.',
-    metric: 'blocks_landed',
-    target: 40,
-    reward: 130,
-  },
-  {
-    id: 'weekly_dash_100',
-    frequency: 'weekly',
+    typeId: 'dashes_used',
     title: 'Ảnh Bộ Thần Tốc',
-    description: 'Sử dụng Lướt (Dash) 100 lần trong các trận đấu tuần.',
-    metric: 'dashes_used',
-    target: 100,
-    reward: 110,
+    dailyTarget: 14,
+    weeklyTarget: 95,
+    dailyReward: 15,
+    weeklyReward: 50,
+    mode: 'add',
+    buildDescription: (t) => `Sử dụng Lướt (Dash) ${t} lần trong giao chiến với Bot.`,
+    evaluate: (r) => r.p1Stats.dashesUsed || 0,
   },
   {
-    id: 'weekly_break_20',
-    frequency: 'weekly',
+    typeId: 'platforms_broken',
     title: 'Kiến Trúc Sư Hủy Diệt',
-    description: 'Phá vỡ 20 Platform bằng chiêu thức hoặc môi trường trong tuần.',
-    metric: 'platforms_broken',
-    target: 20,
-    reward: 145,
+    dailyTarget: 2,
+    weeklyTarget: 16,
+    dailyReward: 24,
+    weeklyReward: 75,
+    mode: 'add',
+    buildDescription: (t) => `Phá vỡ ${t} Platform bằng kỹ năng hủy diệt hoặc môi trường.`,
+    evaluate: (r) => r.p1Stats.platformsBroken || 0,
   },
   {
-    id: 'weekly_flawless_6',
-    frequency: 'weekly',
-    title: 'Áp Đảo Tuyệt Đối',
-    description: 'Giành 6 chiến thắng hoàn hảo (không thua round nào) trước Bot.',
-    metric: 'flawless_wins',
-    target: 6,
-    reward: 165,
+    typeId: 'flawless_wins',
+    title: 'Thắng Tuyệt Đối',
+    dailyTarget: 1,
+    weeklyTarget: 5,
+    dailyReward: 32,
+    weeklyReward: 85,
+    mode: 'add',
+    buildDescription: (t) => `Giành ${t} chiến thắng hoàn hảo (không thua round nào) trước Bot.`,
+    evaluate: (r, isWin) => (isWin && r.flawlessWin ? 1 : 0),
   },
   {
-    id: 'weekly_clutch_4',
-    frequency: 'weekly',
-    title: 'Ý Chí Không Khuất Phục',
-    description: 'Giành 4 chiến thắng khi HP từng xuống dưới 15%.',
-    metric: 'clutch_wins',
-    target: 4,
-    reward: 190,
+    typeId: 'clutch_wins',
+    title: 'Lội Ngược Dòng Kinh Điển',
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 36,
+    weeklyReward: 95,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận khi HP từng tụt xuống dưới 15% (Normal+).`,
+    evaluate: (r, isWin) => (isWin && r.p1MinHpPct !== undefined && r.p1MinHpPct <= 0.15 ? 1 : 0),
   },
   {
-    id: 'weekly_koth_5',
-    frequency: 'weekly',
-    title: 'Quân Vương Vùng Đất',
-    description: 'Thắng 5 trận ở chế độ King of the Hill (Normal+).',
-    metric: 'koth_wins',
-    target: 5,
-    reward: 155,
+    typeId: 'no_acc_wins',
+    title: 'Thực Lực Thuần Khiết',
+    dailyTarget: 1,
+    weeklyTarget: 6,
+    dailyReward: 28,
+    weeklyReward: 80,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) mà không trang bị phụ kiện.`,
+    evaluate: (r, isWin) => (isWin && !r.hadAccessories ? 1 : 0),
   },
   {
-    id: 'weekly_chaos_5',
-    frequency: 'weekly',
-    title: 'Sứ Giả Hỗn Mang',
-    description: 'Thắng 5 trận ở chế độ Random Chaos (Normal+).',
-    metric: 'chaos_wins',
-    target: 5,
-    reward: 155,
+    typeId: 'acc_equipped_wins',
+    title: 'Trang Bị Tối Tân',
+    dailyTarget: 2,
+    weeklyTarget: 10,
+    dailyReward: 20,
+    weeklyReward: 60,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) khi đang trang bị ít nhất 1 phụ kiện.`,
+    evaluate: (r, isWin) => (isWin && r.hadAccessories ? 1 : 0),
   },
   {
-    id: 'weekly_sudden_5',
-    frequency: 'weekly',
-    title: 'Bậc Thầy Sinh Tử',
-    description: 'Thắng 5 trận ở chế độ Sudden Death (Normal+).',
-    metric: 'sudden_death_wins',
-    target: 5,
-    reward: 160,
+    typeId: 'bo3_wins',
+    title: 'Chinh Phục BO3',
+    dailyTarget: 1,
+    weeklyTarget: 6,
+    dailyReward: 25,
+    weeklyReward: 75,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận đấu có thể thức từ 3 Round trở lên (Normal+).`,
+    evaluate: (r, isWin) => (isWin && r.p1Rounds >= 2 ? 1 : 0),
   },
   {
-    id: 'weekly_survival_runs_5',
-    frequency: 'weekly',
-    title: 'Thử Thách Sinh Tồn',
-    description: 'Tham gia và hoàn thành 5 lượt chơi Survival (Normal+).',
-    metric: 'survival_runs',
-    target: 5,
-    reward: 130,
+    typeId: 'bo5_wins',
+    title: 'Trường Chinh BO5',
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 35,
+    weeklyReward: 90,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận đấu dài 5 Round (đạt 3 điểm thắng trước Bot Normal+).`,
+    evaluate: (r, isWin) => (isWin && r.p1Rounds >= 3 ? 1 : 0),
   },
   {
-    id: 'weekly_survival_wave_8',
-    frequency: 'weekly',
-    title: 'Bất Tử Giữa Bầy Địch',
-    description: 'Đạt tối thiểu Wave 8 trong chế độ Survival (Normal+).',
-    metric: 'survival_waves',
-    target: 8,
-    reward: 220,
+    typeId: 'no_rage_wins',
+    title: 'Bình Tĩnh Thư Sinh',
+    dailyTarget: 1,
+    weeklyTarget: 5,
+    dailyReward: 26,
+    weeklyReward: 80,
+    mode: 'add',
+    buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) mà không cần bật Nộ.`,
+    evaluate: (r, isWin) => (isWin && (r.p1Stats.rageUsed || 0) === 0 ? 1 : 0),
   },
   {
-    id: 'weekly_space_wins_4',
-    frequency: 'weekly',
-    title: 'Chiến Binh Không Trọng Lực',
-    description: 'Giành 4 chiến thắng tại bản đồ Trạm Vũ Trụ.',
-    metric: 'space_wins',
-    target: 4,
-    reward: 140,
+    typeId: 'high_dmg_single_match',
+    title: 'Đòn Đánh Hủy Diệt',
+    dailyTarget: 1,
+    weeklyTarget: 6,
+    dailyReward: 26,
+    weeklyReward: 75,
+    mode: 'add',
+    buildDescription: (t) => `Gây từ 1.800 sát thương trở lên trong ${t} trận đấu khác nhau.`,
+    evaluate: (r) => (r.p1Stats.damageDealt >= 1800 ? 1 : 0),
   },
   {
-    id: 'weekly_volcano_snow_6',
-    frequency: 'weekly',
-    title: 'Chinh Phục Khắc Nghiệt',
-    description: 'Giành 4 chiến thắng tại bản đồ Núi Lửa Địa Ngục.',
-    metric: 'volcano_wins',
-    target: 4,
-    reward: 140,
+    typeId: 'crit_spree_match',
+    title: 'Mưa Chí Mạng',
+    dailyTarget: 1,
+    weeklyTarget: 6,
+    dailyReward: 25,
+    weeklyReward: 70,
+    mode: 'add',
+    buildDescription: (t) => `Tung từ 10 đòn Chí mạng trở lên trong một trận đấu (${t} lần).`,
+    evaluate: (r) => (r.p1Stats.critsLanded >= 10 ? 1 : 0),
+  },
+  {
+    typeId: 'tank_endurance',
+    title: 'Nghệ Thuật Phòng Thủ',
+    dailyTarget: 1,
+    weeklyTarget: 5,
+    dailyReward: 24,
+    weeklyReward: 70,
+    mode: 'add',
+    buildDescription: (t) => `Đỡ đòn (Block) thành công ít nhất 4 lần trong một trận (${t} trận).`,
+    evaluate: (r) => ((r.p1Stats.blocksLanded || 0) >= 4 ? 1 : 0),
   },
 ];
 
-export const ALL_MISSIONS: MissionDef[] = [...DAILY_MISSIONS, ...WEEKLY_MISSIONS];
+const MAP_TEMPLATES: MissionTemplate[] = MAP_MISSION_DEFS.flatMap((m, idx) => [
+  {
+    typeId: `map_win_${m.id}`,
+    title: `Chinh Phục ${m.name}`,
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 22 + (idx % 4) * 3,
+    weeklyReward: 55 + (idx % 5) * 8,
+    mode: 'add' as const,
+    buildDescription: (t: number) => `Giành ${t} chiến thắng tại bản đồ ${m.name} (Normal+).`,
+    evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.mapId === m.id ? 1 : 0),
+  },
+  {
+    typeId: `map_play_${m.id}`,
+    title: `Thám Hiểm ${m.name}`,
+    dailyTarget: 1,
+    weeklyTarget: 5,
+    dailyReward: 12 + (idx % 3) * 3,
+    weeklyReward: 35 + (idx % 4) * 6,
+    mode: 'add' as const,
+    buildDescription: (t: number) => `Hoàn thành ${t} trận đấu tại bản đồ ${m.name} (Normal+).`,
+    evaluate: (r: MatchResult) => (r.mapId === m.id ? 1 : 0),
+  },
+]);
+
+const WEATHER_TEMPLATES: MissionTemplate[] = WEATHER_MISSION_DEFS.flatMap((w, idx) => [
+  {
+    typeId: `weather_win_${w.id}`,
+    title: `Bậc Thầy ${w.name}`,
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 24 + (idx % 4) * 3,
+    weeklyReward: 60 + (idx % 5) * 7,
+    mode: 'add' as const,
+    buildDescription: (t: number) => `Thắng ${t} trận khi thời tiết là ${w.name} (Normal+).`,
+    evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.weather === w.id ? 1 : 0),
+  },
+  {
+    typeId: `weather_play_${w.id}`,
+    title: `Thích Nghi ${w.name}`,
+    dailyTarget: 1,
+    weeklyTarget: 5,
+    dailyReward: 10 + (idx % 4) * 3,
+    weeklyReward: 30 + (idx % 5) * 6,
+    mode: 'add' as const,
+    buildDescription: (t: number) => `Thi đấu ${t} trận trong điều kiện ${w.name} (Normal+).`,
+    evaluate: (r: MatchResult) => (r.weather === w.id ? 1 : 0),
+  },
+]);
+
+const CHAR_MASTERY_TEMPLATES: MissionTemplate[] = CHAR_MASTERY_DEFS.map((c, idx) => ({
+  typeId: `char_use_${c.id}`,
+  title: `${c.title} (${c.name})`,
+  dailyTarget: 1,
+  weeklyTarget: 4,
+  dailyReward: 18 + (idx % 5) * 3,
+  weeklyReward: 45 + (idx % 6) * 8,
+  mode: 'add' as const,
+  buildDescription: (t: number) => `Điều khiển ${c.name} chiến thắng ${t} trận trước Bot (Normal+).`,
+  evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.p1CharId === c.id ? 1 : 0),
+}));
+
+const CHAR_SLAYER_TEMPLATES: MissionTemplate[] = CHAR_MASTERY_DEFS.map((c, idx) => ({
+  typeId: `char_defeat_${c.id}`,
+  title: `Khắc Tinh Của ${c.name}`,
+  dailyTarget: 1,
+  weeklyTarget: 3,
+  dailyReward: 20 + (idx % 5) * 4,
+  weeklyReward: 50 + (idx % 6) * 9,
+  mode: 'add' as const,
+  buildDescription: (t: number) => `Đánh bại Bot sử dụng ${c.name} ${t} lần (Normal+).`,
+  evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.p2CharId === c.id ? 1 : 0),
+}));
+
+// Exactly 30 + 14 + 16 + 20 + 20 = 100 distinct mission types!
+export const MISSION_TYPE_POOL: MissionTemplate[] = [
+  ...CORE_TEMPLATES,
+  ...MAP_TEMPLATES,
+  ...WEATHER_TEMPLATES,
+  ...CHAR_MASTERY_TEMPLATES,
+  ...CHAR_SLAYER_TEMPLATES,
+];
+
+function hashSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function clampReward(reward: number): number {
+  return Math.max(10, Math.min(100, Math.round(reward)));
+}
+
+function selectMissionsForPeriod(
+  frequency: MissionFrequency,
+  periodKey: string,
+  count: number
+): MissionDef[] {
+  const rng = mulberry32(hashSeed(`${frequency}:${periodKey}`));
+  const pool = [...MISSION_TYPE_POOL];
+
+  // Prioritize first core general mission so players always have approachable progress
+  const coreSlice = pool.slice(0, CORE_TEMPLATES.length);
+  const restSlice = pool.slice(CORE_TEMPLATES.length);
+
+  for (let i = coreSlice.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [coreSlice[i], coreSlice[j]] = [coreSlice[j], coreSlice[i]];
+  }
+  for (let i = restSlice.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [restSlice[i], restSlice[j]] = [restSlice[j], restSlice[i]];
+  }
+
+  const coreQuota = Math.max(1, Math.round(count * 0.4));
+  const restQuota = Math.max(0, count - coreQuota);
+  const mixed = [...coreSlice.slice(0, coreQuota), ...restSlice.slice(0, restQuota)];
+
+  // Final deterministic shuffle of chosen slice
+  for (let i = mixed.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  }
+
+  const selected = mixed.slice(0, count);
+  const prefix = frequency === 'daily' ? 'd' : 'w';
+
+  return selected.map((tpl) => {
+    const target = frequency === 'daily' ? tpl.dailyTarget : tpl.weeklyTarget;
+    const reward = clampReward(frequency === 'daily' ? tpl.dailyReward : tpl.weeklyReward);
+    return {
+      id: `${prefix}_${tpl.typeId}`,
+      frequency,
+      title: tpl.title,
+      description: tpl.buildDescription(target, frequency),
+      metric: tpl.typeId,
+      target,
+      reward,
+    };
+  });
+}
+
+const TEMPLATE_BY_TYPE = new Map<string, MissionTemplate>(
+  MISSION_TYPE_POOL.map((t) => [t.typeId, t])
+);
 
 export function getDailyPeriodKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -473,6 +512,18 @@ export function getWeeklyPeriodKey(date = new Date()): string {
   const weekNo = Math.ceil((((temp.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
   return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
+
+export function getDailyMissions(periodKey = getDailyPeriodKey()): MissionDef[] {
+  return selectMissionsForPeriod('daily', periodKey, 4);
+}
+
+export function getWeeklyMissions(periodKey = getWeeklyPeriodKey()): MissionDef[] {
+  return selectMissionsForPeriod('weekly', periodKey, 10);
+}
+
+export const DAILY_MISSIONS: MissionDef[] = getDailyMissions();
+export const WEEKLY_MISSIONS: MissionDef[] = getWeeklyMissions();
+export const ALL_MISSIONS: MissionDef[] = [...DAILY_MISSIONS, ...WEEKLY_MISSIONS];
 
 export function createInitialMissionState(date = new Date()): MissionState {
   return {
@@ -507,13 +558,18 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
 
   // Anti-exploit: Only AI-vs-Player modes (Normal+) count toward coin-rewarding missions!
   if (
+    result.mode === 'practice' ||
     result.mode === 'local_1v1' ||
     result.mode === 'online_host' ||
     result.mode === 'online_guest' ||
+    result.mode === 'online_spectator' ||
     result.botDifficulty === 'easy'
   ) {
     return synced;
   }
+
+  const dailyList = getDailyMissions(synced.dailyPeriodKey);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
 
   const updateSet = (
     list: MissionDef[],
@@ -522,97 +578,11 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
     const next = { ...progressMap };
     const isWin = result.winner === 'p1';
     for (const mission of list) {
+      const tpl = TEMPLATE_BY_TYPE.get(mission.metric);
+      if (!tpl) continue;
       const curr = next[mission.id] || 0;
-      let updated = curr;
-      switch (mission.metric) {
-        case 'matches_played':
-          updated = curr + 1;
-          break;
-        case 'matches_won':
-          updated = curr + (isWin ? 1 : 0);
-          break;
-        case 'kills':
-          updated = curr + result.p1Stats.kills;
-          break;
-        case 'crits':
-          updated = curr + result.p1Stats.critsLanded;
-          break;
-        case 'skills_used':
-          updated = curr + result.p1Stats.skillsUsed;
-          break;
-        case 'damage_dealt':
-          updated = curr + result.p1Stats.damageDealt;
-          break;
-        case 'max_combo':
-          updated = Math.max(curr, result.p1Stats.maxCombo);
-          break;
-        case 'hard_plus_wins':
-          updated =
-            curr +
-            (isWin && (result.botDifficulty === 'hard' || result.botDifficulty === 'expert')
-              ? 1
-              : 0);
-          break;
-        case 'expert_wins':
-          updated = curr + (isWin && result.botDifficulty === 'expert' ? 1 : 0);
-          break;
-        case 'fast_wins':
-          updated =
-            curr +
-            (isWin &&
-            (result.botDifficulty === 'hard' || result.botDifficulty === 'expert') &&
-            result.durationSeconds <= 45
-              ? 1
-              : 0);
-          break;
-        case 'rage_used':
-          updated = curr + (result.p1Stats.rageUsed || 0);
-          break;
-        case 'blocks_landed':
-          updated = curr + (result.p1Stats.blocksLanded || 0);
-          break;
-        case 'dashes_used':
-          updated = curr + (result.p1Stats.dashesUsed || 0);
-          break;
-        case 'platforms_broken':
-          updated = curr + (result.p1Stats.platformsBroken || 0);
-          break;
-        case 'koth_wins':
-          updated = curr + (isWin && result.mode === 'koth' ? 1 : 0);
-          break;
-        case 'chaos_wins':
-          updated = curr + (isWin && result.mode === 'random_chaos' ? 1 : 0);
-          break;
-        case 'sudden_death_wins':
-          updated = curr + (isWin && result.mode === 'sudden_death' ? 1 : 0);
-          break;
-        case 'survival_runs':
-          updated = curr + (result.mode === 'survival' ? 1 : 0);
-          break;
-        case 'survival_waves':
-          updated = Math.max(curr, result.survivalWave || 0);
-          break;
-        case 'flawless_wins':
-          updated = curr + (isWin && result.flawlessWin ? 1 : 0);
-          break;
-        case 'clutch_wins':
-          updated =
-            curr +
-            (isWin && result.p1MinHpPct !== undefined && result.p1MinHpPct <= 0.15 ? 1 : 0);
-          break;
-        case 'forest_wins':
-          updated = curr + (isWin && result.mapId === 'forest' ? 1 : 0);
-          break;
-        case 'space_wins':
-          updated = curr + (isWin && result.mapId === 'space' ? 1 : 0);
-          break;
-        case 'volcano_wins':
-          updated = curr + (isWin && result.mapId === 'volcano' ? 1 : 0);
-          break;
-        case 'snowpeak_wins':
-          updated = curr + (isWin && result.mapId === 'snowpeak' ? 1 : 0);
-          break;
-      }
+      const val = tpl.evaluate(result, isWin);
+      const updated = tpl.mode === 'max' ? Math.max(curr, val) : curr + val;
       next[mission.id] = Math.min(mission.target, updated);
     }
     return next;
@@ -620,20 +590,22 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
 
   return {
     ...synced,
-    dailyProgress: updateSet(DAILY_MISSIONS, synced.dailyProgress),
-    weeklyProgress: updateSet(WEEKLY_MISSIONS, synced.weeklyProgress),
+    dailyProgress: updateSet(dailyList, synced.dailyProgress),
+    weeklyProgress: updateSet(weeklyList, synced.weeklyProgress),
   };
 }
 
 export function countClaimableMissions(state: MissionState): number {
   const synced = syncMissionPeriods(state);
+  const dailyList = getDailyMissions(synced.dailyPeriodKey);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
   let count = 0;
-  for (const m of DAILY_MISSIONS) {
+  for (const m of dailyList) {
     if ((synced.dailyProgress[m.id] || 0) >= m.target && !synced.dailyClaimed.includes(m.id)) {
       count += 1;
     }
   }
-  for (const m of WEEKLY_MISSIONS) {
+  for (const m of weeklyList) {
     if ((synced.weeklyProgress[m.id] || 0) >= m.target && !synced.weeklyClaimed.includes(m.id)) {
       count += 1;
     }

@@ -8,6 +8,8 @@ import { WEATHER_CATALOG } from './weather';
 export class MenuBattleShowcase {
   private engine: GameEngine | null = null;
   private matchClock = 0;
+  private cachedScrimW = 0;
+  private cachedScrimGrad: CanvasGradient | null = null;
 
   private pickPairAndMap(): { mapId: string; p1Id: string; p2Id: string } {
     const map = MAPS[Math.floor(Math.random() * MAPS.length)] || MAPS[0];
@@ -61,11 +63,15 @@ export class MenuBattleShowcase {
     this.drawBattleHud(ctx, w, h, hud);
 
     // Subtle cinematic vignette & scrim so menu UI stays crisp while match video shines through
-    const scrim = ctx.createLinearGradient(0, 0, w, 0);
-    scrim.addColorStop(0, 'rgba(7, 9, 16, 0.52)');
-    scrim.addColorStop(0.5, 'rgba(7, 9, 16, 0.24)');
-    scrim.addColorStop(1, 'rgba(7, 9, 16, 0.56)');
-    ctx.fillStyle = scrim;
+    if (!this.cachedScrimGrad || this.cachedScrimW !== w) {
+      this.cachedScrimW = w;
+      const scrim = ctx.createLinearGradient(0, 0, w, 0);
+      scrim.addColorStop(0, 'rgba(7, 9, 16, 0.52)');
+      scrim.addColorStop(0.5, 'rgba(7, 9, 16, 0.24)');
+      scrim.addColorStop(1, 'rgba(7, 9, 16, 0.56)');
+      this.cachedScrimGrad = scrim;
+    }
+    ctx.fillStyle = this.cachedScrimGrad;
     ctx.fillRect(0, 0, w, h);
 
     if (hud.isMatchOver || this.matchClock > 55) {
