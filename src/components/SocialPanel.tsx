@@ -1,10 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   Clock,
   Globe,
   LogIn,
   LogOut,
+  MessageSquare,
+  RefreshCw,
+  Search,
   Send,
   ShieldAlert,
   Trash2,
@@ -26,10 +30,11 @@ import {
 interface SocialPanelProps {
   hidden?: boolean;
   onJoinInvite: (code: string) => void;
+  onOpenProfile?: (target: { userId?: string; username: string }) => void;
 }
 
 type AuthTab = 'login' | 'register';
-type SocialTab = 'friends' | 'requests' | 'add';
+type SocialTab = 'friends' | 'chat' | 'requests' | 'add';
 
 const USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
 
@@ -63,7 +68,11 @@ const STATUS_META: Record<
   },
 };
 
-export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoinInvite }) => {
+export const SocialPanel: React.FC<SocialPanelProps> = ({
+  hidden = false,
+  onJoinInvite,
+  onOpenProfile,
+}) => {
   const [social, setSocial] = useState<SocialSnapshot>(() => socialClient.getState());
   const [conn, setConn] = useState<OnlineConnectionSnapshot>(() => onlineClient.getState());
   const [isOpen, setIsOpen] = useState(false);
@@ -77,7 +86,14 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
 
   // Social drawer state
   const [socialTab, setSocialTab] = useState<SocialTab>('friends');
+  const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null);
+  const [dmInput, setDmInput] = useState('');
+  const [dmSending, setDmSending] = useState(false);
+  const [dmLoading, setDmLoading] = useState(false);
+  const dmEndRef = useRef<HTMLDivElement | null>(null);
   const [addUsername, setAddUsername] = useState('');
+  const [directoryQuery, setDirectoryQuery] = useState('');
+  const [directoryLoading, setDirectoryLoading] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [panelFeedback, setPanelFeedback] = useState<{
@@ -94,10 +110,22 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
     const unsubSocial = socialClient.subscribe(setSocial);
     const unsubConn = onlineClient.subscribeState(setConn);
 
-    const onOpenEvent = () => {
+    const onOpenEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: SocialTab; friendId?: string }>).detail;
       setIsOpen(true);
       setAuthError(null);
       setPanelFeedback(null);
+      if (detail?.friendId) {
+        setSocialTab('chat');
+        setSelectedFriendId(detail.friendId);
+      } else if (
+        detail?.tab === 'friends' ||
+        detail?.tab === 'chat' ||
+        detail?.tab === 'requests' ||
+        detail?.tab === 'add'
+      ) {
+        setSocialTab(detail.tab);
+      }
     };
     window.addEventListener('frx:open-social', onOpenEvent);
 
@@ -118,6 +146,19 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
     return () => clearInterval(timer);
   }, [isOpen, social.user?.id]);
 
+  // Load full registered users directory when opening the Add tab
+  useEffect(() => {
+    if (!isOpen || !social.user || socialTab !== 'add') return;
+    let cancelled = false;
+    setDirectoryLoading(true);
+    void socialClient.fetchDirectoryUsers().finally(() => {
+      if (!cancelled) setDirectoryLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, social.user?.id, socialTab]);
+
   // Countdown tick for active invite toasts
   useEffect(() => {
     if (social.invites.length === 0) return;
@@ -133,6 +174,56 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
       return a.username.localeCompare(b.username);
     });
   }, [social.friends]);
+
+  const chatFriends = useMemo(() => {
+    return [...social.friends].sort((a, b) => {
+      const unreadDiff = (social.unreadByFriend[b.id] || 0) - (social.unreadByFriend[a.id] || 0);
+      if (unreadDiff !== 0) return unreadDiff;
+      const lastDiff =
+        (social.lastMessages[b.id]?.createdAt || 0) - (social.lastMessages[a.id]?.createdAt || 0);
+      if (lastDiff !== 0) return lastDiff;
+      const orderDiff = STATUS_META[a.status].order - STATUS_META[b.status].order;
+      if (orderDiff !== 0) return orderDiff;
+      return a.username.localeCompare(b.username);
+    });
+  }, [social.friends, social.unreadByFriend, social.lastMessages]);
+
+  const selectedFriend = useMemo(
+    () => (selectedFriendId ? social.friends.find((f) => f.id === selectedFriendId) || null : null),
+    [selectedFriendId, social.friends]
+  );
+
+  const activeConversation = selectedFriend ? social.conversations[selectedFriend.id] || [] : [];
+
+  useEffect(() => {
+    if (selectedFriendId && social.user && !social.friends.some((f) => f.id === selectedFriendId)) {
+      setSelectedFriendId(null);
+    }
+  }, [selectedFriendId, social.user, social.friends]);
+
+  useEffect(() => {
+    if (!isOpen || !social.user || socialTab !== 'chat' || !selectedFriend) {
+      socialClient.setActiveChatFriend(null);
+      return;
+    }
+    const targetId = selectedFriend.id;
+    socialClient.setActiveChatFriend(targetId);
+    let cancelled = false;
+    setDmLoading(true);
+    void socialClient.loadConversation(targetId).finally(() => {
+      if (!cancelled) setDmLoading(false);
+    });
+    return () => {
+      cancelled = true;
+      socialClient.setActiveChatFriend(null);
+    };
+  }, [isOpen, social.user?.id, socialTab, selectedFriend?.id]);
+
+  useEffect(() => {
+    if (isOpen && socialTab === 'chat' && selectedFriend) {
+      dmEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [isOpen, socialTab, selectedFriend?.id, activeConversation.length]);
 
   const room = conn.room;
   const canInviteToRoom = Boolean(
@@ -215,6 +306,32 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
     }
   };
 
+  const handleQuickAddUser = async (targetUsername: string, userId: string) => {
+    soundEngine.playSfx('click');
+    setActionBusyId(`dir_add:${userId}`);
+    setPanelFeedback(null);
+    const res = await socialClient.requestFriend(targetUsername);
+    setActionBusyId(null);
+    if (res.ok) {
+      setPanelFeedback({
+        type: 'success',
+        text: res.message || `Đã gửi lời mời kết bạn tới ${targetUsername}.`,
+      });
+    } else {
+      setPanelFeedback({
+        type: 'error',
+        text: res.error || 'Không thể gửi lời mời kết bạn.',
+      });
+    }
+  };
+
+  const handleRefreshDirectory = async () => {
+    soundEngine.playSfx('click');
+    setDirectoryLoading(true);
+    await socialClient.fetchDirectoryUsers();
+    setDirectoryLoading(false);
+  };
+
   const handleRespondRequest = async (userId: string, accept: boolean) => {
     soundEngine.playSfx('click');
     setActionBusyId(`resp:${userId}`);
@@ -270,6 +387,38 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
         type: 'success',
         text: res.message || 'Đã gửi lời mời vào phòng!',
       });
+    }
+  };
+
+  const openFriendChat = (friendId: string) => {
+    soundEngine.playSfx('click');
+    setPanelFeedback(null);
+    setSelectedFriendId(friendId);
+    setSocialTab('chat');
+  };
+
+  const handleSendDm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFriend || dmSending) return;
+    const clean = dmInput.trim();
+    if (!clean) return;
+    soundEngine.playSfx('click');
+    setDmSending(true);
+    setPanelFeedback(null);
+    const res = await socialClient.sendDirectMessage(selectedFriend.id, clean);
+    setDmSending(false);
+    if (!res.ok) {
+      setPanelFeedback({ type: 'error', text: res.error || 'Không thể gửi tin nhắn.' });
+      return;
+    }
+    setDmInput('');
+  };
+
+  const formatTimeShort = (ts: number) => {
+    try {
+      return new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
     }
   };
 
@@ -459,6 +608,12 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
             {social.user.username}
           </span>
         )}
+        {social.totalUnreadDm > 0 && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-600 text-white font-mono-num text-[10px] font-extrabold">
+            <MessageSquare className="w-2.5 h-2.5" />
+            {social.totalUnreadDm > 99 ? '99+' : social.totalUnreadDm}
+          </span>
+        )}
         {social.incoming.length > 0 && (
           <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-mono-num text-[10px] font-extrabold">
             {social.incoming.length}
@@ -624,21 +779,48 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
             ) : (
               <div className="flex-1 flex flex-col min-h-0">
                 {/* Social Sub-tabs */}
-                <div className="px-4 pt-3 pb-2 border-b border-slate-800 grid grid-cols-3 gap-1.5 bg-[#101421]">
+                <div className="px-3 pt-3 pb-2 border-b border-slate-800 grid grid-cols-4 gap-1.5 bg-[#101421]">
                   <button
                     type="button"
                     onClick={() => {
                       setSocialTab('friends');
                       setPanelFeedback(null);
                     }}
-                    className={`min-h-[40px] px-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+                    className={`min-h-[40px] px-1.5 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
                       socialTab === 'friends'
                         ? 'bg-amber-400 text-slate-950'
                         : 'bg-[#141824] text-slate-300 hover:text-white border border-slate-800'
                     }`}
                   >
                     <Users className="w-3.5 h-3.5 shrink-0" />
-                    <span>Bạn bè ({social.friends.length})</span>
+                    <span className="truncate">Bạn ({social.friends.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSocialTab('chat');
+                      setPanelFeedback(null);
+                    }}
+                    className={`min-h-[40px] px-1.5 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
+                      socialTab === 'chat'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-[#141824] text-slate-300 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span>Chat</span>
+                    {social.totalUnreadDm > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono-num text-[10px] ${
+                          socialTab === 'chat'
+                            ? 'bg-slate-950 text-amber-300'
+                            : 'bg-sky-600 text-white'
+                        }`}
+                      >
+                        {social.totalUnreadDm > 99 ? '99+' : social.totalUnreadDm}
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -647,16 +829,16 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                       setSocialTab('requests');
                       setPanelFeedback(null);
                     }}
-                    className={`min-h-[40px] px-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+                    className={`min-h-[40px] px-1.5 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
                       socialTab === 'requests'
                         ? 'bg-amber-400 text-slate-950'
                         : 'bg-[#141824] text-slate-300 hover:text-white border border-slate-800'
                     }`}
                   >
                     <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Lời mời ({totalPendingCount})</span>
+                    <span className="truncate">Mời ({totalPendingCount})</span>
                     {social.incoming.length > 0 && socialTab !== 'requests' && (
-                      <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-mono-num text-[10px]">
+                      <span className="px-1 py-0.5 rounded bg-red-600 text-white font-mono-num text-[10px]">
                         {social.incoming.length}
                       </span>
                     )}
@@ -668,14 +850,14 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                       setSocialTab('add');
                       setPanelFeedback(null);
                     }}
-                    className={`min-h-[40px] px-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+                    className={`min-h-[40px] px-1.5 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
                       socialTab === 'add'
                         ? 'bg-amber-400 text-slate-950'
                         : 'bg-[#141824] text-slate-300 hover:text-white border border-slate-800'
                     }`}
                   >
                     <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                    <span>Thêm bạn</span>
+                    <span>Thêm</span>
                   </button>
                 </div>
 
@@ -700,7 +882,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                   </div>
                 )}
 
-                <div className="p-4 overflow-y-auto flex-1 space-y-3">
+                <div className="p-4 overflow-y-auto flex-1 flex flex-col gap-3 min-h-0">
                   {/* Tab 1: Friends List */}
                   {socialTab === 'friends' && (
                     <>
@@ -726,7 +908,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                             Chưa có bạn bè nào
                           </div>
                           <p className="text-xs text-slate-500">
-                            Chuyển sang mục &ldquo;Thêm bạn&rdquo; để kết bạn bằng username!
+                            Chuyển sang mục &ldquo;Thêm&rdquo; để kết bạn bằng username!
                           </p>
                         </div>
                       ) : (
@@ -735,17 +917,26 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                             const meta = STATUS_META[f.status];
                             const canInviteThisFriend = f.status !== 'offline' && canInviteToRoom;
                             const isConfirmingRemove = confirmRemoveId === f.id;
+                            const unreadCount = social.unreadByFriend[f.id] || 0;
                             return (
                               <div
                                 key={f.id}
                                 className="p-3 rounded-lg bg-[#141824] border border-slate-800 flex items-center justify-between gap-2.5"
                               >
-                                <div className="min-w-0 flex-1 space-y-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEngine.playSfx('click');
+                                    onOpenProfile?.({ userId: f.id, username: f.username });
+                                  }}
+                                  className="min-w-0 flex-1 space-y-1 text-left group"
+                                  title={`Xem hồ sơ của ${f.username}`}
+                                >
                                   <div className="flex items-center gap-2">
                                     <span
                                       className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`}
                                     />
-                                    <span className="font-bold text-sm text-white truncate">
+                                    <span className="font-bold text-sm text-white group-hover:text-amber-300 truncate transition-colors">
                                       {f.username}
                                     </span>
                                   </div>
@@ -754,9 +945,24 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                                   >
                                     {meta.label}
                                   </span>
-                                </div>
+                                </button>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => openFriendChat(f.id)}
+                                    title={`Nhắn tin với ${f.username}`}
+                                    className="relative min-h-[38px] px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/45 text-emerald-200 text-xs font-bold flex items-center gap-1 transition-colors"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    <span className="hidden sm:inline">Chat</span>
+                                    {unreadCount > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold">
+                                        {unreadCount > 9 ? '9+' : unreadCount}
+                                      </span>
+                                    )}
+                                  </button>
+
                                   {canInviteThisFriend && (
                                     <button
                                       type="button"
@@ -799,6 +1005,231 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                         </div>
                       )}
                     </>
+                  )}
+
+                  {/* Tab 2: Private Direct Chat with Friends */}
+                  {socialTab === 'chat' && (
+                    <div className="flex-1 flex flex-col min-h-0 gap-3">
+                      {!selectedFriend ? (
+                        chatFriends.length === 0 ? (
+                          <div className="py-12 px-4 rounded-xl border border-dashed border-slate-800 bg-[#141824]/60 text-center space-y-3">
+                            <MessageSquare className="w-8 h-8 text-slate-600 mx-auto" />
+                            <div className="text-sm font-semibold text-slate-300">
+                              Chưa có bạn bè để nhắn tin riêng
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              Kết bạn với người chơi khác để nhắn tin trực tiếp realtime và rủ đấu!
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setSocialTab('add')}
+                              className="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold uppercase"
+                            >
+                              Thêm bạn ngay
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="text-[11px] uppercase font-bold tracking-wider text-slate-400">
+                              Chọn bạn bè để trò chuyện ({chatFriends.length})
+                            </div>
+                            {chatFriends.map((f) => {
+                              const meta = STATUS_META[f.status];
+                              const preview = social.lastMessages[f.id];
+                              const unread = social.unreadByFriend[f.id] || 0;
+                              return (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  onClick={() => openFriendChat(f.id)}
+                                  className={`w-full text-left p-3 rounded-lg border transition-colors flex items-center justify-between gap-2.5 ${
+                                    unread > 0
+                                      ? 'bg-[#172033] border-sky-500/50 hover:border-sky-400'
+                                      : 'bg-[#141824] border-slate-800 hover:border-slate-700'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`} />
+                                        <span className="font-bold text-sm text-white truncate">
+                                          {f.username}
+                                        </span>
+                                        <span className="text-[10px] text-slate-400 shrink-0">
+                                          · {meta.label}
+                                        </span>
+                                      </div>
+                                      {preview && (
+                                        <span className="font-mono-num text-[10px] text-slate-500 shrink-0">
+                                          {formatTimeShort(preview.createdAt)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-xs text-slate-400 truncate">
+                                      {preview
+                                        ? `${preview.fromId === social.user?.id ? 'Bạn: ' : ''}${preview.text}`
+                                        : 'Nhấn để bắt đầu cuộc trò chuyện riêng...'}
+                                    </div>
+                                  </div>
+                                  {unread > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white font-mono-num text-[11px] font-extrabold shrink-0">
+                                      {unread > 99 ? '99+' : unread}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : (
+                        <>
+                          {/* Active 1-on-1 Chat Header */}
+                          <div className="p-2.5 rounded-lg bg-[#141824] border border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFriendId(null)}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0"
+                                title="Danh sách trò chuyện"
+                              >
+                                <ArrowLeft className="w-4 h-4" />
+                              </button>
+                              <span
+                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${STATUS_META[selectedFriend.status].dotClass}`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEngine.playSfx('click');
+                                  onOpenProfile?.({
+                                    userId: selectedFriend.id,
+                                    username: selectedFriend.username,
+                                  });
+                                }}
+                                className="min-w-0 text-left group"
+                                title="Xem hồ sơ công khai"
+                              >
+                                <div className="font-bold text-sm text-white group-hover:text-amber-300 truncate transition-colors">
+                                  {selectedFriend.username}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {STATUS_META[selectedFriend.status].label} · Nhấn để xem hồ sơ
+                                </div>
+                              </button>
+                            </div>
+
+                            {selectedFriend.status !== 'offline' && canInviteToRoom && (
+                              <button
+                                type="button"
+                                disabled={actionBusyId === `invite:${selectedFriend.id}`}
+                                onClick={() => handleInviteFriend(selectedFriend.id)}
+                                className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+                              >
+                                <Send className="w-3 h-3" />
+                                Mời đấu
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Discord-style Messages Thread */}
+                          <div className="flex-1 min-h-[220px] overflow-y-auto bg-[#1E212B] border border-slate-800 rounded-xl py-2.5 px-1.5 space-y-0.5">
+                            {dmLoading && activeConversation.length === 0 ? (
+                              <div className="text-xs text-slate-500 text-center py-10">
+                                Đang tải tin nhắn...
+                              </div>
+                            ) : activeConversation.length === 0 ? (
+                              <div className="text-xs text-slate-500 italic text-center py-10 px-3">
+                                Chưa có tin nhắn nào với {selectedFriend.username}. Hãy gửi lời chào!
+                              </div>
+                            ) : (
+                              activeConversation.map((msg, idx) => {
+                                const isMine = msg.fromId === social.user?.id;
+                                const prev = idx > 0 ? activeConversation[idx - 1] : null;
+                                const sameSender =
+                                  prev &&
+                                  prev.fromId === msg.fromId &&
+                                  msg.createdAt - prev.createdAt < 180000;
+                                const senderName = isMine
+                                  ? social.user?.username || 'Bạn'
+                                  : selectedFriend.username;
+                                const initial = senderName.charAt(0).toUpperCase() || '?';
+
+                                if (sameSender) {
+                                  return (
+                                    <div
+                                      key={msg.id}
+                                      className="group flex items-baseline gap-2.5 pl-[46px] pr-2.5 py-0.5 rounded hover:bg-[#262A36] transition-colors"
+                                    >
+                                      <span className="text-[13px] text-slate-100 leading-snug break-words flex-1">
+                                        {msg.text}
+                                      </span>
+                                      <span className="opacity-0 group-hover:opacity-100 font-mono-num text-[9px] text-slate-500 shrink-0">
+                                        {formatTimeShort(msg.createdAt)}
+                                      </span>
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div
+                                    key={msg.id}
+                                    className={`flex items-start gap-2.5 px-2.5 py-1 rounded hover:bg-[#262A36] transition-colors ${
+                                      idx > 0 ? 'mt-2.5' : ''
+                                    }`}
+                                  >
+                                    <div
+                                      className={`w-8 h-8 rounded-full font-display font-bold text-sm text-white flex items-center justify-center shrink-0 mt-0.5 shadow ${
+                                        isMine ? 'bg-amber-500 text-slate-950' : 'bg-sky-600'
+                                      }`}
+                                    >
+                                      {initial}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-baseline gap-2 leading-none mb-0.5">
+                                        <span
+                                          className={`font-bold text-xs ${
+                                            isMine ? 'text-amber-300' : 'text-sky-300'
+                                          }`}
+                                        >
+                                          {senderName}
+                                        </span>
+                                        <span className="font-mono-num text-[10px] text-slate-500">
+                                          {formatTimeShort(msg.createdAt)}
+                                        </span>
+                                      </div>
+                                      <div className="text-[13px] text-slate-100 leading-snug break-words">
+                                        {msg.text}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
+                            <div ref={dmEndRef} />
+                          </div>
+
+                          {/* Send Message Form */}
+                          <form onSubmit={handleSendDm} className="flex items-center gap-2 shrink-0">
+                            <input
+                              type="text"
+                              maxLength={300}
+                              value={dmInput}
+                              onChange={(e) => setDmInput(e.target.value)}
+                              placeholder={`Nhắn tin tới ${selectedFriend.username}...`}
+                              className="flex-1 min-h-[42px] px-3 py-2 bg-[#141824] border border-slate-700 focus:border-emerald-500 rounded-lg text-sm sm:text-xs text-white outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!dmInput.trim() || dmSending}
+                              className="px-4 min-h-[42px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shrink-0"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              Gửi
+                            </button>
+                          </form>
+                        </>
+                      )}
+                    </div>
                   )}
 
                   {/* Tab 2: Pending Friend Requests */}
@@ -880,34 +1311,174 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({ hidden = false, onJoin
                     </div>
                   )}
 
-                  {/* Tab 3: Add Friend */}
+                  {/* Tab 4: Add Friend & All Registered Users Directory */}
                   {socialTab === 'add' && (
-                    <form onSubmit={handleSendFriendRequest} className="space-y-3.5">
-                      <div className="space-y-1.5">
+                    <div className="space-y-4 flex-1 flex flex-col min-h-0">
+                      <form onSubmit={handleSendFriendRequest} className="space-y-2.5 shrink-0">
                         <label className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
-                          Nhập chính xác username bạn bè
+                          Kết bạn nhanh theo username
                         </label>
-                        <input
-                          type="text"
-                          maxLength={16}
-                          value={addUsername}
-                          onChange={(e) => setAddUsername(e.target.value)}
-                          placeholder="VD: NguoiChoi123"
-                          className="w-full min-h-[44px] px-3.5 py-2 bg-[#141824] border border-slate-700 focus:border-amber-400 rounded-lg text-sm text-white outline-none"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            maxLength={16}
+                            value={addUsername}
+                            onChange={(e) => setAddUsername(e.target.value)}
+                            placeholder="Nhập username (VD: NguoiChoi123)"
+                            className="flex-1 min-h-[42px] px-3 py-2 bg-[#141824] border border-slate-700 focus:border-amber-400 rounded-lg text-sm sm:text-xs text-white outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={actionBusyId === 'add_friend'}
+                            className="min-h-[42px] px-3.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-display text-sm font-bold uppercase tracking-wide flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                          >
+                            <UserPlus className="w-4 h-4" />
+                            <span>{actionBusyId === 'add_friend' ? 'Đang gửi' : 'Kết bạn'}</span>
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* All Users Directory */}
+                      <div className="pt-3 border-t border-slate-800 flex-1 flex flex-col min-h-0 gap-2.5">
+                        <div className="flex items-center justify-between gap-2 shrink-0">
+                          <div className="flex items-center gap-2">
+                            <Users className="w-4 h-4 text-sky-400" />
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                              Tất cả người chơi ({social.directoryUsers.length})
+                            </h3>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleRefreshDirectory}
+                            disabled={directoryLoading}
+                            className="px-2.5 py-1 rounded-lg bg-[#141824] hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-300 flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${directoryLoading ? 'animate-spin' : ''}`} />
+                            Làm mới
+                          </button>
+                        </div>
+
+                        <div className="relative shrink-0">
+                          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={directoryQuery}
+                            onChange={(e) => setDirectoryQuery(e.target.value)}
+                            placeholder="Tìm kiếm username trong máy chủ..."
+                            className="w-full min-h-[38px] pl-8 pr-3 py-1.5 bg-[#141824] border border-slate-800 focus:border-sky-500 rounded-lg text-sm sm:text-xs text-white outline-none"
+                          />
+                        </div>
+
+                        <div className="flex-1 min-h-[180px] overflow-y-auto space-y-2 pr-0.5">
+                          {(() => {
+                            const q = directoryQuery.trim().toLowerCase();
+                            const filtered = q
+                              ? social.directoryUsers.filter((u) => u.username.toLowerCase().includes(q))
+                              : social.directoryUsers;
+
+                            if (directoryLoading && social.directoryUsers.length === 0) {
+                              return (
+                                <div className="py-8 text-center text-xs text-slate-500">
+                                  Đang tải danh sách người chơi...
+                                </div>
+                              );
+                            }
+
+                            if (filtered.length === 0) {
+                              return (
+                                <div className="py-8 px-3 rounded-xl border border-dashed border-slate-800 bg-[#141824]/50 text-center text-xs text-slate-500">
+                                  {q
+                                    ? `Không tìm thấy người chơi nào khớp "${directoryQuery.trim()}".`
+                                    : 'Chưa có người chơi nào khác đăng ký tài khoản.'}
+                                </div>
+                              );
+                            }
+
+                            const friendIds = new Set(social.friends.map((f) => f.id));
+                            const incomingIds = new Set(social.incoming.map((r) => r.id));
+                            const outgoingIds = new Set(social.outgoing.map((r) => r.id));
+
+                            return filtered.map((u) => {
+                              const meta = STATUS_META[u.status];
+                              const isFriend = friendIds.has(u.id);
+                              const isIncoming = incomingIds.has(u.id);
+                              const isOutgoing = outgoingIds.has(u.id);
+                              const busyDir =
+                                actionBusyId === `dir_add:${u.id}` ||
+                                actionBusyId === `resp:${u.id}` ||
+                                actionBusyId === `cancel:${u.id}`;
+
+                              return (
+                                <div
+                                  key={u.id}
+                                  className="p-2.5 rounded-lg bg-[#141824] border border-slate-800 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex items-center gap-2">
+                                      <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`} />
+                                      <span className="font-bold text-sm text-white truncate">
+                                        {u.username}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-400 pl-4">
+                                      {meta.label}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {isFriend ? (
+                                      <>
+                                        <span className="px-2 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold">
+                                          Bạn bè
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => openFriendChat(u.id)}
+                                          title={`Nhắn tin với ${u.username}`}
+                                          className="min-h-[34px] px-2.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-500/40 text-sky-200 text-xs font-bold flex items-center gap-1"
+                                        >
+                                          <MessageSquare className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    ) : isIncoming ? (
+                                      <button
+                                        type="button"
+                                        disabled={busyDir}
+                                        onClick={() => handleRespondRequest(u.id, true)}
+                                        className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                        Chấp nhận
+                                      </button>
+                                    ) : isOutgoing ? (
+                                      <button
+                                        type="button"
+                                        disabled={busyDir}
+                                        onClick={() => handleCancelOutgoing(u.id)}
+                                        className="min-h-[34px] px-2.5 rounded-lg bg-slate-800 hover:bg-red-950/60 border border-slate-700 hover:border-red-500/50 text-slate-300 hover:text-red-200 text-[11px] font-semibold"
+                                      >
+                                        Đã gửi · Hủy
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busyDir}
+                                        onClick={() => handleQuickAddUser(u.username, u.id)}
+                                        className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-1 transition-colors"
+                                      >
+                                        <UserPlus className="w-3.5 h-3.5" />
+                                        Kết bạn
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            });
+                          })()}
+                        </div>
                       </div>
-                      <button
-                        type="submit"
-                        disabled={actionBusyId === 'add_friend'}
-                        className="w-full min-h-[46px] rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-display text-lg font-bold uppercase tracking-wide flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <UserPlus className="w-4 h-4" />
-                        {actionBusyId === 'add_friend' ? 'Đang gửi...' : 'Gửi Lời Mời Kết Bạn'}
-                      </button>
-                      <p className="text-[11px] text-slate-500 leading-relaxed">
-                        Nếu đối phương cũng đã gửi lời mời cho bạn, hai người sẽ tự động trở thành bạn bè ngay lập tức. Tối đa 100 bạn bè và 50 lời mời chờ.
-                      </p>
-                    </form>
+                    </div>
                   )}
                 </div>
               </div>

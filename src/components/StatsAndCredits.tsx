@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink, Award, ShieldCheck, Flame } from 'lucide-react';
+import { getTitleById } from '../game/ranks';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import { GiftCodeEntry, socialClient } from '../game/socialClient';
-import { PlayerStats, WeatherType } from '../game/types';
+import { AchievementDef, PlayerStats, WeatherType } from '../game/types';
 
 interface StatsScreenProps {
   stats: PlayerStats;
@@ -57,37 +58,85 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
         ))}
       </div>
 
-      <div className="space-y-3">
-        <h2 className="font-display text-2xl font-bold uppercase text-white flex items-center gap-2">
-          <Trophy className="w-5 h-5 text-amber-400" />
-          Thành Tích Đấu Trường
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {ACHIEVEMENTS.map((ach) => {
-            const done = stats.unlockedAchievements.includes(ach.id);
-            return (
-              <div
-                key={ach.id}
-                className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${
-                  done
-                    ? 'bg-emerald-950/20 border-emerald-500/40'
-                    : 'bg-[#141824] border-slate-800'
-                }`}
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-white">{ach.title}</span>
-                    {done && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+      <div className="space-y-6">
+        {(
+          [
+            {
+              key: 'expert_perfect',
+              label: 'Nhóm Hoàn Hảo (Expert & Raid)',
+              icon: <ShieldCheck className="w-5 h-5 text-sky-400" />,
+              accent: 'text-sky-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'expert_perfect'),
+            },
+            {
+              key: 'expert_lowhp',
+              label: 'Nhóm Máu Thấp Lật Kèo (Expert)',
+              icon: <Flame className="w-5 h-5 text-rose-400" />,
+              accent: 'text-rose-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'expert_lowhp'),
+            },
+            {
+              key: 'general',
+              label: 'Thành Tích Đấu Trường',
+              icon: <Trophy className="w-5 h-5 text-amber-400" />,
+              accent: 'text-amber-300',
+              list: ACHIEVEMENTS.filter((a) => !a.category || a.category === 'general'),
+            },
+          ] as {
+            key: string;
+            label: string;
+            icon: React.ReactNode;
+            accent: string;
+            list: AchievementDef[];
+          }[]
+        ).map((group) => (
+          <div key={group.key} className="space-y-3">
+            <h2 className={`font-display text-2xl font-bold uppercase flex items-center gap-2 ${group.accent}`}>
+              {group.icon}
+              {group.label}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {group.list.map((ach) => {
+                const done = stats.unlockedAchievements.includes(ach.id);
+                const titleReward = ach.titleRewardId ? getTitleById(ach.titleRewardId) : null;
+                return (
+                  <div
+                    key={ach.id}
+                    className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${
+                      done
+                        ? 'bg-emerald-950/20 border-emerald-500/40'
+                        : 'bg-[#141824] border-slate-800'
+                    }`}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-white">{ach.title}</span>
+                        {done && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+                        {titleReward && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold"
+                            style={{
+                              color: titleReward.color,
+                              borderColor: `${titleReward.color}55`,
+                              backgroundColor: `${titleReward.color}18`,
+                            }}
+                          >
+                            <Award className="w-3 h-3" />
+                            {titleReward.name}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400">{ach.description}</p>
+                    </div>
+                    <div className="font-mono-num text-sm font-bold text-amber-400 shrink-0">
+                      +{ach.reward} Xu
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-400">{ach.description}</p>
-                </div>
-                <div className="font-mono-num text-sm font-bold text-amber-400 shrink-0">
-                  +{ach.reward} Coins
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

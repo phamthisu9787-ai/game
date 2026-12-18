@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS, PRACTICE_MAP } from '../game/maps';
+import { RAID_BOSS_DEF, RAID_BOSS_ID, RAID_BOSS_SKILL_LIST } from '../game/raidBoss';
 import { ACCESSORIES } from '../game/shopData';
+import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import { BotDifficulty, GameMode, GameSettings, MatchConfig, WeatherType } from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
-
-const BOSS_CHAR_IDS = ['gojo', 'sukuna', 'doraemon'] as const;
 
 interface PlaySetupProps {
   unlockedCharacters: string[];
@@ -17,6 +17,7 @@ interface PlaySetupProps {
   accessoryLevels: Record<string, number>;
   equippedP1: string[];
   equippedP2: string[];
+  equippedSkins: Record<string, string>;
   settings: GameSettings;
   onStartBattle: (config: MatchConfig) => void;
   onBack: () => void;
@@ -29,6 +30,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   accessoryLevels,
   equippedP1,
   equippedP2,
+  equippedSkins,
   settings,
   onStartBattle,
   onBack,
@@ -49,9 +51,10 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   const [p2Acc, setP2Acc] = useState<string[]>(equippedP2);
 
   const p1IsRandom = p1Id === 'random';
-  const p2IsRandom = p2Id === 'random';
+  const p2IsRandom = mode !== 'boss' && p2Id === 'random';
   const p1Def = p1IsRandom ? null : getCharacterById(p1Id);
-  const p2Def = p2IsRandom ? null : getCharacterById(p2Id);
+  const p2Def = mode === 'boss' ? RAID_BOSS_DEF : p2IsRandom ? null : getCharacterById(p2Id);
+  const p1Skin = p1Def && equippedSkins[p1Def.id] ? getSkinById(equippedSkins[p1Def.id]) : null;
   const selectedMap = mapId === 'random' ? null : (MAPS.find((m) => m.id === mapId) || MAPS[0]);
 
   const toggleAcc = (player: 0 | 1, accId: string) => {
@@ -84,13 +87,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
         ? pickRandomFrom(unlockedCharacters, 'doraemon')
         : p1Id;
 
-    // Boss mode allows only Gojo / Sukuna / Doraemon
-    const isAllowedBoss = BOSS_CHAR_IDS.includes(p2Id as (typeof BOSS_CHAR_IDS)[number]);
     const resolvedP2Id =
       mode === 'boss'
-        ? isAllowedBoss
-          ? p2Id
-          : pickRandomFrom([...BOSS_CHAR_IDS], 'gojo')
+        ? RAID_BOSS_ID
         : p2Id === 'random' && mode !== 'local_1v1'
           ? pickRandomFrom(CHARACTERS.map((c) => c.id), 'doraemon')
           : p2Id === 'random'
@@ -105,12 +104,14 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       p2CharacterId: resolvedP2Id,
       p1CharacterLevel: Math.max(1, characterLevels[resolvedP1Id] || 1),
       p2CharacterLevel: mode === 'local_1v1' ? Math.max(1, characterLevels[resolvedP2Id] || 1) : 1,
+      p1SkinId: equippedSkins?.[resolvedP1Id] ?? null,
+      p2SkinId: mode === 'local_1v1' ? (equippedSkins?.[resolvedP2Id] ?? null) : null,
       p1Accessories: p1Acc,
-      p2Accessories: isPractice ? [] : p2Acc,
+      p2Accessories: isPractice || mode === 'boss' ? [] : p2Acc,
       accessoryLevels,
       characterLevels,
-      roundTime: isPractice ? 0 : roundTime,
-      totalRounds: isPractice ? 1 : totalRounds,
+      roundTime: isPractice ? 0 : mode === 'boss' ? 0 : roundTime,
+      totalRounds: isPractice || mode === 'boss' ? 1 : totalRounds,
       weather: isPractice ? 'sunny' : weather,
       dynamicWeather: isPractice ? false : dynamicWeather,
       rageEnabled,
@@ -127,14 +128,14 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               soundEngine.playSfx('click');
               onBack();
             }}
-            className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors shrink-0"
+            className="flex items-center gap-2 px-3.5 sm:px-4 min-h-[44px] bg-[#141824] hover:bg-[#1E2436] active:scale-95 border border-slate-700 rounded-lg text-sm font-medium transition-all shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back
+            Quay Lại
           </button>
           <div className="min-w-0">
             <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white truncate">
-              Match Setup
+              Thiết Lập Trận Đấu
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-400 truncate">
               Chọn chế độ, bản đồ, chiến binh &amp; quy tắc
@@ -147,7 +148,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           className="hidden sm:flex items-center gap-2.5 px-7 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-2xl font-bold uppercase tracking-wide rounded-lg shadow-lg shadow-red-600/20 transition-all active:scale-[0.98]"
         >
           <Swords className="w-5 h-5" />
-          Start Battle
+          Vào Trận
         </button>
       </header>
 
@@ -155,14 +156,14 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         <div className="lg:col-span-4 bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
           <h2 className="font-display text-lg font-bold uppercase text-slate-200">
-            1. Mode & Rules
+            1. Chế Độ & Quy Tắc
           </h2>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
             {(
               [
                 { id: 'vs_bot', label: '1P vs Bot', icon: Bot, activeClass: 'bg-red-600 border-red-500 text-white' },
-                { id: 'boss', label: 'Đấu Boss', icon: Flame, activeClass: 'bg-orange-600 border-orange-400 text-white' },
+                { id: 'boss', label: 'Boss 4 Pha', icon: Flame, activeClass: 'bg-orange-600 border-orange-400 text-white' },
                 { id: 'local_1v1', label: '1v1 Đối Kháng', icon: Users, activeClass: 'bg-blue-600 border-blue-500 text-white' },
                 { id: 'practice', label: 'Luyện Tập', icon: Target, activeClass: 'bg-emerald-600 border-emerald-400 text-white' },
               ] as const
@@ -175,15 +176,11 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   onClick={() => {
                     soundEngine.playSfx('click');
                     setMode(item.id);
-                    if (
-                      item.id === 'boss' &&
-                      !BOSS_CHAR_IDS.includes(p2Id as (typeof BOSS_CHAR_IDS)[number]) &&
-                      p2Id !== 'random'
-                    ) {
-                      setP2Id('gojo');
+                    if (item.id === 'boss') {
+                      setSelectingFor(0);
                     }
                   }}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2 min-h-[44px] rounded-lg text-xs font-semibold border transition-colors ${
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2 min-h-[44px] rounded-lg text-xs font-semibold border transition-all active:scale-95 ${
                     active
                       ? item.activeClass
                       : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-600'
@@ -198,20 +195,20 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
           <div className="text-[11px] text-slate-400 bg-[#0F131F] border border-slate-800 rounded-lg px-3 py-2 leading-snug">
             {mode === 'vs_bot' && 'Đấu đối kháng tiêu chuẩn với Bot AI theo thể thức BO.'}
-            {mode === 'boss' && 'Đấu với Boss (Gojo, Sukuna hoặc Doraemon): Boss có x2 Máu, x2 Sát Thương, -50% Tốc Độ & -50% Tích Nộ!'}
+            {mode === 'boss' && 'Khiêu chiến Hắc Đế Hư Không (4 Pha theo ngưỡng HP, 3 tuyệt kỹ mỗi Pha kèm cảnh báo né đòn & Cuồng Nộ khi quá giờ).'}
             {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
-            {mode === 'practice' && 'Luyện tập combo tự do với Dummy 4.000 HP bất tử trên sàn phẳng không có platform (tự hồi máu sau 2.5s).'}
+            {mode === 'practice' && 'Luyện tập combo tự do với Dummy 4.000 HP bất tử trên sàn phẳng.'}
           </div>
 
           {mode !== 'local_1v1' && mode !== 'practice' && (
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400 font-medium">Độ khó Bot AI</label>
+              <label className="text-xs text-slate-400 font-medium">Độ khó Bot / Boss AI</label>
               <div className="grid grid-cols-4 gap-1.5">
                 {(['easy', 'normal', 'hard', 'expert'] as BotDifficulty[]).map((d) => (
                   <button
                     key={d}
                     onClick={() => setBotDifficulty(d)}
-                    className={`min-h-[40px] text-xs font-semibold rounded capitalize border transition-colors ${
+                    className={`min-h-[40px] text-xs font-semibold rounded capitalize border transition-all active:scale-95 ${
                       botDifficulty === d
                         ? 'bg-amber-500 border-amber-400 text-slate-950'
                         : 'bg-[#0F131F] border-slate-800 text-slate-300'
@@ -224,7 +221,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             </div>
           )}
 
-          {mode !== 'practice' && (
+          {mode !== 'practice' && mode !== 'boss' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -240,7 +237,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                         key={r}
                         type="button"
                         onClick={() => setTotalRounds(r)}
-                        className={`flex-1 min-h-[38px] text-[11px] font-mono-num font-bold rounded border ${
+                        className={`flex-1 min-h-[38px] text-[11px] font-mono-num font-bold rounded border active:scale-95 ${
                           totalRounds === r
                             ? 'bg-sky-500 border-sky-400 text-slate-950'
                             : 'bg-[#0F131F] border-slate-800 text-slate-300'
@@ -334,8 +331,8 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             )}
             <div className="pt-1 text-[11px] text-amber-300/90 leading-snug">
               {mode === 'practice'
-                ? 'Chế độ Luyện Tập không tính điểm thành tích, nhiệm vụ hay thưởng xu.'
-                : 'Lưu ý: Chỉ đấu Bot Normal trở lên mới tính nhiệm vụ & thưởng xu trọn vẹn (1v1 Đối Kháng không thưởng xu).'}
+                ? 'Chế độ Luyện Tập không tính thành tích, nhiệm vụ hay thưởng xu.'
+                : 'Hoàn thành Bot/Boss Expert để mở khóa thành tựu Hoàn Hảo, Máu Thấp & Danh Hiệu!'}
             </div>
           </div>
         </div>
@@ -344,7 +341,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
         <div className="lg:col-span-8 bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold uppercase text-slate-200">
-              2. Arena Map & Weather
+              2. Đấu Trường & Thời Tiết
             </h2>
             {mode !== 'practice' && (
               <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -379,7 +376,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     {PRACTICE_MAP.name}
                   </div>
                   <p className="text-xs text-slate-300">
-                    {PRACTICE_MAP.subtitle} · Không có platform · Thời gian ∞ · Không hiệu ứng thời tiết
+                    {PRACTICE_MAP.subtitle} · Không có platform · Thời gian ∞
                   </p>
                 </div>
               </div>
@@ -389,13 +386,13 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             </div>
           ) : (
             <>
-              <div className="flex sm:grid sm:grid-cols-4 lg:grid-cols-8 gap-2.5 overflow-x-auto pb-1 sm:pb-0 snap-x no-scrollbar">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
                 <button
                   onClick={() => {
                     soundEngine.playSfx('click');
                     setMapId('random');
                   }}
-                  className={`min-w-[108px] sm:min-w-0 shrink-0 snap-start p-2.5 sm:p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
+                  className={`p-2.5 sm:p-3 rounded-lg border text-left transition-all active:scale-95 flex flex-col justify-between gap-2 ${
                     mapId === 'random'
                       ? 'border-amber-400 bg-[#1D2436]'
                       : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
@@ -416,7 +413,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                         soundEngine.playSfx('click');
                         setMapId(m.id);
                       }}
-                      className={`min-w-[116px] sm:min-w-0 shrink-0 snap-start p-2.5 sm:p-3 rounded-lg border text-left transition-all flex flex-col justify-between gap-2 ${
+                      className={`p-2.5 sm:p-3 rounded-lg border text-left transition-all active:scale-95 flex flex-col justify-between gap-2 ${
                         active
                           ? 'border-amber-400 bg-[#1D2436]'
                           : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
@@ -442,7 +439,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     </>
                   ) : (
                     <>
-                      <strong className="text-amber-300">Ngẫu nhiên Map:</strong> Hệ thống sẽ chọn ngẫu nhiên 1 trong {MAPS.length} bản đồ khi bắt đầu trận!
+                      <strong className="text-amber-300">Ngẫu nhiên Map:</strong> Chọn ngẫu nhiên 1 trong {MAPS.length} bản đồ!
                     </>
                   )}
                 </span>
@@ -454,12 +451,34 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     : WEATHER_CATALOG[weather].effectSummary}
                 </span>
               </div>
+
+              {mode === 'boss' && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/20 p-3.5 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-300">
+                    <ShieldAlert className="w-4 h-4 text-rose-400" />
+                    Bộ Kỹ Năng 4 Pha Độc Quyền — {RAID_BOSS_DEF.name}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    {[1, 2, 3, 4].map((ph) => {
+                      const pSkills = RAID_BOSS_SKILL_LIST.filter((s) => s.phase === ph);
+                      return (
+                        <div key={ph} className="rounded-lg border border-white/10 bg-[#0B0D14]/80 p-2 space-y-1">
+                          <div className="font-bold text-amber-300">Pha {ph} (3 chiêu)</div>
+                          {pSkills.map((sk) => (
+                            <div key={sk.id} className="text-slate-300 truncate">• {sk.name}</div>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
       </div>
 
-      {/* Bottom Row: Fighter Selection + Preview (On mobile: P1 & P2 side-by-side above Roster Picker) */}
+      {/* Bottom Row: Fighter Selection + Preview */}
       <div className="grid grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-5">
         {/* P1 Preview Card */}
         <div
@@ -479,7 +498,12 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           <div className="flex flex-col sm:flex-row items-center sm:items-center gap-2 sm:gap-3 text-center sm:text-left">
             <div className="bg-[#0B0D14] rounded-lg p-1 border border-slate-800 w-[72px] h-[72px] sm:w-[94px] sm:h-[94px] flex items-center justify-center shrink-0">
               {p1Def ? (
-                <CanvasCharacterPreview charId={p1Def.id} width={70} height={70} />
+                <CanvasCharacterPreview
+                  charId={p1Def.id}
+                  skinId={p1Skin?.id || null}
+                  width={70}
+                  height={70}
+                />
               ) : (
                 <Shuffle className="w-8 h-8 sm:w-10 sm:h-10 text-amber-400" />
               )}
@@ -500,6 +524,11 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   ? p1Def.archetype
                   : `${unlockedCharacters.length} nhân vật`}
               </p>
+              {p1Skin && (
+                <div className="mt-1 text-[10px] font-bold text-purple-300 line-clamp-2">
+                  Skin: {p1Skin.name} ({formatSkinBuffSummary(p1Skin)})
+                </div>
+              )}
             </div>
           </div>
           {unlockedAccessories.length > 0 && (
@@ -518,7 +547,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                         e.stopPropagation();
                         toggleAcc(0, accId);
                       }}
-                      className={`px-2 py-1 text-[10px] sm:text-[11px] rounded border ${
+                      className={`px-2 py-1 text-[10px] sm:text-[11px] rounded border active:scale-95 ${
                         on
                           ? 'bg-red-600/25 border-red-400 text-white'
                           : 'bg-slate-900 border-slate-700 text-slate-400'
@@ -533,25 +562,27 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           )}
         </div>
 
-        {/* P2 / Bot Preview Card (col-span-1 beside P1 on mobile, order-3 on desktop) */}
+        {/* P2 / Bot / Boss Preview Card */}
         <div
-          onClick={() => setSelectingFor(1)}
-          className={`col-span-1 lg:col-span-3 lg:order-3 bg-[#141824] rounded-xl p-3 sm:p-4 border-2 cursor-pointer transition-all space-y-2.5 sm:space-y-3 ${
-            selectingFor === 1 ? 'border-blue-500' : 'border-slate-800'
+          onClick={() => {
+            if (mode !== 'boss') setSelectingFor(1);
+          }}
+          className={`col-span-1 lg:col-span-3 lg:order-3 bg-[#141824] rounded-xl p-3 sm:p-4 border-2 transition-all space-y-2.5 sm:space-y-3 ${
+            mode === 'boss' ? 'border-rose-500/70 cursor-default' : selectingFor === 1 ? 'border-blue-500 cursor-pointer' : 'border-slate-800 cursor-pointer'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
             <span
               className={`text-[11px] sm:text-xs font-bold uppercase tracking-wider truncate ${
                 mode === 'boss'
-                  ? 'text-orange-400'
+                  ? 'text-rose-400'
                   : mode === 'practice'
                     ? 'text-emerald-400'
                     : 'text-blue-400'
               }`}
             >
               {mode === 'boss'
-                ? 'BOSS'
+                ? 'BOSS ĐỘC QUYỀN'
                 : mode === 'practice'
                   ? 'Dummy (4000 HP)'
                   : mode !== 'local_1v1'
@@ -559,15 +590,13 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     : 'Player 2'}
             </span>
             <span className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-              {selectingFor === 1 ? 'Đang chọn' : 'Nhấn đổi'}
+              {mode === 'boss' ? '4 Giai Đoạn' : selectingFor === 1 ? 'Đang chọn' : 'Nhấn đổi'}
             </span>
           </div>
           <div className="flex flex-col sm:flex-row items-center sm:items-center gap-2 sm:gap-3 text-center sm:text-left">
             <div className="bg-[#0B0D14] rounded-lg p-1 border border-slate-800 w-[72px] h-[72px] sm:w-[94px] sm:h-[94px] flex items-center justify-center shrink-0">
               {p2Def ? (
                 <CanvasCharacterPreview charId={p2Def.id} width={70} height={70} />
-              ) : mode === 'boss' ? (
-                <Flame className="w-8 h-8 sm:w-10 sm:h-10 text-orange-400" />
               ) : (
                 <Shuffle className="w-8 h-8 sm:w-10 sm:h-10 text-sky-400" />
               )}
@@ -575,7 +604,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             <div className="min-w-0 w-full">
               <div className="flex items-center justify-center sm:justify-start gap-1.5 flex-wrap">
                 <h3 className="font-display text-lg sm:text-2xl font-bold uppercase text-white truncate">
-                  {p2Def ? p2Def.name : mode === 'boss' ? 'Boss Random' : 'Ngẫu Nhiên'}
+                  {p2Def ? p2Def.name : 'Ngẫu Nhiên'}
                 </h3>
                 {p2Def && mode === 'local_1v1' && (
                   <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
@@ -586,15 +615,13 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
                 {p2Def
                   ? p2Def.archetype
-                  : mode === 'boss'
-                    ? 'Gojo, Sukuna, Doraemon'
-                    : mode !== 'local_1v1'
-                      ? `${CHARACTERS.length} nhân vật`
-                      : `${unlockedCharacters.length} nhân vật`}
+                  : mode !== 'local_1v1'
+                    ? `${CHARACTERS.length} nhân vật`
+                    : `${unlockedCharacters.length} nhân vật`}
               </p>
             </div>
           </div>
-          {unlockedAccessories.length > 0 && (
+          {unlockedAccessories.length > 0 && mode !== 'boss' && (
             <div className="pt-2 border-t border-slate-800 space-y-1.5">
               <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P2 ({p2Acc.length}/2):</div>
               <div className="flex flex-wrap gap-1.5">
@@ -610,7 +637,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                         e.stopPropagation();
                         toggleAcc(1, accId);
                       }}
-                      className={`px-2 py-1 text-[10px] sm:text-[11px] rounded border ${
+                      className={`px-2 py-1 text-[10px] sm:text-[11px] rounded border active:scale-95 ${
                         on
                           ? 'bg-blue-600/25 border-blue-400 text-white'
                           : 'bg-slate-900 border-slate-700 text-slate-400'
@@ -629,7 +656,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
         <div className="col-span-2 lg:col-span-6 lg:order-2 bg-[#141824] border border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base sm:text-lg font-bold uppercase text-white truncate">
-              3. Select Fighter{' '}
+              3. Chọn Chiến Binh{' '}
               <span className={selectingFor === 0 ? 'text-red-400' : 'text-blue-400'}>
                 (
                 {selectingFor === 0
@@ -645,63 +672,60 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             <div className="flex gap-1.5 shrink-0">
               <button
                 onClick={() => setSelectingFor(0)}
-                className={`px-3 min-h-[36px] text-xs font-semibold rounded ${
+                className={`px-3 min-h-[36px] text-xs font-semibold rounded active:scale-95 ${
                   selectingFor === 0 ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300'
                 }`}
               >
                 P1
               </button>
               <button
+                disabled={mode === 'boss'}
                 onClick={() => setSelectingFor(1)}
-                className={`px-3 min-h-[36px] text-xs font-semibold rounded ${
+                className={`px-3 min-h-[36px] text-xs font-semibold rounded active:scale-95 disabled:opacity-40 ${
                   selectingFor === 1 ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                P2
+                {mode === 'boss' ? 'Boss' : 'P2'}
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-4 gap-2 max-h-[280px] sm:max-h-[250px] overflow-y-auto pr-1">
-            <button
-              onClick={() => {
-                soundEngine.playSfx('click');
-                if (selectingFor === 0) setP1Id('random');
-                else setP2Id('random');
-              }}
-              className={`relative p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all min-h-[84px] ${
-                p1IsRandom && p2IsRandom
-                  ? 'border-amber-400 bg-[#1D2436]'
-                  : (selectingFor === 0 && p1IsRandom) || (selectingFor === 1 && p2IsRandom)
-                    ? 'border-amber-400 bg-amber-950/30'
-                    : p1IsRandom
-                      ? 'border-red-500 bg-red-950/30'
-                      : p2IsRandom
-                        ? 'border-blue-500 bg-blue-950/30'
-                        : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
-              }`}
-            >
-              <div className="w-[52px] h-[52px] rounded-md bg-gradient-to-br from-amber-500/20 to-purple-500/20 border border-amber-400/40 flex items-center justify-center">
-                <Shuffle className="w-6 h-6 text-amber-300" />
-              </div>
-              <span className="text-[11px] font-semibold text-amber-300 truncate w-full text-center">
-                {selectingFor === 1 && mode === 'boss'
-                  ? 'Random (3 Boss)'
-                  : selectingFor === 1 && mode !== 'local_1v1'
-                    ? 'Ngẫu nhiên'
-                    : 'Ngẫu nhiên'}
-              </span>
-            </button>
+            {!(selectingFor === 1 && mode === 'boss') && (
+              <button
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  if (selectingFor === 0) setP1Id('random');
+                  else setP2Id('random');
+                }}
+                className={`relative p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 min-h-[84px] ${
+                  p1IsRandom && p2IsRandom
+                    ? 'border-amber-400 bg-[#1D2436]'
+                    : (selectingFor === 0 && p1IsRandom) || (selectingFor === 1 && p2IsRandom)
+                      ? 'border-amber-400 bg-amber-950/30'
+                      : p1IsRandom
+                        ? 'border-red-500 bg-red-950/30'
+                        : p2IsRandom
+                          ? 'border-blue-500 bg-blue-950/30'
+                          : 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+                }`}
+              >
+                <div className="w-[52px] h-[52px] rounded-md bg-gradient-to-br from-amber-500/20 to-purple-500/20 border border-amber-400/40 flex items-center justify-center">
+                  <Shuffle className="w-6 h-6 text-amber-300" />
+                </div>
+                <span className="text-[11px] font-semibold text-amber-300 truncate w-full text-center">
+                  Ngẫu nhiên
+                </span>
+              </button>
+            )}
 
             {CHARACTERS.map((char) => {
               const owned = unlockedCharacters.includes(char.id);
               const isP1 = !p1IsRandom && p1Id === char.id;
-              const isP2 = !p2IsRandom && p2Id === char.id;
-              const isBossAllowed = BOSS_CHAR_IDS.includes(char.id as (typeof BOSS_CHAR_IDS)[number]);
-              // Boss mode restricts P2 to Gojo / Sukuna / Doraemon; regular Bot modes allow any character
+              const isP2 = !p2IsRandom && mode !== 'boss' && p2Id === char.id;
               const selectable =
                 selectingFor === 1 && mode === 'boss'
-                  ? isBossAllowed
+                  ? false
                   : owned || (selectingFor === 1 && mode !== 'local_1v1');
 
               return (
@@ -713,7 +737,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     if (selectingFor === 0) setP1Id(char.id);
                     else setP2Id(char.id);
                   }}
-                  className={`relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all min-h-[84px] ${
+                  className={`relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
                     isP1 && isP2
                       ? 'border-amber-400 bg-[#1D2436]'
                       : isP1
@@ -725,7 +749,12 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                             : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
                   }`}
                 >
-                  <CanvasCharacterPreview charId={char.id} width={52} height={52} />
+                  <CanvasCharacterPreview
+                    charId={char.id}
+                    skinId={owned ? equippedSkins[char.id] || null : null}
+                    width={52}
+                    height={52}
+                  />
                   <span className="text-[11px] font-semibold text-white truncate w-full text-center">
                     {char.name}
                   </span>
@@ -733,6 +762,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300 absolute top-1 left-1">
                       Lv.{Math.max(1, characterLevels[char.id] || 1)}
                     </span>
+                  )}
+                  {equippedSkins[char.id] && (
+                    <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14] absolute top-1.5 right-1.5" />
                   )}
                   {!owned && (
                     <Lock className="w-3 h-3 text-slate-400 absolute top-1.5 right-1.5" />
@@ -748,10 +780,10 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#0B0D14] via-[#0B0D14]/95 to-transparent">
         <button
           onClick={handleLaunch}
-          className="w-full h-12 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase tracking-wide rounded-xl shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+          className="w-full h-12 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase tracking-wide rounded-xl shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 active:scale-[0.95] transition-transform"
         >
           <Swords className="w-5 h-5" />
-          Start Battle
+          Vào Trận
         </button>
       </div>
     </div>

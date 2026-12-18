@@ -13,8 +13,13 @@ import {
   Users,
   X,
   Zap,
+  BellRing,
+  Megaphone,
+  Save,
 } from 'lucide-react';
+import type { WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
 import { soundEngine } from '../game/audio';
+import { copyTextToClipboard } from '../game/clipboard';
 import { CHARACTERS } from '../game/characters';
 import { ACCESSORIES } from '../game/shopData';
 import {
@@ -26,9 +31,10 @@ import {
 
 interface AdminModalProps {
   onClose: () => void;
+  initialTab?: AdminTab;
 }
 
-type AdminTab = 'codes' | 'users';
+type AdminTab = 'codes' | 'users' | 'broadcast';
 type UnlockMode = 'none' | 'all' | 'select';
 
 const STATUS_BADGE: Record<FriendPresenceStatus, { label: string; cls: string; dot: string }> = {
@@ -54,9 +60,11 @@ const STATUS_BADGE: Record<FriendPresenceStatus, { label: string; cls: string; d
   },
 };
 
-export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
+const BUILT_IN_PUBLIC_CODES = new Set(['TAMBIETTITANVAMRBIT', 'UPDATE7VUIVE', 'UDP6']);
+
+export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'codes' }) => {
   const [admin, setAdmin] = useState<AdminSnapshot | null>(() => socialClient.getAdminState());
-  const [tab, setTab] = useState<AdminTab>('codes');
+  const [tab, setTab] = useState<AdminTab>(initialTab);
   const [loading, setLoading] = useState(false);
   const [busyToggle, setBusyToggle] = useState(false);
   const [busyCreate, setBusyCreate] = useState(false);
@@ -75,11 +83,61 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
   // Users filter state
   const [userSearch, setUserSearch] = useState('');
 
+  // Server Alert broadcast state
+  const [alertText, setAlertText] = useState('');
+  const [busyAlert, setBusyAlert] = useState(false);
+
+  // WhatsNew live editor state
+  const [wnVersion, setWnVersion] = useState('');
+  const [wnSubtitle, setWnSubtitle] = useState('');
+  const [wnSections, setWnSections] = useState<WhatsNewSectionPayload[]>([]);
+  const [wnGiftTitle, setWnGiftTitle] = useState('Giftcode Quà Tặng (Tổng 600 Xu)');
+  const [wnGiftSubtitle, setWnGiftSubtitle] = useState(
+    'Nhập tại mục Credits để nhận ngay 300 Xu mỗi mã!'
+  );
+  const [wnGiftCodes, setWnGiftCodes] = useState<WhatsNewGiftCodeEntry[]>([
+    { code: 'TAMBIETTITANVAMRBIT', reward: '300 Xu' },
+    { code: 'UPDATE7VUIVE', reward: '300 Xu' },
+  ]);
+  const [quickCoinsByIdx, setQuickCoinsByIdx] = useState<Record<number, string>>({});
+  const [activatingCodeIdx, setActivatingCodeIdx] = useState<number | null>(null);
+  const [wnSyncedAt, setWnSyncedAt] = useState(0);
+  const [busyWhatsNew, setBusyWhatsNew] = useState(false);
+
   useEffect(() => {
-    const unsub = socialClient.subscribeAdmin(setAdmin);
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    const unsub = socialClient.subscribeAdmin((snap) => {
+      setAdmin(snap);
+      const src = snap?.whatsNew || socialClient.getState().whatsNew;
+      if (src && src.updatedAt !== wnSyncedAt) {
+        setWnVersion(src.version || '');
+        setWnSubtitle(src.subtitle || '');
+        setWnSections(
+          Array.isArray(src.sections)
+            ? src.sections.map((s) => ({ ...s, items: [...s.items] }))
+            : []
+        );
+        setWnGiftTitle(src.giftTitle || 'Giftcode Quà Tặng');
+        setWnGiftSubtitle(
+          src.giftSubtitle || 'Nhập tại mục Credits để nhận ngay phần thưởng mỗi mã!'
+        );
+        setWnGiftCodes(
+          Array.isArray(src.giftCodes)
+            ? src.giftCodes.map((g) => ({ code: g.code, reward: g.reward }))
+            : [
+                { code: 'TAMBIETTITANVAMRBIT', reward: '300 Xu' },
+                { code: 'UPDATE7VUIVE', reward: '300 Xu' },
+              ]
+        );
+        setWnSyncedAt(src.updatedAt || Date.now());
+      }
+    });
     void refreshState();
     return unsub;
-  }, []);
+  }, [wnSyncedAt]);
 
   const refreshState = async () => {
     setLoading(true);
@@ -168,12 +226,153 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
 
   const handleCopyCode = async (code: string) => {
     soundEngine.playSfx('click');
-    try {
-      await navigator.clipboard.writeText(code);
+    const copied = await copyTextToClipboard(code);
+    if (copied) {
       setCopiedCode(code);
       setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1800);
-    } catch {
-      // Ignore clipboard failures
+    }
+  };
+
+  const handleSendAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = alertText.trim();
+    if (!clean || busyAlert) return;
+    soundEngine.playSfx('click');
+    setBusyAlert(true);
+    const res = await socialClient.sendAdminAlert(clean);
+    setBusyAlert(false);
+    if (res.ok) {
+      setAlertText('');
+      setFeedback({ ok: true, text: 'Đã phát Alert toàn server (hiển thị 4 giây)!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể gửi Alert.' });
+    }
+  };
+
+  const handleAddWnSection = () => {
+    soundEngine.playSfx('click');
+    setWnSections((prev) => [
+      ...prev,
+      {
+        badge: 'CẬP NHẬT MỚI',
+        badgeColor: 'amber',
+        title: 'Tiêu đề mục mới',
+        items: ['Chi tiết cập nhật 1'],
+      },
+    ]);
+  };
+
+  const handleRemoveWnSection = (idx: number) => {
+    soundEngine.playSfx('click');
+    setWnSections((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleAddWnGiftCode = () => {
+    soundEngine.playSfx('click');
+    if (wnGiftCodes.length >= 12) return;
+    setWnGiftCodes((prev) => [...prev, { code: '', reward: '300 Xu' }]);
+  };
+
+  const handleRemoveWnGiftCode = (idx: number) => {
+    soundEngine.playSfx('click');
+    setWnGiftCodes((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleInsertExistingCode = (gc: GiftCodeEntry) => {
+    soundEngine.playSfx('click');
+    const clean = gc.code.trim().toUpperCase();
+    if (!clean) return;
+    if (wnGiftCodes.some((item) => item.code.trim().toUpperCase() === clean)) {
+      setFeedback({ ok: true, text: `Mã ${clean} đã có sẵn trong danh sách Có gì mới.` });
+      return;
+    }
+    const summary = describeGiftRewards(gc).join(' · ') || 'Quà tặng';
+    setWnGiftCodes((prev) => [...prev, { code: clean, reward: summary.slice(0, 60) }]);
+  };
+
+  const handleActivateWnCode = async (idx: number, rawCode: string) => {
+    const clean = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (clean.length < 3) {
+      setFeedback({ ok: false, text: 'Mã Code phải có tối thiểu 3 ký tự (A-Z, 0-9, _ hoặc -).' });
+      return;
+    }
+    const rawCoins = Number(quickCoinsByIdx[idx] ?? '300');
+    const coins = Number.isFinite(rawCoins) ? Math.max(0, Math.min(1000000, Math.floor(rawCoins))) : 300;
+    soundEngine.playSfx('click');
+    setActivatingCodeIdx(idx);
+    const res = await socialClient.createAdminCode({
+      code: clean,
+      coins,
+      unlockCharacters: [],
+      unlockAccessories: [],
+      maxUses: 0,
+    });
+    setActivatingCodeIdx(null);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setWnGiftCodes((prev) =>
+        prev.map((item, i) =>
+          i === idx
+            ? {
+                code: clean,
+                reward: item.reward.trim() || `${coins.toLocaleString()} Xu`,
+              }
+            : item
+        )
+      );
+      setFeedback({
+        ok: true,
+        text: `Đã kích hoạt mã ${clean} (+${coins.toLocaleString()} Xu) trên server!`,
+      });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể kích hoạt mã trên server.' });
+    }
+  };
+
+  const handleSaveWhatsNew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busyWhatsNew) return;
+    soundEngine.playSfx('click');
+    const cleanedSections = wnSections
+      .map((s) => ({
+        badge: s.badge.trim() || 'CẬP NHẬT',
+        badgeColor: s.badgeColor || 'amber',
+        title: s.title.trim(),
+        items: s.items.map((it) => it.trim()).filter(Boolean),
+      }))
+      .filter((s) => s.title.length > 0 && s.items.length > 0);
+
+    const cleanedGiftCodes: WhatsNewGiftCodeEntry[] = [];
+    const seenCodes = new Set<string>();
+    for (const entry of wnGiftCodes) {
+      const code = entry.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      cleanedGiftCodes.push({
+        code,
+        reward: entry.reward.trim().slice(0, 60) || 'Quà tặng',
+      });
+      if (cleanedGiftCodes.length >= 12) break;
+    }
+
+    setBusyWhatsNew(true);
+    const res = await socialClient.updateAdminWhatsNew({
+      version: wnVersion.trim() || 'UPDATE MỚI',
+      subtitle: wnSubtitle.trim() || 'FRX ARENA',
+      sections: cleanedSections,
+      giftTitle: wnGiftTitle.trim() || 'Giftcode Quà Tặng',
+      giftSubtitle: wnGiftSubtitle.trim() || 'Nhập tại mục Credits để nhận phần thưởng mỗi mã!',
+      giftCodes: cleanedGiftCodes,
+    });
+    setBusyWhatsNew(false);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({
+        ok: true,
+        text: 'Đã lưu & cập nhật nội dung + Giftcode "Có gì mới?" cho toàn server!',
+      });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể lưu nội dung Có gì mới.' });
     }
   };
 
@@ -341,21 +540,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#0B0E18] border border-slate-800 rounded-lg w-full sm:w-auto">
+            <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[#0B0E18] border border-slate-800 rounded-lg w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   soundEngine.playSfx('click');
                   setTab('codes');
                 }}
-                className={`px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                   tab === 'codes'
                     ? 'bg-amber-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Gift className="w-4 h-4" />
-                Quản lý Giftcode ({giftCodes.length})
+                <Gift className="w-4 h-4 shrink-0" />
+                <span className="truncate">Giftcode ({giftCodes.length})</span>
               </button>
               <button
                 type="button"
@@ -363,14 +562,29 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
                   soundEngine.playSfx('click');
                   setTab('users');
                 }}
-                className={`px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                   tab === 'users'
                     ? 'bg-sky-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Users className="w-4 h-4" />
-                Danh sách User ({users.length})
+                <Users className="w-4 h-4 shrink-0" />
+                <span className="truncate">User ({users.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setTab('broadcast');
+                }}
+                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  tab === 'broadcast'
+                    ? 'bg-rose-500 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Megaphone className="w-4 h-4 shrink-0" />
+                <span className="truncate">Alert &amp; Tin Mới</span>
               </button>
             </div>
 
@@ -682,7 +896,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
                 )}
               </div>
             </div>
-          ) : (
+          ) : tab === 'users' ? (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-3">
                 <div className="bg-[#141824] border border-slate-800 rounded-xl p-3">
@@ -752,6 +966,356 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose }) => {
                   })}
                 </div>
               )}
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Server Alert Broadcast (4s popup) */}
+              <form
+                onSubmit={handleSendAlert}
+                className="bg-[#141824] border border-rose-500/40 rounded-xl p-4 space-y-3"
+              >
+                <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+                  <BellRing className="w-4 h-4 text-rose-400" />
+                  <h3 className="font-display text-xl font-bold uppercase text-rose-300">
+                    Alert Toàn Server (Pop-up 4 Giây)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Nhập thông báo khẩn và nhấn <strong className="text-white">Báo!</strong> — toàn bộ người chơi đang mở game sẽ thấy pop-up nổi trong 4 giây kèm âm thanh thông báo.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    maxLength={220}
+                    value={alertText}
+                    onChange={(e) => setAlertText(e.target.value)}
+                    placeholder="VD: Bảo trì nâng cấp server sau 5 phút, nhớ lưu trận nhé!"
+                    className="flex-1 min-h-[44px] px-3.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-rose-400 focus:outline-none text-sm text-white placeholder:text-slate-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!alertText.trim() || busyAlert}
+                    className="min-h-[44px] px-6 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-2 shrink-0 transition-colors"
+                  >
+                    <Megaphone className="w-4 h-4" />
+                    {busyAlert ? 'Đang gửi...' : 'Báo!'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Edit WhatsNew Content Live */}
+              <form
+                onSubmit={handleSaveWhatsNew}
+                className="bg-[#141824] border border-amber-500/35 rounded-xl p-4 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <h3 className="font-display text-xl font-bold uppercase text-amber-300">
+                      Sửa Nội Dung &ldquo;Có gì mới?&rdquo;
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddWnSection}
+                    className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Thêm mục mới
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-300">Phiên bản</label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={wnVersion}
+                      onChange={(e) => setWnVersion(e.target.value)}
+                      placeholder="VD: UPDATE 8 · BOSS & RAID"
+                      className="w-full min-h-[40px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-sm text-white"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-300">Phụ đề</label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={wnSubtitle}
+                      onChange={(e) => setWnSubtitle(e.target.value)}
+                      placeholder="VD: BẢN CẬP NHẬT CO-OP RAID · FRX ARENA"
+                      className="w-full min-h-[40px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-sm text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {wnSections.map((sec, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-[#0B0D14] border border-slate-800 rounded-xl p-3 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={sec.badge}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWnSections((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, badge: val } : s))
+                            );
+                          }}
+                          placeholder="Nhãn (VD: CHẾ ĐỘ MỚI)"
+                          className="w-40 min-h-[36px] px-2.5 rounded-lg bg-[#141824] border border-slate-700 text-xs font-bold text-amber-300 outline-none"
+                        />
+                        <select
+                          value={sec.badgeColor}
+                          onChange={(e) => {
+                            const val = e.target.value as WhatsNewSectionPayload['badgeColor'];
+                            setWnSections((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, badgeColor: val } : s))
+                            );
+                          }}
+                          className="min-h-[36px] px-2 rounded-lg bg-[#141824] border border-slate-700 text-xs text-slate-200 outline-none"
+                        >
+                          <option value="amber">Cam / Vàng</option>
+                          <option value="rose">Đỏ / Hồng</option>
+                          <option value="sky">Xanh dương</option>
+                          <option value="emerald">Xanh ngọc</option>
+                        </select>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={sec.title}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWnSections((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, title: val } : s))
+                            );
+                          }}
+                          placeholder="Tiêu đề mục..."
+                          className="flex-1 min-w-[180px] min-h-[36px] px-2.5 rounded-lg bg-[#141824] border border-slate-700 text-xs font-bold text-white outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveWnSection(idx)}
+                          className="w-9 h-9 rounded-lg bg-rose-950/60 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white flex items-center justify-center shrink-0"
+                          title="Xóa mục này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <textarea
+                        rows={3}
+                        value={sec.items.join('\n')}
+                        onChange={(e) => {
+                          const lines = e.target.value.split('\n');
+                          setWnSections((prev) =>
+                            prev.map((s, i) => (i === idx ? { ...s, items: lines } : s))
+                          );
+                        }}
+                        placeholder="Mỗi dòng là một gạch đầu dòng chi tiết..."
+                        className="w-full p-2.5 rounded-lg bg-[#141824] border border-slate-700 focus:border-amber-400 text-xs text-slate-200 outline-none leading-relaxed"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Editable Giftcodes inside "Có gì mới?" */}
+                <div className="bg-[#0B0D14] border border-amber-500/35 rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                    <div className="flex items-center gap-2">
+                      <Gift className="w-4 h-4 text-amber-400" />
+                      <h4 className="font-display text-lg font-bold uppercase text-amber-300">
+                        Sửa Giftcode Trong Bảng &ldquo;Có Gì Mới?&rdquo;
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={wnGiftCodes.length >= 12}
+                      onClick={handleAddWnGiftCode}
+                      className="px-3 min-h-[34px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/50 text-xs font-bold text-amber-200 flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Thêm Code
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-300">
+                        Tiêu đề khung Giftcode
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={wnGiftTitle}
+                        onChange={(e) => setWnGiftTitle(e.target.value)}
+                        placeholder="VD: Giftcode Quà Tặng (Tổng 1,000 Xu)"
+                        className="w-full min-h-[38px] px-3 rounded-lg bg-[#141824] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-300">
+                        Mô tả hướng dẫn
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={140}
+                        value={wnGiftSubtitle}
+                        onChange={(e) => setWnGiftSubtitle(e.target.value)}
+                        placeholder="VD: Nhập tại mục Credits để nhận ngay phần thưởng!"
+                        className="w-full min-h-[38px] px-3 rounded-lg bg-[#141824] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {giftCodes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-400 font-semibold">Chèn nhanh code đã tạo:</span>
+                      {giftCodes.slice(0, 8).map((gc) => {
+                        const alreadyInList = wnGiftCodes.some(
+                          (item) => item.code.trim().toUpperCase() === gc.code
+                        );
+                        return (
+                          <button
+                            key={`quick_${gc.code}`}
+                            type="button"
+                            disabled={alreadyInList}
+                            onClick={() => handleInsertExistingCode(gc)}
+                            className={`px-2 py-1 rounded border font-mono-num transition-colors ${
+                              alreadyInList
+                                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300 cursor-default'
+                                : 'bg-[#141824] hover:bg-slate-800 border-slate-700 text-amber-300'
+                            }`}
+                          >
+                            {alreadyInList ? `✓ ${gc.code}` : `+ ${gc.code}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {wnGiftCodes.length === 0 ? (
+                    <div className="py-4 text-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-lg">
+                      Đang ẩn khung Giftcode trong &ldquo;Có gì mới?&rdquo;. Bấm <strong>Thêm Code</strong> để hiển thị lại.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {wnGiftCodes.map((entry, idx) => {
+                        const cleanCode = entry.code.trim().toUpperCase();
+                        const serverMatch = giftCodes.find((g) => g.code === cleanCode);
+                        const isBuiltIn = BUILT_IN_PUBLIC_CODES.has(cleanCode);
+                        const isRedeemable = Boolean(serverMatch || isBuiltIn);
+
+                        return (
+                          <div
+                            key={`wn_gc_${idx}`}
+                            className="bg-[#141824] border border-slate-800 rounded-lg p-2.5 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                maxLength={32}
+                                value={entry.code}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                    .toUpperCase()
+                                    .replace(/[^A-Z0-9_-]/g, '');
+                                  setWnGiftCodes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, code: val } : item
+                                    )
+                                  );
+                                }}
+                                placeholder="MÃ CODE (VD: UPDATE8VIP)"
+                                className="flex-1 min-w-[150px] min-h-[38px] px-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 font-mono-num text-xs font-bold text-amber-300 outline-none"
+                              />
+                              <input
+                                type="text"
+                                maxLength={60}
+                                value={entry.reward}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setWnGiftCodes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, reward: val } : item
+                                    )
+                                  );
+                                }}
+                                placeholder="Phần thưởng (VD: 500 Xu)"
+                                className="flex-1 min-w-[150px] min-h-[38px] px-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 text-xs text-white outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveWnGiftCode(idx)}
+                                className="w-9 h-9 rounded-lg bg-rose-950/60 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white flex items-center justify-center shrink-0"
+                                title="Xóa dòng code này"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              {!cleanCode ? (
+                                <span className="text-slate-400">Nhập mã code hợp lệ (ít nhất 3 ký tự).</span>
+                              ) : isRedeemable ? (
+                                <span className="text-emerald-300 font-semibold">
+                                  ✓ Đã sẵn sàng nhập tại Credits
+                                  {serverMatch ? ` (${describeGiftRewards(serverMatch).join(' · ')})` : ' (Mã mặc định)'}
+                                </span>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2 w-full justify-between">
+                                  <span className="text-amber-300">
+                                    Mã mới chưa có trên server — kích hoạt để người chơi nhập được:
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000000}
+                                      value={quickCoinsByIdx[idx] ?? '300'}
+                                      onChange={(e) =>
+                                        setQuickCoinsByIdx((prev) => ({
+                                          ...prev,
+                                          [idx]: e.target.value,
+                                        }))
+                                      }
+                                      className="w-24 min-h-[30px] px-2 rounded bg-[#0B0D14] border border-slate-700 text-xs font-mono-num text-amber-300 outline-none"
+                                      aria-label="Số Xu thưởng"
+                                    />
+                                    <span className="text-slate-400">Xu</span>
+                                    <button
+                                      type="button"
+                                      disabled={activatingCodeIdx === idx}
+                                      onClick={() => void handleActivateWnCode(idx, cleanCode)}
+                                      className="px-2.5 min-h-[30px] rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold whitespace-nowrap"
+                                    >
+                                      {activatingCodeIdx === idx ? 'Đang tạo...' : 'Kích hoạt trên Server'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busyWhatsNew}
+                  className="w-full min-h-[44px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Save className="w-4 h-4" />
+                  {busyWhatsNew ? 'Đang lưu...' : 'Lưu & Cập Nhật "Có gì mới?"'}
+                </button>
+              </form>
             </div>
           )}
         </div>

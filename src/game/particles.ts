@@ -499,10 +499,19 @@ export class ParticlePool {
     this.spawnBurst(x, y, 10, '#475569', 40, 180, 12, 24, 0.65, quality, 'smoke', -60, false);
   }
 
-  public spawnSlashTrail(x: number, y: number, angle: number, size: number, color: string, emitNet = true): void {
+  public spawnSlashTrail(
+    x: number,
+    y: number,
+    angle: number,
+    size: number,
+    color: string,
+    emitNet = true,
+    quality?: GraphicsQuality
+  ): void {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'slash', x, y, angle, size, color });
     }
+    if (quality === 'potato') return;
     this.spawnParticle(x, y, 0, 0, size, color, 0.22, 'slash', 0, angle, 0);
   }
 

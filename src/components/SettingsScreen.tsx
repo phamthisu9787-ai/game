@@ -190,6 +190,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               { key: 'screenFlash', label: 'Chớp màn hình (Screen Flash)' },
               { key: 'rageEnabled', label: 'Mặc định bật Rage Mode' },
               { key: 'weatherEffectsEnabled', label: 'Mặc định bật ảnh hưởng Thời tiết' },
+              { key: 'showFps', label: 'Hiển thị FPS trong trận (FPS Counter)' },
             ].map((item) => {
               const k = item.key as keyof GameSettings;
               return (
@@ -214,21 +215,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <label className="text-xs text-slate-400 font-medium">
                 Chất lượng đồ họa Canvas
               </label>
-              <div className="grid grid-cols-3 gap-2">
-                {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+              <div className="grid grid-cols-4 gap-2">
+                {([
+                  { id: 'potato', label: 'Potato' },
+                  { id: 'low', label: 'Low' },
+                  { id: 'medium', label: 'Medium' },
+                  { id: 'high', label: 'High' },
+                ] as { id: GraphicsQuality; label: string }[]).map((q) => (
                   <button
-                    key={q}
-                    onClick={() => onChange({ ...settings, graphicsQuality: q })}
-                    className={`min-h-[40px] text-xs font-semibold rounded capitalize border ${
-                      settings.graphicsQuality === q
-                        ? 'bg-sky-500 border-sky-400 text-slate-950'
-                        : 'bg-[#0F131F] border-slate-800 text-slate-300'
+                    key={q.id}
+                    onClick={() => onChange({ ...settings, graphicsQuality: q.id })}
+                    className={`min-h-[44px] text-xs font-semibold rounded border transition-colors ${
+                      settings.graphicsQuality === q.id
+                        ? q.id === 'potato'
+                          ? 'bg-amber-500 border-amber-400 text-slate-950 font-bold'
+                          : 'bg-sky-500 border-sky-400 text-slate-950 font-bold'
+                        : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-700'
                     }`}
                   >
-                    {q}
+                    {q.label}
                   </button>
                 ))}
               </div>
+              {settings.graphicsQuality === 'potato' && (
+                <p className="text-[11px] text-amber-300/90 leading-snug pt-0.5">
+                  Chế độ Potato: giảm độ phân giải render, tắt bóng đổ, vệt chém, chớp màn hình, thời tiết và hiệu ứng hạt để tối đa FPS trên máy yếu.
+                </p>
+              )}
             </div>
           </div>
 

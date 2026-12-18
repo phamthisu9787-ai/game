@@ -7,6 +7,8 @@ interface MissionTemplate {
   weeklyTarget: number;
   dailyReward: number; // 25..100
   weeklyReward: number; // 110..420
+  dailyTickets?: number;
+  weeklyTickets?: number;
   mode: 'add' | 'max';
   buildDescription: (target: number, freq: MissionFrequency) => string;
   evaluate: (result: MatchResult, isWin: boolean) => number;
@@ -339,6 +341,33 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     buildDescription: (t) => `Đỡ đòn (Block) thành công ít nhất 4 lần trong một trận (${t} trận).`,
     evaluate: (r) => ((r.p1Stats.blocksLanded || 0) >= 4 ? 1 : 0),
   },
+  {
+    typeId: 'boss_slayer',
+    title: 'Thợ Săn Hắc Đế',
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 80,
+    weeklyReward: 340,
+    dailyTickets: 2,
+    weeklyTickets: 4,
+    mode: 'add',
+    buildDescription: (t) => `Hạ gục Boss Hắc Đế Hư Không (Normal trở lên hoặc Co-op Raid) ${t} lần.`,
+    evaluate: (r, isWin) =>
+      isWin && (r.mode === 'boss' || r.onlineVariant === 'raid_boss') ? 1 : 0,
+  },
+  {
+    typeId: 'raid_coop_clear',
+    title: 'Chiến Hữu Raid Boss',
+    dailyTarget: 1,
+    weeklyTarget: 3,
+    dailyReward: 95,
+    weeklyReward: 400,
+    dailyTickets: 2,
+    weeklyTickets: 5,
+    mode: 'add',
+    buildDescription: (t) => `Hoàn thành Co-op Raid Boss Online (2–4 người) ${t} lần.`,
+    evaluate: (r, isWin) => (isWin && r.onlineVariant === 'raid_boss' ? 1 : 0),
+  },
 ];
 
 const MAP_TEMPLATES: MissionTemplate[] = MAP_MISSION_DEFS.flatMap((m, idx) => [
@@ -488,6 +517,10 @@ function selectMissionsForPeriod(
   return selected.map((tpl) => {
     const target = frequency === 'daily' ? tpl.dailyTarget : tpl.weeklyTarget;
     const reward = clampReward(frequency === 'daily' ? tpl.dailyReward : tpl.weeklyReward, frequency);
+    const ticketReward =
+      frequency === 'daily'
+        ? tpl.dailyTickets ?? 1
+        : tpl.weeklyTickets ?? (reward >= 280 ? 3 : 2);
     return {
       id: `${prefix}_${tpl.typeId}`,
       frequency,
@@ -496,6 +529,7 @@ function selectMissionsForPeriod(
       metric: tpl.typeId,
       target,
       reward,
+      ticketReward,
     };
   });
 }
@@ -563,14 +597,17 @@ export function syncMissionPeriods(state?: Partial<MissionState>, date = new Dat
 export function applyMatchToMissions(prevState: MissionState, result: MatchResult): MissionState {
   const synced = syncMissionPeriods(prevState);
 
-  // Anti-exploit: Only AI-vs-Player modes (Normal+) count toward coin-rewarding missions!
+  const isRaidCoop = result.onlineVariant === 'raid_boss';
+
+  // Anti-exploit: Only AI-vs-Player modes (Normal+) and Online Co-op Raid Boss count toward missions!
   if (
-    result.mode === 'practice' ||
-    result.mode === 'local_1v1' ||
-    result.mode === 'online_host' ||
-    result.mode === 'online_guest' ||
-    result.mode === 'online_spectator' ||
-    result.botDifficulty === 'easy'
+    !isRaidCoop &&
+    (result.mode === 'practice' ||
+      result.mode === 'local_1v1' ||
+      result.mode === 'online_host' ||
+      result.mode === 'online_guest' ||
+      result.mode === 'online_spectator' ||
+      result.botDifficulty === 'easy')
   ) {
     return synced;
   }

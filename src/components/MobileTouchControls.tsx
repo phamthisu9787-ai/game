@@ -60,11 +60,19 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<TouchControlId>('move');
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [pressedKeys, setPressedKeys] = useState<Record<string, boolean>>({});
   const [panelAtBottom, setPanelAtBottom] = useState(false);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 800,
     h: typeof window !== 'undefined' ? window.innerHeight : 450,
   }));
+
+  const setBtnPressed = (key: string, down: boolean) => {
+    setPressedKeys((prev) => {
+      if (Boolean(prev[key]) === down) return prev;
+      return { ...prev, [key]: down };
+    });
+  };
 
   useEffect(() => {
     const syncVp = () => {
@@ -127,6 +135,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   useEffect(() => {
     if (editing) {
       clearJoystickDirs();
+      setPressedKeys({});
       onVirtualInput('attack', false);
       onVirtualInput('skill1', false);
       onVirtualInput('skill2', false);
@@ -175,15 +184,21 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         // Ignore if pointer capture unavailable
       }
       soundEngine.unlock();
+      setBtnPressed(action, true);
       onVirtualInput(action, true);
     },
     onPointerUp: (e: React.PointerEvent) => {
       if (editing) return;
       e.preventDefault();
+      setBtnPressed(action, false);
       onVirtualInput(action, false);
     },
     onPointerCancel: () => {
+      setBtnPressed(action, false);
       if (!editing) onVirtualInput(action, false);
+    },
+    onPointerLeave: () => {
+      if (!editing) setBtnPressed(action, false);
     },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
@@ -308,6 +323,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
     const ready = !locked && cd <= 0;
     const size = slot === 0 ? s1Size : slot === 1 ? s2Size : s3Size;
 
+    const pressed = Boolean(pressedKeys[action]);
+
     return (
       <div
         key={id}
@@ -322,7 +339,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           type="button"
           {...bindPlayButton(action)}
           style={{ width: size, height: size }}
-          className={`rounded-full border flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 touch-none px-1 ${
+          className={`rounded-full border flex flex-col items-center justify-center shadow-lg transition-all duration-75 active:scale-90 touch-none px-1 ${
+            pressed ? 'scale-90 brightness-125 ring-2 ring-white/85 shadow-inner' : ''
+          } ${
             locked
               ? 'bg-[#141824]/85 border-rose-500/60 text-rose-400'
               : ready
@@ -421,7 +440,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
               type="button"
               {...bindPlayButton('up')}
               style={{ width: arrowBtnSize, height: arrowBtnSize }}
-              className="rounded-lg bg-[#141824]/85 active:bg-slate-700 border border-slate-500/75 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+              className={`rounded-lg border text-white flex items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+                pressedKeys.up
+                  ? 'scale-90 brightness-125 bg-sky-500/40 border-sky-300 ring-2 ring-white/75'
+                  : 'bg-[#141824]/85 active:bg-slate-700 border-slate-500/75'
+              }`}
               aria-label="Nhảy"
             >
               <ArrowUp className="w-4 h-4" />
@@ -431,7 +454,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 type="button"
                 {...bindPlayButton('left')}
                 style={{ width: arrowBtnSize, height: arrowBtnSize }}
-                className="rounded-lg bg-[#141824]/85 active:bg-slate-700 border border-slate-500/75 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+                className={`rounded-lg border text-white flex items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+                  pressedKeys.left
+                    ? 'scale-90 brightness-125 bg-sky-500/40 border-sky-300 ring-2 ring-white/75'
+                    : 'bg-[#141824]/85 active:bg-slate-700 border-slate-500/75'
+                }`}
                 aria-label="Trái"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -440,7 +467,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 type="button"
                 {...bindPlayButton('down')}
                 style={{ width: arrowBtnSize, height: arrowBtnSize }}
-                className="rounded-lg bg-[#141824]/85 active:bg-slate-700 border border-slate-500/75 text-slate-300 flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+                className={`rounded-lg border text-slate-300 flex items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+                  pressedKeys.down
+                    ? 'scale-90 brightness-125 bg-sky-500/40 border-sky-300 ring-2 ring-white/75 text-white'
+                    : 'bg-[#141824]/85 active:bg-slate-700 border-slate-500/75'
+                }`}
                 aria-label="Xuống"
               >
                 <ArrowDown className="w-4 h-4" />
@@ -449,7 +480,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 type="button"
                 {...bindPlayButton('right')}
                 style={{ width: arrowBtnSize, height: arrowBtnSize }}
-                className="rounded-lg bg-[#141824]/85 active:bg-slate-700 border border-slate-500/75 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+                className={`rounded-lg border text-white flex items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+                  pressedKeys.right
+                    ? 'scale-90 brightness-125 bg-sky-500/40 border-sky-300 ring-2 ring-white/75'
+                    : 'bg-[#141824]/85 active:bg-slate-700 border-slate-500/75'
+                }`}
                 aria-label="Phải"
               >
                 <ArrowRight className="w-4 h-4" />
@@ -477,7 +512,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           type="button"
           {...bindPlayButton('block')}
           style={{ width: blockSize, height: blockSize }}
-          className="rounded-full bg-[#141824]/85 active:bg-sky-600/40 border border-sky-500/70 text-sky-200 flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+          className={`rounded-full border text-sky-200 flex flex-col items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+            pressedKeys.block
+              ? 'scale-90 brightness-125 bg-sky-500/50 border-sky-200 ring-2 ring-white/80'
+              : 'bg-[#141824]/85 active:bg-sky-600/40 border-sky-500/70'
+          }`}
         >
           <Shield className="w-4 h-4" />
           <span className="text-[9px] font-bold leading-none mt-0.5">ĐỠ</span>
@@ -497,7 +536,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           type="button"
           {...bindPlayButton('dash')}
           style={{ width: dashSize, height: dashSize }}
-          className={`rounded-full border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
+          className={`rounded-full border flex flex-col items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+            pressedKeys.dash ? 'scale-90 brightness-125 ring-2 ring-white/80 shadow-inner' : ''
+          } ${
             activeTouchHud.dashCooldown <= 0
               ? 'bg-[#141824]/85 active:bg-emerald-600/40 border-emerald-500/70 text-emerald-200'
               : 'bg-[#141824]/80 border-slate-700 text-slate-400'
@@ -526,7 +567,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             type="button"
             {...bindPlayButton('rage')}
             style={{ width: rageSize, height: rageSize }}
-            className={`rounded-full border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
+            className={`rounded-full border flex flex-col items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+              pressedKeys.rage ? 'scale-90 brightness-125 ring-2 ring-white/80 shadow-inner' : ''
+            } ${
               activeTouchHud.isRageActive
                 ? 'bg-amber-500/40 border-amber-300 text-amber-200'
                 : activeTouchHud.rage >= 100
@@ -559,7 +602,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           type="button"
           {...bindPlayButton('attack')}
           style={{ width: attackSize, height: attackSize }}
-          className="rounded-full bg-red-600/90 active:bg-red-500 border-2 border-red-300 text-white flex flex-col items-center justify-center shadow-xl shadow-red-600/30 active:scale-95 transition-transform touch-none"
+          className={`rounded-full border-2 border-red-300 text-white flex flex-col items-center justify-center shadow-xl shadow-red-600/30 active:scale-90 transition-all duration-75 touch-none ${
+            pressedKeys.attack
+              ? 'scale-90 brightness-125 bg-red-500 ring-2 ring-white/90 shadow-inner'
+              : 'bg-red-600/90 active:bg-red-500'
+          }`}
         >
           <Swords className="w-5 h-5" />
           <span className="text-[10px] font-extrabold tracking-wide leading-none mt-0.5">

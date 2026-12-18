@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Calendar, CalendarRange, Check, Coins, Gift, Zap } from 'lucide-react';
+import { ArrowLeft, Calendar, CalendarRange, Check, Coins, Gift, Ticket, Zap } from 'lucide-react';
 import {
   getDailyMissions,
   getWeeklyMissions,
@@ -11,6 +11,7 @@ import { MissionFrequency, MissionState } from '../game/types';
 
 interface MissionsScreenProps {
   coins: number;
+  skinTickets: number;
   missions: MissionState;
   x2CoinBoost?: boolean;
   onClaimMission: (missionId: string, frequency: MissionFrequency) => void;
@@ -22,6 +23,7 @@ type MissionFilter = 'all' | 'claimable' | 'active' | 'claimed';
 
 export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   coins,
+  skinTickets,
   missions,
   x2CoinBoost = false,
   onClaimMission,
@@ -106,6 +108,12 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               x2 COIN BOOST
             </div>
           )}
+          <div className="flex items-center gap-1.5 px-3 min-h-[44px] bg-fuchsia-950/50 border border-fuchsia-500/40 rounded-lg shrink-0">
+            <Ticket className="w-4 h-4 text-fuchsia-300" />
+            <span className="font-mono-num text-sm sm:text-base font-bold text-fuchsia-200">
+              {skinTickets}
+            </span>
+          </div>
           <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824] border border-slate-800 rounded-lg shrink-0">
             <Coins className="w-4 h-4 text-amber-400" />
             <span className="font-mono-num text-sm sm:text-base font-bold text-amber-300">
@@ -238,11 +246,18 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                       </h2>
                       <p className="text-xs text-slate-400 mt-0.5">{mission.description}</p>
                     </div>
-                    <div className="flex items-center gap-1 font-mono-num text-sm font-bold text-amber-400 shrink-0 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
-                      <Coins className="w-3.5 h-3.5" />
-                      +{mission.reward * coinMult}
-                      {x2CoinBoost && (
-                        <span className="text-[10px] text-emerald-400 ml-0.5">(x2)</span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <div className="flex items-center gap-1 font-mono-num text-sm font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
+                        <Coins className="w-3.5 h-3.5" />
+                        +{mission.reward * coinMult}
+                        {x2CoinBoost && (
+                          <span className="text-[10px] text-emerald-400 ml-0.5">(x2)</span>
+                        )}
+                      </div>
+                      {mission.ticketReward && mission.ticketReward > 0 && (
+                        <div className="flex items-center gap-1 font-mono-num text-[11px] font-bold text-fuchsia-300 bg-fuchsia-500/15 border border-fuchsia-500/35 px-2 py-0.5 rounded">
+                          <Ticket className="w-3 h-3" />+{mission.ticketReward} Vé Skin
+                        </div>
                       )}
                     </div>
                   </div>
@@ -281,10 +296,13 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                         soundEngine.playSfx('buy');
                         onClaimMission(mission.id, mission.frequency);
                       }}
-                      className="w-full min-h-[42px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-95"
                     >
                       <Gift className="w-3.5 h-3.5" />
                       Nhận +{mission.reward * coinMult} Xu
+                      {mission.ticketReward && mission.ticketReward > 0
+                        ? ` & +${mission.ticketReward} Vé Skin`
+                        : ''}
                     </button>
                   ) : (
                     <div className="w-full min-h-[40px] px-3 rounded-lg bg-[#0F131F] border border-slate-800 text-slate-500 text-xs font-semibold flex items-center justify-center">

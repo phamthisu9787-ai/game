@@ -13,9 +13,18 @@ import {
   WifiOff,
   Film,
   Zap,
+  MessageSquare,
+  Send,
+  X,
+  AlertTriangle,
+  Shield,
+  Skull,
+  Timer,
+  Crown,
 } from 'lucide-react';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
+import { RAID_BOSS_ID, RAID_BOSS_PHASE_SKILLS } from '../game/raidBoss';
 import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -36,6 +45,7 @@ import {
   MatchConfig,
   MatchResult,
   NetBattleSnapshot,
+  OnlineChatMessage,
   RemoteInputFlags,
   RemoteInputPacket,
   SaveData,
@@ -85,11 +95,33 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     onlineClient.getState()
   );
   const [netAlert, setNetAlert] = useState<{ fatal: boolean; text: string } | null>(null);
+  const [fps, setFps] = useState<number>(60);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [liveChatToasts, setLiveChatToasts] = useState<OnlineChatMessage[]>([]);
+  const graphicsQualityRef = useRef(settings.graphicsQuality);
+  graphicsQualityRef.current = settings.graphicsQuality;
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const matchResultRef = useRef<MatchResult | null>(null);
+  matchResultRef.current = matchResult;
+  const editingTouchRef = useRef(false);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const lastSeenChatIdRef = useRef<string | null>(
+    onlineClient.getState().chatMessages.slice(-1)[0]?.id ?? null
+  );
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 1024)
   );
   const [editingTouchLayout, setEditingTouchLayout] = useState(false);
+  editingTouchRef.current = editingTouchLayout;
   const [touchPlayer, setTouchPlayer] = useState<0 | 1>(0);
 
   const localFighterIdx = config.localPlayerIndex ?? (isOnlineGuest ? 1 : 0);
@@ -110,8 +142,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     const resize = () => {
       const vw = window.visualViewport?.width || window.innerWidth;
       const vh = window.visualViewport?.height || window.innerHeight;
-      canvas.width = Math.max(320, Math.round(vw));
-      canvas.height = Math.max(240, Math.round(vh));
+      const scale = graphicsQualityRef.current === 'potato' ? 0.65 : 1;
+      canvas.width = Math.max(320, Math.round(vw * scale));
+      canvas.height = Math.max(240, Math.round(vh * scale));
     };
     resize();
     window.addEventListener('resize', resize);
@@ -156,6 +189,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       );
       engineRef.current = engine;
       engine.setCompactMobileView(showTouchControls);
+      soundEngine.playMusic(
+        config.mode === 'boss' || config.onlineVariant === 'raid_boss' ? 'boss' : 'battle'
+      );
       engine.start();
     } catch {
       onExitMenu();
@@ -203,14 +239,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         snapshotTimer = setInterval(() => {
           if (!engine || matchEndedRef.current) return;
           onlineClient.sendSnapshot(engine.exportNetSnapshot());
-        }, 40);
+        }, 30);
       } else if (isOnlineGuest || isOnlineSpectator) {
         let seq = 0;
         let lastSentAt = 0;
         let prevActions: RemoteInputFlags | null = null;
 
         const cachedSnap = onlineClient.getLastSnapshot();
-        if (cachedSnap) {
+        if (
+          cachedSnap &&
+          !cachedSnap.isMatchOver &&
+          cachedSnap.fighters.some((f) => f.hp > 0)
+        ) {
           engine.applyNetSnapshot(cachedSnap);
         }
 
@@ -226,7 +266,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         );
 
         if (isOnlineGuest) {
-          inputTimer = setInterval(() => {
+          const flushLocalInput = (forceHeartbeat = false) => {
             if (!engine || matchEndedRef.current) return;
             const { actions, doubleTapDashDir } = engine.exportLocalInput();
             const now = performance.now();
@@ -239,7 +279,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 }
               }
             }
-            if (changed || now - lastSentAt >= 50) {
+            if (changed || (forceHeartbeat && now - lastSentAt >= 80)) {
               prevActions = { ...actions };
               lastSentAt = now;
               onlineClient.sendInput({
@@ -249,13 +289,39 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 fighterIndex: config.localPlayerIndex,
               });
             }
-          }, 16);
+          };
+
+          engine.setOnLocalInputChanged(() => flushLocalInput(false));
+          inputTimer = setInterval(() => flushLocalInput(true), 80);
         }
       }
     }
 
-    const onEsc = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+      const active = (typeof document !== 'undefined' ? document.activeElement : null) as
+        | { tagName?: string; isContentEditable?: boolean }
+        | null;
+      const isTyping =
+        Boolean(target?.isContentEditable || active?.isContentEditable) ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName?.toUpperCase() || '') ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName?.toUpperCase() || '');
+
+      if (isTyping) {
+        if (e.code === 'Escape' && isOnline && chatOpenRef.current) {
+          e.preventDefault();
+          chatInputRef.current?.blur();
+          setChatOpen(false);
+        }
+        return;
+      }
+
       if (e.code === 'Escape' && engine) {
+        if (isOnline && chatOpenRef.current) {
+          e.preventDefault();
+          setChatOpen(false);
+          return;
+        }
         setPaused((prev) => {
           const next = !prev;
           if (!isOnline) {
@@ -263,18 +329,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }
           return next;
         });
+      } else if (
+        isOnline &&
+        e.code === 'KeyT' &&
+        !pausedRef.current &&
+        !matchResultRef.current &&
+        !editingTouchRef.current &&
+        !chatOpenRef.current
+      ) {
+        e.preventDefault();
+        engine?.clearInputs();
+        setChatOpen(true);
       }
     };
-    window.addEventListener('keydown', onEsc);
+    window.addEventListener('keydown', onKeyDown);
 
     return () => {
       if (snapshotTimer) clearInterval(snapshotTimer);
       if (inputTimer) clearInterval(inputTimer);
+      engine?.setOnLocalInputChanged(undefined);
       for (const u of unsubs) u();
       window.removeEventListener('resize', resize);
       window.removeEventListener('orientationchange', resize);
       window.visualViewport?.removeEventListener('resize', resize);
-      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('keydown', onKeyDown);
       engine?.destroy();
       engineRef.current = null;
     };
@@ -283,11 +361,125 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
   useEffect(() => {
     engineRef.current?.updateSettings(settings);
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const vw = window.visualViewport?.width || window.innerWidth;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const scale = settings.graphicsQuality === 'potato' ? 0.65 : 1;
+      const targetW = Math.max(320, Math.round(vw * scale));
+      const targetH = Math.max(240, Math.round(vh * scale));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    }
   }, [settings]);
+
+  useEffect(() => {
+    if (!settings.showFps) return;
+    let rafId = 0;
+    let frames = 0;
+    let lastSample = performance.now();
+    const tick = (now: number) => {
+      frames += 1;
+      const elapsed = now - lastSample;
+      if (elapsed >= 500) {
+        setFps(Math.max(1, Math.round((frames * 1000) / elapsed)));
+        frames = 0;
+        lastSample = now;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [settings.showFps]);
 
   useEffect(() => {
     engineRef.current?.setCompactMobileView(showTouchControls);
   }, [showTouchControls]);
+
+  // Track unread room chat & non-blocking auto-fading live message feed during combat
+  useEffect(() => {
+    if (!isOnline) return;
+    const msgs = onlineConn.chatMessages;
+    if (msgs.length === 0) {
+      lastSeenChatIdRef.current = null;
+      return;
+    }
+
+    const lastIdx = lastSeenChatIdRef.current
+      ? msgs.findIndex((m) => m.id === lastSeenChatIdRef.current)
+      : -1;
+    const fresh = lastIdx >= 0 ? msgs.slice(lastIdx + 1) : msgs.slice(-3);
+    lastSeenChatIdRef.current = msgs[msgs.length - 1].id;
+
+    if (fresh.length > 0 && !chatOpen) {
+      setUnreadChat((c) => Math.min(99, c + fresh.length));
+      setLiveChatToasts((prev) => [...prev, ...fresh].slice(-3));
+      for (const m of fresh) {
+        const oldTimer = toastTimersRef.current.get(m.id);
+        if (oldTimer) clearTimeout(oldTimer);
+        const t = setTimeout(() => {
+          toastTimersRef.current.delete(m.id);
+          setLiveChatToasts((prev) => prev.filter((item) => item.id !== m.id));
+        }, 5000);
+        toastTimersRef.current.set(m.id, t);
+      }
+    }
+  }, [isOnline, onlineConn.chatMessages, chatOpen]);
+
+  useEffect(() => {
+    if (!isOnline) {
+      onlineClient.setRoomChatVisible(false);
+      return;
+    }
+    onlineClient.setRoomChatVisible(chatOpen);
+    return () => {
+      onlineClient.setRoomChatVisible(false);
+    };
+  }, [isOnline, chatOpen]);
+
+  useEffect(() => {
+    if (!chatOpen) return;
+    setUnreadChat(0);
+    setLiveChatToasts([]);
+    engineRef.current?.clearInputs();
+    const t = setTimeout(() => {
+      chatInputRef.current?.focus();
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 20);
+    return () => clearTimeout(t);
+  }, [chatOpen]);
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatOpen, onlineConn.chatMessages.length]);
+
+  useEffect(() => {
+    return () => {
+      for (const t of toastTimersRef.current.values()) {
+        clearTimeout(t);
+      }
+      toastTimersRef.current.clear();
+    };
+  }, []);
+
+  const handleSendRoomChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = chatInput.trim();
+    if (!clean) return;
+    onlineClient.sendChat(clean);
+    setChatInput('');
+    chatInputRef.current?.blur();
+  };
+
+  const handleQuickChat = (phrase: string) => {
+    soundEngine.playSfx('click');
+    onlineClient.sendChat(phrase);
+    chatInputRef.current?.blur();
+  };
 
   const togglePause = () => {
     if (editingTouchLayout) {
@@ -352,6 +544,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         : hud.p2
     : null;
 
+  const onlineRosterPlayers = isOnline && onlineConn.room
+    ? [onlineConn.room.host, ...onlineConn.room.members]
+    : [];
+  const getPeerPing = (team: 0 | 1, playerName?: string): number | null => {
+    if (!isOnline || onlineRosterPlayers.length === 0) return null;
+    const match =
+      (playerName
+        ? onlineRosterPlayers.find((p) => p.team === team && p.name === playerName)
+        : undefined) || onlineRosterPlayers.find((p) => p.team === team);
+    if (!match) return null;
+    if (match.id === onlineConn.memberId) {
+      return onlineConn.pingMs ?? onlineConn.peerPings[match.id] ?? match.pingMs ?? null;
+    }
+    return onlineConn.peerPings[match.id] ?? match.pingMs ?? null;
+  };
+  const p1PingMs = getPeerPing(0, onlineNames?.hostName);
+  const p2PingMs = getPeerPing(1, onlineNames?.guestName);
+
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[#0B0D14] select-none touch-none">
       {/* Main 60FPS HTML5 Canvas */}
@@ -382,6 +592,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   >
                     {onlineNames ? `${onlineNames.hostName} (${hud.p1.name})` : hud.p1.name}
                   </span>
+                  {isOnline && p1PingMs !== null && (
+                    <span
+                      className={`font-mono-num text-[9px] sm:text-[10px] font-bold px-1 py-0.2 rounded border shrink-0 ${
+                        p1PingMs <= 80
+                          ? 'bg-emerald-950/75 border-emerald-500/40 text-emerald-300'
+                          : p1PingMs <= 150
+                            ? 'bg-amber-950/75 border-amber-500/40 text-amber-300'
+                            : 'bg-rose-950/75 border-rose-500/40 text-rose-300'
+                      }`}
+                    >
+                      {p1PingMs}ms
+                    </span>
+                  )}
                   <div className="flex gap-0.5 sm:gap-1 shrink-0">
                     {hud.mode !== 'practice' && (() => {
                       const roundsNeeded = Math.floor(hud.totalRounds / 2) + 1;
@@ -522,8 +745,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             {tm.playerName || tm.name}
                             {isMe ? ' ★' : ''}
                           </span>
-                          <span className={tm.hp <= 0 ? 'text-rose-400 font-bold' : 'text-slate-300'}>
-                            {tm.hp <= 0 ? 'KO' : tm.hp}
+                          <span className="flex items-center gap-1 shrink-0">
+                            {isOnline && (() => {
+                              const pMs = getPeerPing(0, tm.playerName);
+                              return pMs !== null ? (
+                                <span className="text-[8px] text-emerald-300">{pMs}ms</span>
+                              ) : null;
+                            })()}
+                            <span className={tm.hp <= 0 ? 'text-rose-400 font-bold' : 'text-slate-300'}>
+                              {tm.hp <= 0 ? 'KO' : tm.hp}
+                            </span>
                           </span>
                         </div>
                         <div className="h-1 bg-slate-800 rounded-full overflow-hidden mt-0.5">
@@ -610,24 +841,43 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </button>
                 </div>
               )}
-              {isOnline && (
-                <div
-                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
-                    compactHud ? 'text-[9px]' : 'text-[10px] px-2'
-                  } ${
-                    onlineConn.connected
-                      ? 'bg-emerald-950/85 border-emerald-500/40 text-emerald-300'
-                      : 'bg-red-950/85 border-red-500/40 text-red-300'
-                  }`}
-                >
-                  {onlineConn.connected ? (
-                    <Wifi className="w-2.5 h-2.5" />
-                  ) : (
-                    <WifiOff className="w-2.5 h-2.5" />
+              {(isOnline || settings.showFps) && (
+                <div className="flex items-center justify-center gap-1 flex-wrap">
+                  {isOnline && (
+                    <div
+                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      } ${
+                        onlineConn.connected
+                          ? 'bg-emerald-950/85 border-emerald-500/40 text-emerald-300'
+                          : 'bg-red-950/85 border-red-500/40 text-red-300'
+                      }`}
+                    >
+                      {onlineConn.connected ? (
+                        <Wifi className="w-2.5 h-2.5" />
+                      ) : (
+                        <WifiOff className="w-2.5 h-2.5" />
+                      )}
+                      {onlineConn.connected
+                        ? `Bạn ${onlineConn.pingMs ?? '--'}ms`
+                        : 'RECONNECTING'}
+                    </div>
                   )}
-                  {onlineConn.connected
-                    ? `${onlineConn.pingMs ?? '--'}ms`
-                    : 'RECONNECTING'}
+                  {settings.showFps && (
+                    <div
+                      className={`px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      } ${
+                        fps >= 50
+                          ? 'bg-slate-900/90 border-emerald-500/40 text-emerald-300'
+                          : fps >= 30
+                            ? 'bg-slate-900/90 border-amber-500/40 text-amber-300'
+                            : 'bg-slate-900/90 border-rose-500/40 text-rose-300'
+                      }`}
+                    >
+                      {fps} FPS
+                    </div>
+                  )}
                 </div>
               )}
               {isOnlineSpectator && (
@@ -650,6 +900,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 >
                   <Pause className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
                 </button>
+                {isOnline && (
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setChatOpen((prev) => !prev);
+                    }}
+                    className={`relative rounded border transition-colors flex items-center justify-center ${
+                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                    } ${
+                      chatOpen
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                        : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                    title="Chat phòng (T)"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    {unreadChat > 0 && !chatOpen && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
+                        {unreadChat > 9 ? '9+' : unreadChat}
+                      </span>
+                    )}
+                  </button>
+                )}
                 <button
                   onClick={() => setShowTouchControls((prev) => !prev)}
                   className={`rounded border transition-colors flex items-center justify-center ${
@@ -726,6 +999,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       DUMMY
                     </span>
                   )}
+                  {isOnline && p2PingMs !== null && (
+                    <span
+                      className={`font-mono-num text-[9px] sm:text-[10px] font-bold px-1 py-0.2 rounded border shrink-0 ${
+                        p2PingMs <= 80
+                          ? 'bg-emerald-950/75 border-emerald-500/40 text-emerald-300'
+                          : p2PingMs <= 150
+                            ? 'bg-amber-950/75 border-amber-500/40 text-amber-300'
+                            : 'bg-rose-950/75 border-rose-500/40 text-rose-300'
+                      }`}
+                    >
+                      {p2PingMs}ms
+                    </span>
+                  )}
                   <span
                     className={`${
                       hud.mode === 'boss'
@@ -758,32 +1044,44 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 />
               </div>
 
-              {/* P2 Rage Bar */}
-              <div className="flex items-center gap-1.5">
-                <span className={`font-mono-num font-bold text-amber-300 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px]'}`}>
-                  {hud.p2.isRageActive
-                    ? `RAGE ${hud.p2.rageRemaining.toFixed(1)}s`
-                    : hud.p2.rage >= 100
-                      ? compactHud
-                        ? 'READY'
-                        : `READY (${formatKeyCode(settings.p2Keys.rage)})`
-                      : `${hud.p2.rage}%`}
-                </span>
-                <div
-                  className={`flex-1 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden ${
-                    compactHud ? 'h-1.5 sm:h-2' : 'h-2.5'
-                  }`}
-                >
-                  <div
-                    className={`h-full ml-auto transition-all ${
-                      hud.p2.rage >= 100 || hud.p2.isRageActive
-                        ? 'bg-amber-400'
-                        : 'bg-orange-500'
+              {/* P2 Rage Bar (hidden for Boss since Boss has no Rage) */}
+              {hud.p2.id === RAID_BOSS_ID || hud.mode === 'boss' || hud.onlineVariant === 'raid_boss' ? (
+                <div className="flex items-center justify-end gap-1.5">
+                  <span
+                    className={`font-mono-num font-bold uppercase tracking-wider text-purple-300 ${
+                      compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px]'
                     }`}
-                    style={{ width: `${hud.p2.rage}%` }}
-                  />
+                  >
+                    KHÔNG NỘ · PHÁ PLATFORM
+                  </span>
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <span className={`font-mono-num font-bold text-amber-300 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px]'}`}>
+                    {hud.p2.isRageActive
+                      ? `RAGE ${hud.p2.rageRemaining.toFixed(1)}s`
+                      : hud.p2.rage >= 100
+                        ? compactHud
+                          ? 'READY'
+                          : `READY (${formatKeyCode(settings.p2Keys.rage)})`
+                        : `${hud.p2.rage}%`}
+                  </span>
+                  <div
+                    className={`flex-1 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden ${
+                      compactHud ? 'h-1.5 sm:h-2' : 'h-2.5'
+                    }`}
+                  >
+                    <div
+                      className={`h-full ml-auto transition-all ${
+                        hud.p2.rage >= 100 || hud.p2.isRageActive
+                          ? 'bg-amber-400'
+                          : 'bg-orange-500'
+                      }`}
+                      style={{ width: `${hud.p2.rage}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* P2 Buffs */}
               <div
@@ -856,8 +1154,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             {tm.playerName || tm.name}
                             {isMe ? ' ★' : ''}
                           </span>
-                          <span className={tm.hp <= 0 ? 'text-rose-400 font-bold' : 'text-slate-300'}>
-                            {tm.hp <= 0 ? 'KO' : tm.hp}
+                          <span className="flex items-center gap-1 shrink-0">
+                            {isOnline && (() => {
+                              const pMs = getPeerPing(1, tm.playerName);
+                              return pMs !== null ? (
+                                <span className="text-[8px] text-sky-300">{pMs}ms</span>
+                              ) : null;
+                            })()}
+                            <span className={tm.hp <= 0 ? 'text-rose-400 font-bold' : 'text-slate-300'}>
+                              {tm.hp <= 0 ? 'KO' : tm.hp}
+                            </span>
                           </span>
                         </div>
                         <div className="h-1 bg-slate-800 rounded-full overflow-hidden mt-0.5">
@@ -873,6 +1179,101 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
             </div>
           </div>
+
+          {/* Boss 4-Phase & Co-op Raid Status + Dodge Telegraph Banner */}
+          {hud.raidState?.isRaidOrBoss && (
+            <div className="mt-1.5 flex flex-col items-center gap-1">
+              <div
+                className="flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0E1320]/90 border text-[10px] sm:text-xs shadow-lg"
+                style={{ borderColor: `${hud.raidState.phaseColor}88` }}
+              >
+                <span
+                  className="px-1.5 py-0.5 rounded font-mono-num font-extrabold uppercase text-slate-950"
+                  style={{ backgroundColor: hud.raidState.phaseColor }}
+                >
+                  PHA {hud.raidState.phase}/4
+                </span>
+                <span className="font-bold text-white">{hud.raidState.phaseName}</span>
+                <span className="text-slate-600">·</span>
+                <span
+                  className={`flex items-center gap-1 font-mono-num font-bold ${
+                    hud.raidState.isEnraged
+                      ? 'text-rose-400 animate-pulse'
+                      : hud.raidState.enrageRemaining <= 30
+                        ? 'text-amber-300'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  <Timer className="w-3 h-3" />
+                  {hud.raidState.isEnraged
+                    ? 'CUỒNG NỘ (ENRAGE)!'
+                    : `Enrage ${Math.max(0, Math.ceil(hud.raidState.enrageRemaining))}s`}
+                </span>
+                {hud.raidState.isCoopRaid && (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-rose-300 font-semibold">
+                      Mục tiêu: <strong className="text-white">{hud.raidState.aggroTargetName}</strong>
+                    </span>
+                    {hud.raidState.pillarsRemaining > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-fuchsia-950/90 border border-fuchsia-400/70 text-fuchsia-200 font-bold animate-pulse">
+                        Phá {hud.raidState.pillarsRemaining} Trụ ({Math.ceil(hud.raidState.pillarCountdown)}s)
+                      </span>
+                    )}
+                    {hud.raidState.markedTargetName && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/70 text-amber-200 font-bold">
+                        Chắn đòn cho {hud.raidState.markedTargetName} ({Math.ceil(hud.raidState.markedCountdown)}s)
+                      </span>
+                    )}
+                    {hud.raidState.downedCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/70 text-emerald-200 font-bold flex items-center gap-1">
+                        <Shield className="w-3 h-3" />
+                        Đứng gần để cứu ({hud.raidState.downedCount})
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono-num text-slate-300 flex items-center gap-1">
+                      <Skull className="w-3 h-3 text-slate-400" />
+                      Chết: {hud.raidState.teamDeaths} · Hồi sinh còn: {hud.raidState.revivesRemaining}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {hud.raidState.activeTelegraph && (
+                <div
+                  className="max-w-md w-full px-3 py-1.5 rounded-lg bg-[#140B1A]/95 border-2 shadow-xl animate-pulse"
+                  style={{ borderColor: hud.raidState.activeTelegraph.color }}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-extrabold uppercase tracking-wide text-white">
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                      CẢNH BÁO NÉ ĐÒN: {hud.raidState.activeTelegraph.label}
+                    </span>
+                    <span className="font-mono-num text-amber-300">
+                      {Math.max(0, hud.raidState.activeTelegraph.remaining).toFixed(1)}s
+                    </span>
+                  </div>
+                  <div className="h-1 bg-slate-900 rounded-full overflow-hidden mt-1">
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        backgroundColor: hud.raidState.activeTelegraph.color,
+                        width: `${Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            (hud.raidState.activeTelegraph.remaining /
+                              Math.max(0.1, hud.raidState.activeTelegraph.duration)) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Combo Counters */}
           <div className={`flex justify-between px-1 ${compactHud ? 'pt-1' : 'pt-4 px-2'}`}>
@@ -917,52 +1318,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       {hud && !showTouchControls && !isOnlineSpectator && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 md:p-4 max-w-7xl mx-auto flex items-end justify-between gap-4">
           {isOnline && localOnlineHud ? (
-            <div className="flex items-center gap-2">
-              {localDef.skills.map((sk, idx) => {
-                const locked =
-                  Boolean(localOnlineHud.skillsLocked?.[idx]) ||
-                  (idx === 1 && Boolean(localOnlineHud.copyLockedThisRound));
-                const cd = localOnlineHud.skillCooldowns[idx];
-                const keyLabel = formatKeyCode(
-                  idx === 0
-                    ? settings.p1Keys.skill1
-                    : idx === 1
-                      ? settings.p1Keys.skill2
-                      : settings.p1Keys.skill3
-                );
-                return (
-                  <div
-                    key={sk.id}
-                    className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
-                      locked
-                        ? 'border-rose-500/50 opacity-60'
-                        : cd > 0
-                          ? 'border-slate-800 opacity-70'
-                          : localTeam === 0
-                            ? 'border-red-500/60'
-                            : 'border-blue-500/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
-                      <span className="font-bold text-white">{keyLabel}</span>
-                      <span className={locked ? 'text-rose-400 font-bold' : ''}>
-                        {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-semibold text-white truncate mt-0.5">
-                      {localOnlineHud.isRageActive && sk.rageName ? sk.rageName : sk.name}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
             <>
-              {/* P1 Skills */}
               <div className="flex items-center gap-2">
-                {p1Def.skills.map((sk, idx) => {
-                  const locked = Boolean(hud.p1.skillsLocked?.[idx]) || (idx === 1 && Boolean(hud.p1.copyLockedThisRound));
-                  const cd = hud.p1.skillCooldowns[idx];
+                {localDef.skills.map((sk, idx) => {
+                  const locked =
+                    Boolean(localOnlineHud.skillsLocked?.[idx]) ||
+                    (idx === 1 && Boolean(localOnlineHud.copyLockedThisRound));
+                  const cd = localOnlineHud.skillCooldowns[idx] ?? 0;
+                  const maxCd = Math.max(0.1, localOnlineHud.skillMaxCooldowns?.[idx] || sk.cooldown || 1);
+                  const cdRatio = cd > 0 ? Math.min(1, cd / maxCd) : 0;
                   const keyLabel = formatKeyCode(
                     idx === 0
                       ? settings.p1Keys.skill1
@@ -973,21 +1337,127 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   return (
                     <div
                       key={sk.id}
-                      className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
+                      className={`relative overflow-hidden w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
                         locked
                           ? 'border-rose-500/50 opacity-60'
                           : cd > 0
-                            ? 'border-slate-800 opacity-70'
-                            : 'border-red-500/60'
+                            ? 'border-slate-700'
+                            : localTeam === 0
+                              ? 'border-red-500/60'
+                              : 'border-blue-500/60'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                      {cd > 0 && !locked && (
+                        <div
+                          className="absolute inset-y-0 left-0 bg-amber-500/15 transition-all duration-75"
+                          style={{ width: `${cdRatio * 100}%` }}
+                        />
+                      )}
+                      <div className="relative flex items-center justify-between text-[10px] font-mono-num text-slate-400">
                         <span className="font-bold text-white">{keyLabel}</span>
-                        <span className={locked ? 'text-rose-400 font-bold' : ''}>
+                        <span
+                          className={
+                            locked
+                              ? 'text-rose-400 font-bold'
+                              : cd > 0
+                                ? 'text-amber-300 font-bold'
+                                : 'text-emerald-400 font-semibold'
+                          }
+                        >
                           {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
                         </span>
                       </div>
-                      <div className="text-[11px] font-semibold text-white truncate mt-0.5">
+                      <div className="relative text-[11px] font-semibold text-white truncate mt-0.5">
+                        {localOnlineHud.isRageActive && sk.rageName ? sk.rageName : sk.name}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {hud.raidState?.isCoopRaid && hud.teamBlue?.[0] && (
+                <div className="flex items-center gap-2">
+                  {(RAID_BOSS_PHASE_SKILLS[hud.raidState.phase] || RAID_BOSS_PHASE_SKILLS[1]).map((bsk, idx) => {
+                    const bossHud = hud.teamBlue![0];
+                    const cd = bossHud.skillCooldowns[idx] ?? 0;
+                    const maxCd = Math.max(0.1, bossHud.skillMaxCooldowns?.[idx] || bsk.cooldown || 1);
+                    const cdRatio = cd > 0 ? Math.min(1, cd / maxCd) : 0;
+                    return (
+                      <div
+                        key={bsk.id}
+                        className={`relative overflow-hidden w-24 md:w-28 p-2 rounded-lg border bg-[#141824]/90 ${
+                          cd > 0 ? 'border-purple-500/40' : 'border-rose-500/60'
+                        }`}
+                      >
+                        {cd > 0 && (
+                          <div
+                            className="absolute inset-y-0 left-0 bg-purple-500/20 transition-all duration-75"
+                            style={{ width: `${cdRatio * 100}%` }}
+                          />
+                        )}
+                        <div className="relative flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                          <span className="font-bold text-purple-300">B{idx + 1}</span>
+                          <span className={cd > 0 ? 'text-amber-300 font-bold' : 'text-rose-400 font-semibold'}>
+                            {cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
+                          </span>
+                        </div>
+                        <div className="relative text-[11px] font-semibold text-white truncate mt-0.5">
+                          {bsk.name}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {/* P1 Skills */}
+              <div className="flex items-center gap-2">
+                {p1Def.skills.map((sk, idx) => {
+                  const locked = Boolean(hud.p1.skillsLocked?.[idx]) || (idx === 1 && Boolean(hud.p1.copyLockedThisRound));
+                  const cd = hud.p1.skillCooldowns[idx] ?? 0;
+                  const maxCd = Math.max(0.1, hud.p1.skillMaxCooldowns?.[idx] || sk.cooldown || 1);
+                  const cdRatio = cd > 0 ? Math.min(1, cd / maxCd) : 0;
+                  const keyLabel = formatKeyCode(
+                    idx === 0
+                      ? settings.p1Keys.skill1
+                      : idx === 1
+                        ? settings.p1Keys.skill2
+                        : settings.p1Keys.skill3
+                  );
+                  return (
+                    <div
+                      key={sk.id}
+                      className={`relative overflow-hidden w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
+                        locked
+                          ? 'border-rose-500/50 opacity-60'
+                          : cd > 0
+                            ? 'border-slate-700'
+                            : 'border-red-500/60'
+                      }`}
+                    >
+                      {cd > 0 && !locked && (
+                        <div
+                          className="absolute inset-y-0 left-0 bg-amber-500/15 transition-all duration-75"
+                          style={{ width: `${cdRatio * 100}%` }}
+                        />
+                      )}
+                      <div className="relative flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                        <span className="font-bold text-white">{keyLabel}</span>
+                        <span
+                          className={
+                            locked
+                              ? 'text-rose-400 font-bold'
+                              : cd > 0
+                                ? 'text-amber-300 font-bold'
+                                : 'text-emerald-400 font-semibold'
+                          }
+                        >
+                          {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
+                        </span>
+                      </div>
+                      <div className="relative text-[11px] font-semibold text-white truncate mt-0.5">
                         {hud.p1.isRageActive && sk.rageName ? sk.rageName : sk.name}
                       </div>
                     </div>
@@ -995,41 +1465,84 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 })}
               </div>
 
-              {/* P2 Skills */}
+              {/* P2 / Boss Skills */}
               <div className="flex items-center gap-2">
-                {p2Def.skills.map((sk, idx) => {
-                  const locked = Boolean(hud.p2.skillsLocked?.[idx]) || (idx === 1 && Boolean(hud.p2.copyLockedThisRound));
-                  const cd = hud.p2.skillCooldowns[idx];
-                  const keyLabel = formatKeyCode(
-                    idx === 0
-                      ? settings.p2Keys.skill1
-                      : idx === 1
-                        ? settings.p2Keys.skill2
-                        : settings.p2Keys.skill3
-                  );
-                  return (
-                    <div
-                      key={sk.id}
-                      className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
-                        locked
-                          ? 'border-rose-500/50 opacity-60'
-                          : cd > 0
-                            ? 'border-slate-800 opacity-70'
-                            : 'border-blue-500/60'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
-                        <span className="font-bold text-white">{keyLabel}</span>
-                        <span className={locked ? 'text-rose-400 font-bold' : ''}>
-                          {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
-                        </span>
+                {(() => {
+                  const isBossP2 = hud.p2.id === RAID_BOSS_ID || hud.mode === 'boss';
+                  const bossPhaseSkills = isBossP2
+                    ? RAID_BOSS_PHASE_SKILLS[hud.raidState?.phase || 1] || RAID_BOSS_PHASE_SKILLS[1]
+                    : null;
+                  return p2Def.skills.map((sk, idx) => {
+                    const locked = Boolean(hud.p2.skillsLocked?.[idx]) || (idx === 1 && Boolean(hud.p2.copyLockedThisRound));
+                    const cd = hud.p2.skillCooldowns[idx] ?? 0;
+                    const bossMeta = bossPhaseSkills?.[idx];
+                    const maxCd = Math.max(
+                      0.1,
+                      hud.p2.skillMaxCooldowns?.[idx] || bossMeta?.cooldown || sk.cooldown || 1
+                    );
+                    const cdRatio = cd > 0 ? Math.min(1, cd / maxCd) : 0;
+                    const keyLabel = isBossP2
+                      ? `B${idx + 1}`
+                      : formatKeyCode(
+                          idx === 0
+                            ? settings.p2Keys.skill1
+                            : idx === 1
+                              ? settings.p2Keys.skill2
+                              : settings.p2Keys.skill3
+                        );
+                    const skillName = isBossP2 && bossMeta
+                      ? bossMeta.name
+                      : hud.p2.isRageActive && sk.rageName
+                        ? sk.rageName
+                        : sk.name;
+                    return (
+                      <div
+                        key={bossMeta?.id || sk.id}
+                        className={`relative overflow-hidden ${isBossP2 ? 'w-24 md:w-28' : 'w-20 md:w-24'} p-2 rounded-lg border bg-[#141824]/90 ${
+                          locked
+                            ? 'border-rose-500/50 opacity-60'
+                            : cd > 0
+                              ? isBossP2
+                                ? 'border-purple-500/40'
+                                : 'border-slate-700'
+                              : isBossP2
+                                ? 'border-rose-500/60'
+                                : 'border-blue-500/60'
+                        }`}
+                      >
+                        {cd > 0 && !locked && (
+                          <div
+                            className={`absolute inset-y-0 left-0 transition-all duration-75 ${
+                              isBossP2 ? 'bg-purple-500/20' : 'bg-sky-500/15'
+                            }`}
+                            style={{ width: `${cdRatio * 100}%` }}
+                          />
+                        )}
+                        <div className="relative flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                          <span className={`font-bold ${isBossP2 ? 'text-purple-300' : 'text-white'}`}>
+                            {keyLabel}
+                          </span>
+                          <span
+                            className={
+                              locked
+                                ? 'text-rose-400 font-bold'
+                                : cd > 0
+                                  ? 'text-amber-300 font-bold'
+                                  : isBossP2
+                                    ? 'text-rose-400 font-semibold'
+                                    : 'text-emerald-400 font-semibold'
+                            }
+                          >
+                            {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
+                          </span>
+                        </div>
+                        <div className="relative text-[11px] font-semibold text-white truncate mt-0.5">
+                          {skillName}
+                        </div>
                       </div>
-                      <div className="text-[11px] font-semibold text-white truncate mt-0.5">
-                        {hud.p2.isRageActive && sk.rageName ? sk.rageName : sk.name}
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  });
+                })()}
               </div>
             </>
           )}
@@ -1097,6 +1610,37 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <SlidersHorizontal className="w-4 h-4" />
                 Chỉnh nút Mobile (Joystick / Vị trí)
               </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    onUpdateSettings({ ...settings, showFps: !settings.showFps });
+                  }}
+                  className={`py-2.5 min-h-[44px] rounded-lg border text-xs font-semibold transition-colors ${
+                    settings.showFps
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                      : 'bg-[#0F131F] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  FPS: {settings.showFps ? 'Bật' : 'Tắt'}
+                </button>
+                <button
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    const order = ['potato', 'low', 'medium', 'high'] as const;
+                    const idx = order.indexOf(settings.graphicsQuality);
+                    const nextQ = order[(idx + 1) % order.length];
+                    onUpdateSettings({ ...settings, graphicsQuality: nextQ });
+                  }}
+                  className={`py-2.5 min-h-[44px] rounded-lg border text-xs font-semibold transition-colors ${
+                    settings.graphicsQuality === 'potato'
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                      : 'bg-[#0F131F] border-slate-700 text-slate-200'
+                  }`}
+                >
+                  Đồ họa: {settings.graphicsQuality.toUpperCase()}
+                </button>
+              </div>
               {!isOnline && (
                 <button
                   onClick={() => {
@@ -1234,6 +1778,56 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
             </div>
 
+            {/* Co-op Raid Boss Contribution Rewards */}
+            {matchResult.raidContributions && matchResult.raidContributions.length > 0 && (
+              <div className="bg-[#0F131F] border border-fuchsia-500/40 rounded-xl p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-fuchsia-300">
+                    <Crown className="w-4 h-4 text-amber-400" />
+                    Tổng kết đóng góp Raid Boss
+                  </span>
+                  <span className="text-[10px] font-mono-num text-slate-400">
+                    {matchResult.raidClearTimeMs
+                      ? `Clear: ${(matchResult.raidClearTimeMs / 1000).toFixed(1)}s · `
+                      : ''}
+                    Sàn 15% · Trần tối đa 60%/người
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {matchResult.raidContributions.map((rc) => (
+                    <div
+                      key={`${rc.fighterIndex}_${rc.playerName}`}
+                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 px-2.5 py-2 rounded-lg bg-[#141824] border border-slate-800 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-white truncate">{rc.playerName}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              rc.survived
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {rc.survived ? 'Sống' : 'Gục'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono-num">
+                          DMG: {rc.damageDealt.toLocaleString()} · Cơ chế: {rc.mechanicScore} · Hỗ trợ: {rc.supportScore}
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/35 text-fuchsia-200 font-mono-num text-[11px] font-bold">
+                        {Math.round(rc.shareRatio * 100)}%
+                      </span>
+                      <span className="font-mono-num font-bold text-amber-300 text-right min-w-[64px]">
+                        +{rc.coinsAwarded} Xu
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {matchResult.highlights && matchResult.highlights.length > 0 && (
               <button
                 onClick={() => {
@@ -1250,6 +1844,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="flex flex-wrap gap-3">
               {isOnline ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setChatOpen((prev) => !prev);
+                    }}
+                    className="relative px-4 py-3 bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-200 font-display text-lg font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    Chat Phòng
+                    {unreadChat > 0 && !chatOpen && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white font-mono-num text-[10px] font-extrabold">
+                        {unreadChat}
+                      </span>
+                    )}
+                  </button>
                   {isOnlineHost ? (
                     <button
                       onClick={() => {
@@ -1304,6 +1914,170 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Non-blocking Live Floating Chat Feed while Chat Drawer is closed */}
+      {isOnline && !chatOpen && liveChatToasts.length > 0 && !matchResult && (
+        <div className="pointer-events-none fixed left-3 bottom-24 sm:bottom-20 z-20 max-w-xs space-y-1">
+          {liveChatToasts.map((msg) => (
+            <div
+              key={msg.id}
+              className="bg-[#0B0D14]/82 backdrop-blur-sm border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs shadow-lg break-words"
+            >
+              <span
+                className={`font-bold mr-1.5 ${
+                  msg.senderTeam === 0 || msg.senderRole === 'host'
+                    ? 'text-red-400'
+                    : msg.senderTeam === 1 || msg.senderRole === 'guest'
+                      ? 'text-sky-400'
+                      : 'text-violet-300'
+                }`}
+              >
+                {msg.senderName}:
+              </span>
+              <span className="text-slate-100">{msg.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Live In-Match Online Room Chat Drawer */}
+      {isOnline && chatOpen && (
+        <div className="fixed right-3 bottom-3 sm:right-4 sm:bottom-4 z-40 w-[calc(100%-1.5rem)] max-w-sm max-h-[54dvh] bg-[#101421]/95 backdrop-blur-md border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden select-text touch-auto">
+          <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-[#141824]/95">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-display text-base font-bold uppercase text-white truncate">
+                Chat Phòng {onlineConn.room ? `#${onlineConn.room.code}` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+              aria-label="Đóng chat phòng"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-[140px] max-h-60 overflow-y-auto py-2 px-1.5 space-y-0.5 text-xs bg-[#1E212B]">
+            {onlineConn.chatMessages.length === 0 ? (
+              <div className="text-slate-500 italic text-center py-6 px-3">
+                Chưa có tin nhắn. Nhấn nút nhanh hoặc nhập tin nhắn bên dưới!
+              </div>
+            ) : (
+              onlineConn.chatMessages.map((msg, idx) => {
+                const prev = idx > 0 ? onlineConn.chatMessages[idx - 1] : null;
+                const sameSender =
+                  prev &&
+                  (prev.senderId || prev.senderName) === (msg.senderId || msg.senderName) &&
+                  msg.timestamp - prev.timestamp < 180000;
+                const timeStr = new Date(msg.timestamp).toLocaleTimeString('vi-VN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                });
+                const isRed = msg.senderTeam === 0 || msg.senderRole === 'host';
+                const isBlue = msg.senderTeam === 1 || msg.senderRole === 'guest';
+                const nameColor = isRed
+                  ? 'text-rose-400'
+                  : isBlue
+                    ? 'text-sky-400'
+                    : 'text-violet-300';
+                const avatarBg = isRed
+                  ? 'bg-rose-600'
+                  : isBlue
+                    ? 'bg-sky-600'
+                    : 'bg-violet-600';
+                const roleTag =
+                  msg.senderRole === 'host'
+                    ? 'HOST'
+                    : msg.senderRole === 'spectator'
+                      ? 'SPEC'
+                      : isRed
+                        ? 'ĐỎ'
+                        : 'XANH';
+
+                if (sameSender) {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="group flex items-baseline gap-2.5 pl-[42px] pr-2 py-0.5 rounded hover:bg-[#262A36] transition-colors"
+                    >
+                      <span className="text-[13px] text-slate-100 leading-snug break-words flex-1">
+                        {msg.text}
+                      </span>
+                      <span className="opacity-0 group-hover:opacity-100 font-mono-num text-[9px] text-slate-500 shrink-0">
+                        {timeStr}
+                      </span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex items-start gap-2.5 px-2 py-1 rounded hover:bg-[#262A36] transition-colors ${
+                      idx > 0 ? 'mt-2' : ''
+                    }`}
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-full ${avatarBg} text-white font-display font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow`}
+                    >
+                      {(msg.senderName || '?').charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap leading-none mb-0.5">
+                        <span className={`font-bold text-xs ${nameColor}`}>{msg.senderName}</span>
+                        <span className="px-1 py-0.2 rounded bg-slate-800 border border-slate-700 text-[8px] font-mono-num font-bold text-slate-300">
+                          {roleTag}
+                        </span>
+                        <span className="font-mono-num text-[9px] text-slate-500">{timeStr}</span>
+                      </div>
+                      <div className="text-[13px] text-slate-100 leading-snug break-words">
+                        {msg.text}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          <div className="px-3 pt-2 pb-1.5 border-t border-slate-800/80 flex flex-wrap gap-1.5 bg-[#101421]">
+            {['GG!', 'Hay quá!', 'Chờ chút!', 'Đấu lại nhé!'].map((phrase) => (
+              <button
+                key={phrase}
+                type="button"
+                onClick={() => handleQuickChat(phrase)}
+                className="px-2 py-1 rounded bg-[#1A2030] hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors"
+              >
+                {phrase}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSendRoomChat} className="p-2.5 pt-1 flex items-center gap-2 bg-[#101421]">
+            <input
+              ref={chatInputRef}
+              type="text"
+              maxLength={200}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Nhắn tin (Enter gửi)..."
+              className="flex-1 min-h-[38px] px-3 py-1.5 bg-[#0B0D14] border border-slate-700 focus:border-emerald-500 rounded-lg text-sm sm:text-xs text-white outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!chatInput.trim()}
+              className="px-3 min-h-[38px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Gửi
+            </button>
+          </form>
         </div>
       )}
 

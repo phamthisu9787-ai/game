@@ -98,6 +98,7 @@ export interface GameSettings {
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
   graphicsQuality: GraphicsQuality;
+  showFps?: boolean;
   touchControls: TouchControlsSettings;
 }
 
@@ -160,7 +161,7 @@ export interface CharacterDef {
   name: string;
   title: string;
   archetype: string;
-  category: 'starter' | 'shop';
+  category: 'starter' | 'shop' | 'boss';
   price: number;
   primaryColor: string;
   secondaryColor: string;
@@ -228,10 +229,12 @@ export interface MapDef {
 
 export interface TeamFighterConfig {
   memberId?: string;
+  userId?: string;
   name: string;
   team: 0 | 1;
   characterId: string;
   characterLevel?: number;
+  skinId?: string | null;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
 }
@@ -244,6 +247,8 @@ export interface MatchConfig {
   p2CharacterId: string;
   p1CharacterLevel?: number;
   p2CharacterLevel?: number;
+  p1SkinId?: string | null;
+  p2SkinId?: string | null;
   p1Accessories: string[];
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
@@ -254,10 +259,11 @@ export interface MatchConfig {
   dynamicWeather: boolean;
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
-  onlineVariant?: 'standard';
+  onlineVariant?: 'standard' | 'raid_boss';
   onlineTeamSize?: OnlineTeamSize;
   teamFighters?: TeamFighterConfig[];
   localPlayerIndex?: number;
+  matchToken?: string;
 }
 
 export interface BuffInstance {
@@ -303,6 +309,43 @@ export interface FighterHudSnapshot {
   counterReason?: string;
 }
 
+export interface RaidTelegraphHud {
+  id: string;
+  label: string;
+  color: string;
+  remaining: number;
+  duration: number;
+}
+
+export interface RaidPillarHud {
+  id: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+}
+
+export interface RaidHudState {
+  isRaidOrBoss: boolean;
+  isCoopRaid: boolean;
+  phase: 1 | 2 | 3 | 4;
+  phaseName: string;
+  phaseColor: string;
+  enrageRemaining: number;
+  isEnraged: boolean;
+  aggroTargetIndex: number;
+  aggroTargetName: string;
+  activeTelegraph: RaidTelegraphHud | null;
+  pillarsRemaining: number;
+  pillarCountdown: number;
+  markedTargetIndex: number;
+  markedTargetName: string | null;
+  markedCountdown: number;
+  downedCount: number;
+  revivesRemaining: number;
+  teamDeaths: number;
+}
+
 export interface HudSnapshot {
   p1: FighterHudSnapshot;
   p2: FighterHudSnapshot;
@@ -310,6 +353,8 @@ export interface HudSnapshot {
   teamBlue?: FighterHudSnapshot[];
   localFighterIndex?: number;
   mode?: GameMode;
+  onlineVariant?: 'standard' | 'raid_boss';
+  raidState?: RaidHudState | null;
   currentRound: number;
   totalRounds: number;
   timeRemaining: number; // -1 if unlimited
@@ -326,6 +371,7 @@ export interface MatchResult {
   p1Rounds: number;
   p2Rounds: number;
   mode: GameMode;
+  onlineVariant?: 'standard' | 'raid_boss';
   botDifficulty: BotDifficulty;
   durationSeconds: number;
   p1Stats: {
@@ -354,6 +400,13 @@ export interface MatchResult {
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
   p1MinHpPct?: number;
+  p1WasHit?: boolean;
+  roundPerfectExpert?: boolean;
+  roundWonAtLowHp3?: boolean;
+  bossNoHpLost?: boolean;
+  raidNoDeaths?: boolean;
+  raidClearTimeMs?: number;
+  raidContributions?: RaidContributionEntry[];
   hadAccessories?: boolean;
   mapId?: string;
   weather?: WeatherType;
@@ -362,6 +415,7 @@ export interface MatchResult {
   teamRedNames?: string[];
   teamBlueNames?: string[];
   highlights?: ComboHighlightClip[];
+  matchToken?: string;
 }
 
 export interface ReplayFrame {
@@ -407,6 +461,136 @@ export interface AchievementDef {
   title: string;
   description: string;
   reward: number;
+  category?: 'general' | 'expert_perfect' | 'expert_lowhp';
+  titleRewardId?: string;
+}
+
+export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type SkinBuffStat =
+  | 'hp'
+  | 'damage'
+  | 'defense'
+  | 'speed'
+  | 'critRate'
+  | 'cdr'
+  | 'hpRegen'
+  | 'lifesteal';
+
+export interface SkinBuffEntry {
+  stat: SkinBuffStat;
+  value: number; // strictly clamped 0.01..0.08 (hpRegen: 0.01..0.08 => +1..+8 HP/s)
+}
+
+export interface CharacterSkinDef {
+  id: string;
+  charId: string;
+  name: string;
+  rarity: SkinRarity;
+  buffStat: SkinBuffStat;
+  buffValue: number; // primary buff clamped 0.01..0.08
+  buffs: SkinBuffEntry[]; // full multi-stat buffs (1 for common, 2 for rare, 3 for epic, 5 for legendary)
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  auraColor: string;
+}
+
+export interface RaidContributionEntry {
+  fighterIndex: number;
+  playerName: string;
+  userId?: string;
+  damageDealt: number;
+  mechanicScore: number;
+  supportScore: number;
+  survived: boolean;
+  shareRatio: number; // strictly clamped <= 0.60
+  coinsAwarded: number;
+}
+
+export interface CharacterMatchSummary {
+  matches: number;
+  wins: number;
+}
+
+export interface RecentMatchSummary {
+  id: string;
+  mode: GameMode | string;
+  charId: string;
+  oppCharId: string;
+  won: boolean;
+  durationSec: number;
+  maxCombo: number;
+  timestamp: number;
+  isRaid?: boolean;
+}
+
+export type LeaderboardCategory = 'rank' | 'wins' | 'raid_speed' | 'combo' | 'achievements';
+export type LeaderboardPeriod = 'week' | 'season' | 'all';
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  username: string;
+  rankPoints: number;
+  equippedTitle: string;
+  score: number;
+  scoreLabel: string;
+  wins: number;
+  matchesPlayed: number;
+  favoriteCharId?: string;
+  profileHidden?: boolean;
+}
+
+export interface PublicPlayerProfile {
+  userId: string;
+  username: string;
+  profileHidden: boolean;
+  rankPoints: number;
+  equippedTitle: string;
+  wins: number;
+  losses: number;
+  winrate: number;
+  highestCombo: number;
+  fastestRaidMs: number | null;
+  favoriteChar: {
+    charId: string;
+    matches: number;
+    wins: number;
+    winrate: number;
+  } | null;
+  unlockedAchievements: string[];
+  unlockedTitles: string[];
+  recentMatches: RecentMatchSummary[];
+}
+
+export interface ServerAlertPayload {
+  id: string;
+  message: string;
+  senderName: string;
+  durationMs: number;
+  timestamp: number;
+}
+
+export interface WhatsNewSectionPayload {
+  badge: string;
+  badgeColor: 'amber' | 'sky' | 'emerald' | 'rose';
+  title: string;
+  items: string[];
+}
+
+export interface WhatsNewGiftCodeEntry {
+  code: string;
+  reward: string;
+}
+
+export interface WhatsNewPayload {
+  version: string;
+  subtitle: string;
+  updatedAt: number;
+  sections: WhatsNewSectionPayload[];
+  giftTitle?: string;
+  giftSubtitle?: string;
+  giftCodes?: WhatsNewGiftCodeEntry[];
 }
 
 export interface CharacterUpgradeProgress {
@@ -451,6 +635,7 @@ export interface MissionDef {
   metric: MissionMetric;
   target: number;
   reward: number;
+  ticketReward?: number;
 }
 
 export interface MissionState {
@@ -482,6 +667,18 @@ export interface SaveData {
   accessoryLevels: Record<string, number>;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  ownedSkins: string[];
+  equippedSkins: Record<string, string>; // strictly max 1 skin per characterId
+  skinTickets: number;
+  skinGachaPity: number;
+  skinGachaLegendaryPity: number;
+  unlockedTitles: string[];
+  equippedTitle: string;
+  profileHidden: boolean;
+  rankPoints: number;
+  fastestRaidMs: number | null;
+  charMatchStats: Record<string, CharacterMatchSummary>;
+  recentMatches: RecentMatchSummary[];
   settings: GameSettings;
   stats: PlayerStats;
   missions: MissionState;
@@ -537,6 +734,12 @@ export interface NetFighterState {
   team: 0 | 1;
   playerName?: string;
   id: string;
+  skinId?: string | null;
+  isDowned?: boolean;
+  downedTimer?: number;
+  reviveProgress?: number;
+  bossPhase?: 1 | 2 | 3 | 4;
+  isEnraged?: boolean;
   x: number;
   y: number;
   vx: number;
@@ -700,6 +903,44 @@ export interface NetMinionState {
   squashY?: number;
 }
 
+export interface NetRaidTelegraph {
+  id: string;
+  kind: 'cone' | 'ring' | 'line' | 'meteor' | 'collapse' | 'mark' | 'pillars';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  radius: number;
+  remaining: number;
+  duration: number;
+  color: string;
+  label: string;
+  targetIndex?: number;
+  safeX?: number;
+  safeRadius?: number;
+}
+
+export interface NetRaidPillar {
+  id: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+}
+
+export type PublicRecentMatch = RecentMatchSummary;
+
+export interface RaidTelegraphWarning extends NetRaidTelegraph {
+  damage: number;
+  knockbackX: number;
+  knockbackY: number;
+  stunDuration: number;
+}
+
+export interface RaidPillarEntity extends NetRaidPillar {
+  hitFlashTimer: number;
+}
+
 export interface NetBattleSnapshot {
   tick: number;
   globalTime: number;
@@ -717,6 +958,9 @@ export interface NetBattleSnapshot {
   minions: NetMinionState[];
   brokenPlatforms?: number[];
   vineAngles?: number[];
+  raidTelegraphs?: NetRaidTelegraph[];
+  raidPillars?: NetRaidPillar[];
+  raidState?: RaidHudState | null;
   events: NetCombatEvent[];
 }
 
@@ -727,20 +971,23 @@ export type OnlineTeamSlot = 0 | 1 | 'spectator';
 
 export interface OnlineRoomPlayer {
   id: string;
+  userId?: string;
   role: OnlineRole;
   team: OnlineTeamSlot;
   name: string;
   characterId: string;
   characterLevel: number;
+  skinId?: string | null;
   accessories: string[];
   accessoryLevels: Record<string, number>;
   ready: boolean;
   connected: boolean;
   wins: number;
+  pingMs?: number | null;
 }
 
 export interface OnlineRoomRules {
-  variant: 'standard';
+  variant: 'standard' | 'raid_boss';
   teamSize: OnlineTeamSize;
   mapId: string;
   roundTime: number;
@@ -783,8 +1030,10 @@ export interface PublicRoomSummary {
 
 export interface OnlineChatMessage {
   id: string;
+  senderId?: string;
   senderName: string;
   senderRole: OnlineRole;
+  senderTeam?: OnlineTeamSlot;
   text: string;
   timestamp: number;
 }

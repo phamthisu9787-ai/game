@@ -267,6 +267,62 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     title: 'Thợ Săn Trùm Cuối',
     description: 'Đánh bại Boss độ khó Expert 5 lần.',
     reward: 450,
+    category: 'general',
+  },
+  // Nhóm Hoàn hảo (Expert)
+  {
+    id: 'ach_exp_round_no_hit',
+    title: 'Hoàn Hảo Tuyệt Đối',
+    description: 'Thắng 1 round ở độ khó Expert mà không bị trúng đòn nào.',
+    reward: 180,
+    category: 'expert_perfect',
+  },
+  {
+    id: 'ach_exp_match_no_hit',
+    title: 'Bất Khả Xâm Phạm',
+    description: 'Thắng trọn trận đấu độ khó Expert mà không bị trúng bất kỳ đòn nào.',
+    reward: 360,
+    category: 'expert_perfect',
+    titleRewardId: 'title_untouchable',
+  },
+  {
+    id: 'ach_exp_boss_no_hp',
+    title: 'Kẻ Diệt Hắc Đế Hoàn Mỹ',
+    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu.',
+    reward: 420,
+    category: 'expert_perfect',
+    titleRewardId: 'title_boss_slayer',
+  },
+  {
+    id: 'ach_raid_team_no_death',
+    title: 'Đội Hình Bất Tử',
+    description: 'Hoàn thành Co-op Raid Boss Online mà cả đội không có thành viên nào gục chết.',
+    reward: 450,
+    category: 'expert_perfect',
+    titleRewardId: 'title_immortal_squad',
+  },
+  // Nhóm Máu thấp (Expert)
+  {
+    id: 'ach_exp_lowhp_5',
+    title: 'Vực Thẳm Hồi Sinh',
+    description: 'Chiến thắng trận đấu độ khó Expert sau khi HP từng tụt xuống ≤ 5%.',
+    reward: 240,
+    category: 'expert_lowhp',
+    titleRewardId: 'title_death_defier',
+  },
+  {
+    id: 'ach_exp_round_lowhp_3',
+    title: 'Sợi Chỉ Ngàn Cân',
+    description: 'Thắng 1 round độ khó Expert với HP cuối round ≤ 3%.',
+    reward: 220,
+    category: 'expert_lowhp',
+  },
+  {
+    id: 'ach_boss_lowhp_10',
+    title: 'Nghịch Thiên Trảm Đế',
+    description: 'Hạ gục Boss sau khi HP từng tụt xuống ≤ 10%.',
+    reward: 280,
+    category: 'expert_lowhp',
   },
 ];
 

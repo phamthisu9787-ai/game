@@ -1,5 +1,19 @@
 import { clearAuthToken, setAuthToken } from './authToken';
+import { soundEngine } from './audio';
 import { onlineClient } from './onlineClient';
+import type {
+  CharacterSkinDef,
+  DailyWheelState,
+  LeaderboardCategory,
+  LeaderboardEntry,
+  LeaderboardPeriod,
+  MissionState,
+  PlayerStats,
+  PublicPlayerProfile,
+  RecentMatchSummary,
+  ServerAlertPayload,
+  WhatsNewPayload,
+} from './types';
 
 export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'playing';
 
@@ -61,6 +75,52 @@ export interface AdminSnapshot {
   users: AdminUserEntry[];
   giftCodes: GiftCodeEntry[];
   events: EventsState;
+  whatsNew?: WhatsNewPayload;
+}
+
+export interface DirectMessage {
+  id: string;
+  fromId: string;
+  toId: string;
+  text: string;
+  createdAt: number;
+  readByRecipient: boolean;
+}
+
+export interface DirectMessagePreview {
+  text: string;
+  fromId: string;
+  createdAt: number;
+}
+
+export interface CloudProfileSyncData {
+  coins: number;
+  rankPoints: number;
+  profileHidden: boolean;
+  equippedTitle: string;
+  unlockedTitles: string[];
+  ownedSkins: string[];
+  equippedSkins: Record<string, string>;
+  skinTickets: number;
+  skinGachaPity: number;
+  skinGachaLegendaryPity: number;
+  unlockedAchievements: string[];
+  fastestRaidMs: number | null;
+  highestCombo: number;
+  wins: number;
+  losses: number;
+  unlockedCharacters: string[];
+  characterLevels: Record<string, number>;
+  unlockedAccessories: string[];
+  accessoryLevels: Record<string, number>;
+  equippedP1Accessories: string[];
+  equippedP2Accessories: string[];
+  stats: PlayerStats;
+  missions: MissionState;
+  redeemedCodes: string[];
+  dailyWheel: DailyWheelState;
+  charStats: Record<string, { matches: number; wins: number }>;
+  recentMatches: RecentMatchSummary[];
 }
 
 export interface SocialSnapshot {
@@ -71,9 +131,17 @@ export interface SocialSnapshot {
   friends: FriendEntry[];
   incoming: PendingUserEntry[];
   outgoing: PendingUserEntry[];
+  directoryUsers: FriendEntry[];
   invites: RoomInvitePayload[];
   notices: SocialNoticeItem[];
   events: EventsState;
+  whatsNew: WhatsNewPayload | null;
+  activeAlert: ServerAlertPayload | null;
+  cloudProfile: CloudProfileSyncData | null;
+  conversations: Record<string, DirectMessage[]>;
+  unreadByFriend: Record<string, number>;
+  lastMessages: Record<string, DirectMessagePreview>;
+  totalUnreadDm: number;
 }
 
 export interface SocialAck {
@@ -81,7 +149,19 @@ export interface SocialAck {
   error?: string;
   message?: string;
   token?: string;
+  matchToken?: string;
   user?: AuthUser;
+  cloudProfile?: CloudProfileSyncData;
+  publicProfile?: PublicPlayerProfile;
+  whatsNew?: WhatsNewPayload;
+  entries?: LeaderboardEntry[];
+  gachaResults?: { skin: CharacterSkinDef; isNew: boolean; duplicateCoins: number }[];
+  coinCost?: number;
+  totalRefundCoins?: number;
+  skinTickets?: number;
+  ownedSkins?: string[];
+  equippedSkins?: Record<string, string>;
+  rankDelta?: number;
 }
 
 class SocialClientService {
@@ -90,6 +170,7 @@ class SocialClientService {
   private adminListeners = new Set<(snap: AdminSnapshot | null) => void>();
   private inviteTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private noticeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private alertTimer: ReturnType<typeof setTimeout> | null = null;
 
   private state: SocialSnapshot = {
     user: null,
@@ -99,12 +180,29 @@ class SocialClientService {
     friends: [],
     incoming: [],
     outgoing: [],
+    directoryUsers: [],
     invites: [],
     notices: [],
     events: { x2CoinBoost: false, updatedAt: 0 },
+    whatsNew: null,
+    activeAlert: null,
+    cloudProfile: null,
+    conversations: {},
+    unreadByFriend: {},
+    lastMessages: {},
+    totalUnreadDm: 0,
   };
 
   private adminState: AdminSnapshot | null = null;
+  private activeChatFriendId: string | null = null;
+
+  private computeTotalUnread(unread: Record<string, number>): number {
+    let total = 0;
+    for (const count of Object.values(unread)) {
+      total += count;
+    }
+    return total;
+  }
 
   private emit(): void {
     const copy: SocialSnapshot = {
@@ -112,9 +210,16 @@ class SocialClientService {
       friends: [...this.state.friends],
       incoming: [...this.state.incoming],
       outgoing: [...this.state.outgoing],
+      directoryUsers: [...this.state.directoryUsers],
       invites: [...this.state.invites],
       notices: [...this.state.notices],
       events: { ...this.state.events },
+      whatsNew: this.state.whatsNew ? { ...this.state.whatsNew } : null,
+      activeAlert: this.state.activeAlert ? { ...this.state.activeAlert } : null,
+      cloudProfile: this.state.cloudProfile ? { ...this.state.cloudProfile } : null,
+      conversations: { ...this.state.conversations },
+      unreadByFriend: { ...this.state.unreadByFriend },
+      lastMessages: { ...this.state.lastMessages },
     };
     for (const cb of this.listeners) {
       cb(copy);
@@ -134,9 +239,16 @@ class SocialClientService {
       friends: [...this.state.friends],
       incoming: [...this.state.incoming],
       outgoing: [...this.state.outgoing],
+      directoryUsers: [...this.state.directoryUsers],
       invites: [...this.state.invites],
       notices: [...this.state.notices],
       events: { ...this.state.events },
+      whatsNew: this.state.whatsNew ? { ...this.state.whatsNew } : null,
+      activeAlert: this.state.activeAlert ? { ...this.state.activeAlert } : null,
+      cloudProfile: this.state.cloudProfile ? { ...this.state.cloudProfile } : null,
+      conversations: { ...this.state.conversations },
+      unreadByFriend: { ...this.state.unreadByFriend },
+      lastMessages: { ...this.state.lastMessages },
     };
   }
 
@@ -146,6 +258,7 @@ class SocialClientService {
       users: [...this.adminState.users],
       giftCodes: [...this.adminState.giftCodes],
       events: { ...this.adminState.events },
+      whatsNew: this.adminState.whatsNew ? { ...this.adminState.whatsNew } : undefined,
     };
   }
 
@@ -188,21 +301,47 @@ class SocialClientService {
           this.emit();
         }
       });
+      socket.emit('whatsnew:get', {}, (res: SocialAck) => {
+        if (res?.ok && res.whatsNew) {
+          this.state.whatsNew = res.whatsNew;
+          this.emit();
+        }
+      });
     });
 
-    socket.on('auth:state', (payload: { user: AuthUser | null; invalidToken?: boolean }) => {
-      if (payload?.invalidToken) {
-        clearAuthToken();
+    socket.on(
+      'auth:state',
+      (payload: { user: AuthUser | null; invalidToken?: boolean; cloudProfile?: CloudProfileSyncData }) => {
+        if (payload?.invalidToken) {
+          clearAuthToken();
+        }
+        this.state.user = payload?.user ?? null;
+        this.state.authChecked = true;
+        this.state.cloudProfile = payload?.cloudProfile ?? null;
+        if (!this.state.user) {
+          this.state.friends = [];
+          this.state.incoming = [];
+          this.state.outgoing = [];
+          this.state.directoryUsers = [];
+          this.state.conversations = {};
+          this.state.unreadByFriend = {};
+          this.state.lastMessages = {};
+          this.state.totalUnreadDm = 0;
+          this.state.cloudProfile = null;
+        }
+        this.emit();
       }
-      this.state.user = payload?.user ?? null;
-      this.state.authChecked = true;
-      if (!this.state.user) {
-        this.state.friends = [];
-        this.state.incoming = [];
-        this.state.outgoing = [];
+    );
+
+    socket.on(
+      'profile:cloud_update',
+      (payload: { cloudProfile?: CloudProfileSyncData }) => {
+        if (payload?.cloudProfile && this.state.user) {
+          this.state.cloudProfile = payload.cloudProfile;
+          this.emit();
+        }
       }
-      this.emit();
-    });
+    );
 
     socket.on('presence:count', (payload: { online?: number; accounts?: number }) => {
       if (typeof payload?.online === 'number') {
@@ -227,20 +366,49 @@ class SocialClientService {
       this.emit();
     });
 
+    socket.on('whatsnew:state', (payload: WhatsNewPayload) => {
+      if (!payload || typeof payload !== 'object') return;
+      this.state.whatsNew = payload;
+      if (this.adminState) {
+        this.adminState = { ...this.adminState, whatsNew: payload };
+        this.emitAdmin();
+      }
+      this.emit();
+    });
+
+    socket.on('server:alert', (payload: ServerAlertPayload) => {
+      if (!payload || typeof payload.message !== 'string') return;
+      if (this.alertTimer) {
+        clearTimeout(this.alertTimer);
+        this.alertTimer = null;
+      }
+      this.state.activeAlert = payload;
+      soundEngine.playSfx('notify');
+      this.emit();
+      const duration = Math.max(2000, Math.min(8000, Number(payload.durationMs || 4000)));
+      this.alertTimer = setTimeout(() => {
+        this.dismissAlert();
+      }, duration);
+    });
+
     socket.on('admin:state', (payload: AdminSnapshot) => {
       if (!payload || typeof payload !== 'object') return;
       this.adminState = {
         users: Array.isArray(payload.users) ? payload.users : [],
         giftCodes: Array.isArray(payload.giftCodes) ? payload.giftCodes : [],
         events: payload.events || { ...this.state.events },
+        whatsNew: payload.whatsNew || this.state.whatsNew || undefined,
       };
       if (payload.events) {
         this.state.events = {
           x2CoinBoost: Boolean(payload.events.x2CoinBoost),
           updatedAt: Number(payload.events.updatedAt || 0),
         };
-        this.emit();
       }
+      if (payload.whatsNew) {
+        this.state.whatsNew = payload.whatsNew;
+      }
+      this.emit();
       this.emitAdmin();
     });
 
@@ -272,7 +440,6 @@ class SocialClientService {
           receivedAt: Date.now(),
         };
 
-        // Replace older invite from the same sender/room to keep toasts clean
         const existingSame = this.state.invites.find(
           (i) => i.fromId === invite.fromId && i.code === invite.code
         );
@@ -286,6 +453,7 @@ class SocialClientService {
           invite,
           ...this.state.invites.filter((i) => !(i.fromId === invite.fromId && i.code === invite.code)),
         ].slice(0, 3);
+        soundEngine.playSfx('notify');
         this.emit();
 
         const timer = setTimeout(() => {
@@ -302,11 +470,80 @@ class SocialClientService {
         this.pushNotice(payload.type || 'info', payload.text);
       }
     );
+
+    socket.on(
+      'dm:summary',
+      (payload: {
+        unreadByFriend?: Record<string, number>;
+        lastMessages?: Record<string, DirectMessagePreview>;
+      }) => {
+        if (!payload || typeof payload !== 'object') return;
+        const unread =
+          payload.unreadByFriend && typeof payload.unreadByFriend === 'object'
+            ? { ...payload.unreadByFriend }
+            : {};
+        if (this.activeChatFriendId && unread[this.activeChatFriendId]) {
+          delete unread[this.activeChatFriendId];
+        }
+        this.state.unreadByFriend = unread;
+        this.state.lastMessages =
+          payload.lastMessages && typeof payload.lastMessages === 'object'
+            ? { ...payload.lastMessages }
+            : {};
+        this.state.totalUnreadDm = this.computeTotalUnread(unread);
+        this.emit();
+      }
+    );
+
+    socket.on('dm:message', (payload: { message?: DirectMessage }) => {
+      const msg = payload?.message;
+      const myId = this.state.user?.id;
+      if (!msg || !myId) return;
+      const friendId = msg.fromId === myId ? msg.toId : msg.fromId;
+      const prevList = this.state.conversations[friendId] || [];
+      if (prevList.some((m) => m.id === msg.id)) return;
+
+      this.state.conversations = {
+        ...this.state.conversations,
+        [friendId]: [...prevList.slice(-99), msg],
+      };
+      this.state.lastMessages = {
+        ...this.state.lastMessages,
+        [friendId]: {
+          text: msg.text,
+          fromId: msg.fromId,
+          createdAt: msg.createdAt,
+        },
+      };
+
+      if (msg.fromId === friendId && this.activeChatFriendId === friendId) {
+        void this.markConversationRead(friendId);
+      } else if (msg.fromId === friendId) {
+        const senderName = this.state.friends.find((f) => f.id === friendId)?.username || 'Bạn bè';
+        soundEngine.playSfx('notify');
+        this.pushNotice(
+          'info',
+          `💬 ${senderName}: ${msg.text.slice(0, 65)}${msg.text.length > 65 ? '…' : ''}`
+        );
+      }
+      this.emit();
+    });
+  }
+
+  public dismissAlert(): void {
+    if (this.alertTimer) {
+      clearTimeout(this.alertTimer);
+      this.alertTimer = null;
+    }
+    if (this.state.activeAlert) {
+      this.state.activeAlert = null;
+      this.emit();
+    }
   }
 
   public pushNotice(type: 'info' | 'success' | 'warn' | 'error', text: string): void {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    this.state.notices = [{ id, type, text }, ...this.state.notices].slice(0, 3);
+    this.state.notices = [{ id, type, text }, ...this.state.notices].slice(0, 4);
     this.emit();
     const timer = setTimeout(() => {
       this.dismissNotice(id);
@@ -359,6 +596,10 @@ class SocialClientService {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        if (res?.cloudProfile) {
+          this.state.cloudProfile = res.cloudProfile;
+          this.emit();
+        }
         resolve(res || ({ ok: false, error: 'Phản hồi không hợp lệ.' } as T));
       });
     });
@@ -395,6 +636,13 @@ class SocialClientService {
     this.state.friends = [];
     this.state.incoming = [];
     this.state.outgoing = [];
+    this.state.directoryUsers = [];
+    this.state.conversations = {};
+    this.state.unreadByFriend = {};
+    this.state.lastMessages = {};
+    this.state.totalUnreadDm = 0;
+    this.state.cloudProfile = null;
+    this.activeChatFriendId = null;
     this.emit();
     return res;
   }
@@ -402,6 +650,118 @@ class SocialClientService {
   public async syncSocial(): Promise<SocialAck> {
     if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
     return this.emitWithAck('social:sync', {});
+  }
+
+  public async syncPullProfile(): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('profile:sync_pull', {});
+  }
+
+  public async syncPushProfile(payload: {
+    coins?: number;
+    unlockedCharacters?: string[];
+    characterLevels?: Record<string, number>;
+    unlockedAccessories?: string[];
+    accessoryLevels?: Record<string, number>;
+    equippedP1Accessories?: string[];
+    equippedP2Accessories?: string[];
+    unlockedAchievements?: string[];
+    equippedSkins?: Record<string, string>;
+    stats?: PlayerStats;
+    missions?: MissionState;
+    redeemedCodes?: string[];
+    dailyWheel?: DailyWheelState;
+  }): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('profile:sync_push', payload);
+  }
+
+  public async getPublicProfile(query: {
+    userId?: string;
+    username?: string;
+  }): Promise<SocialAck> {
+    return this.emitWithAck('profile:get_public', query);
+  }
+
+  public async updateProfileSettings(payload: {
+    profileHidden?: boolean;
+    equippedTitle?: string;
+  }): Promise<SocialAck> {
+    return this.emitWithAck('profile:update_settings', payload);
+  }
+
+  public async getLeaderboard(
+    category: LeaderboardCategory,
+    period: LeaderboardPeriod
+  ): Promise<SocialAck> {
+    return this.emitWithAck('leaderboard:get', { category, period });
+  }
+
+  public async grantMissionTicket(tickets = 1): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('mission:grant_ticket', { tickets });
+  }
+
+  public async rollSkinGacha(
+    count: 1 | 5 | 10,
+    currency: 'tickets' | 'coins' = 'tickets',
+    clientCoins?: number
+  ): Promise<SocialAck> {
+    return this.emitWithAck('gacha:roll_skin', { count, currency, clientCoins });
+  }
+
+  public async equipSkin(charId: string, skinId: string | null): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('skin:equip', { charId, skinId });
+  }
+
+  public async issueMatchToken(): Promise<SocialAck> {
+    return this.emitWithAck('match:issue_token', {});
+  }
+
+  public async submitVerifiedMatchResult(payload: {
+    matchToken: string;
+    mode: string;
+    botDifficulty?: string;
+    p1CharId: string;
+    p2CharId: string;
+    won: boolean;
+    durationSeconds: number;
+    maxCombo: number;
+    p1MinHpPct?: number;
+    p1WasHit?: boolean;
+    roundPerfectExpert?: boolean;
+    roundWonAtLowHp3?: boolean;
+    bossNoHpLost?: boolean;
+    coinsEarned?: number;
+  }): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('match:submit_result', payload);
+  }
+
+  public async fetchWhatsNew(): Promise<SocialAck> {
+    const res = await this.emitWithAck('whatsnew:get', {});
+    if (res.ok && res.whatsNew) {
+      this.state.whatsNew = res.whatsNew;
+      this.emit();
+    }
+    return res;
+  }
+
+  public async fetchDirectoryUsers(
+    query?: string
+  ): Promise<SocialAck & { directory?: FriendEntry[] }> {
+    if (!this.state.user) {
+      return { ok: false, error: 'Vui lòng đăng nhập để xem danh sách người chơi.' };
+    }
+    const res = await this.emitWithAck<SocialAck & { directory?: FriendEntry[] }>('users:list', {
+      query: query?.trim() || '',
+    });
+    if (res.ok && Array.isArray(res.directory)) {
+      this.state.directoryUsers = res.directory;
+      this.emit();
+    }
+    return res;
   }
 
   public async requestFriend(username: string): Promise<SocialAck> {
@@ -424,6 +784,74 @@ class SocialClientService {
     return this.emitWithAck('friends:invite', { friendId });
   }
 
+  public setActiveChatFriend(friendId: string | null): void {
+    this.activeChatFriendId = friendId;
+    if (friendId && this.state.unreadByFriend[friendId]) {
+      const nextUnread = { ...this.state.unreadByFriend };
+      delete nextUnread[friendId];
+      this.state.unreadByFriend = nextUnread;
+      this.state.totalUnreadDm = this.computeTotalUnread(nextUnread);
+      this.emit();
+      void this.markConversationRead(friendId);
+    }
+  }
+
+  public async loadConversation(
+    friendId: string
+  ): Promise<SocialAck & { messages?: DirectMessage[] }> {
+    const res = await this.emitWithAck<SocialAck & { messages?: DirectMessage[] }>('dm:history', {
+      friendId,
+    });
+    if (res.ok && Array.isArray(res.messages)) {
+      this.state.conversations = {
+        ...this.state.conversations,
+        [friendId]: res.messages,
+      };
+      if (this.state.unreadByFriend[friendId]) {
+        const nextUnread = { ...this.state.unreadByFriend };
+        delete nextUnread[friendId];
+        this.state.unreadByFriend = nextUnread;
+        this.state.totalUnreadDm = this.computeTotalUnread(nextUnread);
+      }
+      this.emit();
+    }
+    return res;
+  }
+
+  public async markConversationRead(friendId: string): Promise<SocialAck> {
+    return this.emitWithAck('dm:mark_read', { friendId });
+  }
+
+  public async sendDirectMessage(
+    friendId: string,
+    text: string
+  ): Promise<SocialAck & { dmMessage?: DirectMessage }> {
+    const res = await this.emitWithAck<SocialAck & { dmMessage?: DirectMessage }>('dm:send', {
+      friendId,
+      text,
+    });
+    if (res.ok && res.dmMessage) {
+      const msg = res.dmMessage;
+      const prevList = this.state.conversations[friendId] || [];
+      if (!prevList.some((m) => m.id === msg.id)) {
+        this.state.conversations = {
+          ...this.state.conversations,
+          [friendId]: [...prevList.slice(-99), msg],
+        };
+      }
+      this.state.lastMessages = {
+        ...this.state.lastMessages,
+        [friendId]: {
+          text: msg.text,
+          fromId: msg.fromId,
+          createdAt: msg.createdAt,
+        },
+      };
+      this.emit();
+    }
+    return res;
+  }
+
   public async redeemGiftCode(code: string): Promise<SocialAck & { giftCode?: GiftCodeEntry }> {
     return this.emitWithAck<SocialAck & { giftCode?: GiftCodeEntry }>('giftcode:redeem', { code });
   }
@@ -437,8 +865,10 @@ class SocialClientService {
         users: res.users,
         giftCodes: res.giftCodes,
         events: res.events,
+        whatsNew: res.whatsNew,
       };
       this.state.events = { ...res.events };
+      if (res.whatsNew) this.state.whatsNew = res.whatsNew;
       this.emit();
       this.emitAdmin();
     }
@@ -452,8 +882,10 @@ class SocialClientService {
         users: res.users,
         giftCodes: res.giftCodes,
         events: res.events,
+        whatsNew: res.whatsNew,
       };
       this.state.events = { ...res.events };
+      if (res.whatsNew) this.state.whatsNew = res.whatsNew;
       this.emit();
       this.emitAdmin();
     }
@@ -507,6 +939,30 @@ class SocialClientService {
       this.emit();
     }
     return res;
+  }
+
+  public async updateAdminWhatsNew(payload: {
+    version: string;
+    subtitle: string;
+    sections: WhatsNewPayload['sections'];
+    giftTitle?: string;
+    giftSubtitle?: string;
+    giftCodes?: WhatsNewPayload['giftCodes'];
+  }): Promise<SocialAck> {
+    const res = await this.emitWithAck('admin:update_whats_new', payload);
+    if (res.ok && res.whatsNew) {
+      this.state.whatsNew = res.whatsNew;
+      if (this.adminState) {
+        this.adminState = { ...this.adminState, whatsNew: res.whatsNew };
+        this.emitAdmin();
+      }
+      this.emit();
+    }
+    return res;
+  }
+
+  public async sendAdminAlert(message: string): Promise<SocialAck> {
+    return this.emitWithAck('admin:send_alert', { message });
   }
 }
 

@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2 } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
+import { getTitleById } from '../game/ranks';
 import { socialClient, SocialSnapshot } from '../game/socialClient';
+import { RankBadgeCanvas } from './RankBadgeCanvas';
 
 export type ScreenName =
   | 'menu'
   | 'play_setup'
   | 'online_lobby'
+  | 'leaderboard'
   | 'characters'
   | 'shop'
   | 'missions'
@@ -19,30 +22,40 @@ export type ScreenName =
 
 interface MainMenuProps {
   coins: number;
+  skinTickets?: number;
+  rankPoints?: number;
+  equippedTitle?: string;
   claimableMissionsCount: number;
   canSpinDailyWheel?: boolean;
   hasAffordableShopItem?: boolean;
+  unreadLobbyChat?: number;
   showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
   onOpenHighlights?: () => void;
   onOpenWhatsNew?: () => void;
   onOpenDailyWheel?: () => void;
+  onOpenOwnProfile?: () => void;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
+  skinTickets = 0,
+  rankPoints = 1000,
+  equippedTitle = 'title_rookie',
   claimableMissionsCount,
   canSpinDailyWheel = false,
   hasAffordableShopItem = false,
+  unreadLobbyChat = 0,
   showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
   onOpenHighlights,
   onOpenWhatsNew,
   onOpenDailyWheel,
+  onOpenOwnProfile,
   onToggleSound,
   onNavigate,
 }) => {
@@ -52,6 +65,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [social, setSocial] = useState<SocialSnapshot>(() => socialClient.getState());
 
   useEffect(() => {
+    soundEngine.bindAutoUnlock();
     return socialClient.subscribe(setSocial);
   }, []);
 
@@ -106,17 +120,54 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Top Utility Row */}
       <header className="relative z-10 flex items-center justify-end max-w-7xl w-full mx-auto">
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+          {social.user && onOpenOwnProfile && (() => {
+            const pts = social.cloudProfile?.rankPoints ?? rankPoints;
+            const tDef = getTitleById(social.cloudProfile?.equippedTitle ?? equippedTitle);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playSfx('click');
+                  onOpenOwnProfile();
+                }}
+                className="flex items-center gap-2 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-amber-500/40 rounded-lg text-slate-100 text-xs font-semibold transition-all active:scale-95"
+                title="Mở Hồ Sơ & Chọn Danh Hiệu"
+              >
+                <RankBadgeCanvas points={pts} size={26} />
+                <div className="text-left leading-tight">
+                  <div className="font-bold text-white truncate max-w-[110px]">
+                    {social.user.username}
+                  </div>
+                  <div className="text-[10px] font-bold" style={{ color: tDef.color }}>
+                    {tDef.name}
+                  </div>
+                </div>
+              </button>
+            );
+          })()}
+
           <button
             type="button"
             onClick={() => {
               soundEngine.unlock();
               soundEngine.playSfx('click');
-              window.dispatchEvent(new Event('frx:open-social'));
+              window.dispatchEvent(
+                new CustomEvent('frx:open-social', {
+                  detail: social.totalUnreadDm > 0 ? { tab: 'chat' } : undefined,
+                })
+              );
             }}
-            className="flex items-center gap-1.5 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-slate-700 hover:border-sky-500/60 rounded-lg text-slate-100 text-xs sm:text-sm font-semibold transition-colors"
+            className="flex items-center gap-1.5 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-slate-700 hover:border-sky-500/60 rounded-lg text-slate-100 text-xs sm:text-sm font-semibold transition-all active:scale-95"
           >
             <UserCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>{social.user ? social.user.username : 'Đăng nhập / Đăng ký'}</span>
+            <span>{social.user ? 'Bạn bè' : 'Đăng nhập / Đăng ký'}</span>
+            {social.totalUnreadDm > 0 && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-600 text-white font-mono-num text-[10px] font-extrabold animate-pulse">
+                <MessageSquare className="w-2.5 h-2.5" />
+                {social.totalUnreadDm > 99 ? '99+' : social.totalUnreadDm}
+              </span>
+            )}
             {social.incoming.length > 0 && (
               <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-mono-num text-[10px] font-extrabold">
                 {social.incoming.length}
@@ -130,19 +181,25 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 soundEngine.playSfx('click');
                 onOpenWhatsNew();
               }}
-              className="flex items-center gap-1.5 px-3 min-h-[44px] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 rounded-lg text-amber-200 text-xs sm:text-sm font-semibold transition-colors"
+              className="flex items-center gap-1.5 px-3 min-h-[44px] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 rounded-lg text-amber-200 text-xs sm:text-sm font-semibold transition-all active:scale-95"
             >
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U7
+                U8
               </span>
             </button>
           )}
+          <div className="flex items-center gap-1.5 px-3 min-h-[44px] bg-fuchsia-950/60 border border-fuchsia-500/40 rounded-lg">
+            <Ticket className="w-4 h-4 text-fuchsia-300" />
+            <span className="font-mono-num text-sm font-bold text-fuchsia-200">
+              {(social.cloudProfile?.skinTickets ?? skinTickets).toLocaleString()}
+            </span>
+          </div>
           <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824]/95 border border-slate-800 rounded-lg">
             <Coins className="w-4 h-4 text-amber-400" />
             <span className="font-mono-num text-sm font-bold text-amber-300">{coins.toLocaleString()}</span>
-            <span className="text-xs text-slate-400">Coins</span>
+            <span className="text-xs text-slate-400">Xu</span>
             {social.events.x2CoinBoost && (
               <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-mono-num text-[10px] font-extrabold">
                 ⚡ x2
@@ -182,10 +239,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             <button
               onClick={() => navClick('online_lobby')}
-              className="flex items-center justify-center gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 min-h-[52px] bg-sky-600 hover:bg-sky-500 text-white font-display text-xl sm:text-2xl font-bold tracking-wide uppercase rounded-lg shadow-lg shadow-sky-600/20 transition-all active:scale-[0.98] whitespace-nowrap"
+              className="relative flex items-center justify-center gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 min-h-[52px] bg-sky-600 hover:bg-sky-500 text-white font-display text-xl sm:text-2xl font-bold tracking-wide uppercase rounded-lg shadow-lg shadow-sky-600/20 transition-all active:scale-[0.96] whitespace-nowrap"
             >
               <Globe className="w-5 h-5 shrink-0" />
               Play Online
+              {unreadLobbyChat > 0 && (
+                <span className="absolute -top-2 -right-2 px-1.5 py-0.5 rounded-full bg-red-600 text-white font-mono-num text-[10px] font-black shadow">
+                  {unreadLobbyChat > 9 ? '9+' : unreadLobbyChat}
+                </span>
+              )}
             </button>
 
             <button
@@ -219,6 +281,21 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wider text-slate-300 pb-2 border-b border-slate-800">
             Arena Directory
           </h2>
+
+          <button
+            onClick={() => navClick('leaderboard')}
+            className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-[#1A2030] hover:bg-[#222A3E] border border-amber-500/35 hover:border-amber-400 rounded-lg transition-all active:scale-[0.98] text-left"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Trophy className="w-5 h-5 text-amber-400 shrink-0" />
+              <div className="font-semibold text-sm sm:text-base text-white truncate">
+                Bảng Xếp Hạng Server
+              </div>
+            </div>
+            <span className="font-mono-num text-xs font-bold text-amber-300 shrink-0 ml-2">
+              TOP RANK
+            </span>
+          </button>
 
           {onOpenDailyWheel && (
             <button

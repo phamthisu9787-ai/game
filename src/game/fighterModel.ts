@@ -1,4 +1,4 @@
-import { BuffInstance, CharacterDef, ElementType, FighterAnimState } from './types';
+import { BuffInstance, CharacterDef, CharacterSkinDef, ElementType, FighterAnimState } from './types';
 
 export interface ActiveHitbox {
   active: boolean;
@@ -51,6 +51,9 @@ export interface FighterEntity {
   index: number;
   team: 0 | 1;
   playerName?: string;
+  userId?: string;
+  skinId?: string | null;
+  skinDef?: CharacterSkinDef | null;
   def: CharacterDef;
   x: number;
   y: number;
@@ -261,5 +264,18 @@ export interface FighterEntity {
   blocksLanded: number;
   dashesUsed: number;
   platformsBroken: number;
+  timesHitTaken: number;
+  roundHitsTaken: number;
+  minHpPctThisMatch: number;
+
+  // Co-op Raid / Boss State
+  isDowned: boolean;
+  downedTimer: number;
+  reviveProgress: number;
+  bossPhase: 1 | 2 | 3 | 4;
+  isEnraged: boolean;
+  raidMechanicScore: number;
+  raidSupportScore: number;
+  raidDeaths: number;
   buffs: BuffInstance[];
 }

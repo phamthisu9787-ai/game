@@ -1,4 +1,5 @@
 import { CharacterDef } from './types';
+import { RAID_BOSS_DEF, RAID_BOSS_ID } from './raidBoss';
 
 export const CHARACTERS: CharacterDef[] = [
   // ===================== 7 STARTER CHARACTERS =====================
@@ -1493,6 +1494,9 @@ export const CHARACTERS: CharacterDef[] = [
   },
 ];
 
+export { RAID_BOSS_DEF, RAID_BOSS_ID };
+
 export function getCharacterById(id: string): CharacterDef {
+  if (id === RAID_BOSS_ID) return RAID_BOSS_DEF;
   return CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
 }

@@ -56,6 +56,8 @@ export class BotController {
   private lastSeenOppX: number | null = null;
   private lastSeenOppY: number | null = null;
   private blindWanderDir: -1 | 1 = 1;
+  private bossStrafeTimer = 0;
+  private bossStrafeDir: -1 | 1 = 1;
   private prevState = emptyAiInput();
 
   public reset(): void {
@@ -70,6 +72,8 @@ export class BotController {
     this.lastSeenOppX = null;
     this.lastSeenOppY = null;
     this.blindWanderDir = 1;
+    this.bossStrafeTimer = 0;
+    this.bossStrafeDir = 1;
     this.prevState = emptyAiInput();
   }
 
@@ -107,6 +111,183 @@ export class BotController {
     this.decisionTimer -= dt;
     this.blockTimer = Math.max(0, this.blockTimer - dt);
     this.comboStepCooldown = Math.max(0, this.comboStepCooldown - dt);
+    this.bossStrafeTimer = Math.max(0, this.bossStrafeTimer - dt);
+
+    // Hyper-Intelligent Adaptive Boss Brain
+    if (self.def.id === 'boss_void_emperor') {
+      const phase = self.bossPhase || 1;
+
+      // 1. Always avoid ground hazards proactively
+      let hazardEscapeDir: -1 | 0 | 1 = 0;
+      for (const z of zones) {
+        if (
+          (z.kind === 'lightning_warn' ||
+            (z.ownerIndex !== self.index &&
+              (z.kind === 'mine' ||
+                z.kind === 'delayed_bomb' ||
+                z.kind === 'soup_pot' ||
+                z.kind === 'gojo_blue'))) &&
+          Math.abs(z.x - self.x) < z.radius + 75
+        ) {
+          hazardEscapeDir = self.x < z.x ? -1 : 1;
+          if (self.dashCooldown <= 0) {
+            out.dash = true;
+          } else if (self.grounded) {
+            this.wantJump = true;
+          }
+          break;
+        }
+      }
+
+      // 2. Boss never uses Rage (power comes from 4 Phases, speed & arena destruction)
+
+      // 3. Threat Reading & Adaptive Counter-Improvisation
+      const oppAttacking =
+        !oppInvisible &&
+        (opp.animState === 'attack' || opp.animState === 'skill') &&
+        dist < 245;
+      const oppBlocking =
+        !oppInvisible && (opp.isBlocking || opp.animState === 'block') && dist < 185;
+
+      if (oppAttacking && self.actionLockTimer <= 0 && this.blockTimer <= 0) {
+        const roll = Math.random();
+        if (self.dashCooldown <= 0 && roll < 0.64 + phase * 0.04) {
+          // Cross-up behind attacker or burst forward to punish!
+          out.dash = true;
+          this.moveDir = dirToOpp;
+          if (dy < -35 && self.grounded) this.wantJump = true;
+        } else if (roll < 0.86) {
+          // Tight Just-Guard parry window before immediate counter
+          this.wantBlock = true;
+          this.blockTimer = 0.16;
+        } else if (self.grounded && dy < -35) {
+          this.wantJump = true;
+        }
+      }
+
+      if (this.blockTimer > 0 && this.wantBlock && self.rootTimer <= 0) {
+        out.block = true;
+      } else {
+        this.wantBlock = false;
+      }
+
+      // 4. Hyper-aggressive pursuit, platform crushing & relentless combo pressure
+      if (this.decisionTimer <= 0 && !out.block) {
+        this.decisionTimer = Math.max(0.025, 0.042 - (phase - 1) * 0.005);
+
+        if (hazardEscapeDir !== 0) {
+          this.moveDir = hazardEscapeDir;
+        } else if (oppInvisible) {
+          if (this.bossStrafeTimer <= 0) {
+            this.bossStrafeDir = Math.random() < 0.5 ? -1 : 1;
+            this.bossStrafeTimer = 0.25;
+          }
+          this.moveDir = dist > 120 ? dirToOpp : this.bossStrafeDir;
+          if (self.dashCooldown <= 0 && dist > 195) out.dash = true;
+          if (self.actionLockTimer <= 0 && Math.random() < 0.68) out.attack = true;
+        } else if (oppBlocking) {
+          // Break guard by dashing behind or leaping over
+          this.moveDir = dirToOpp;
+          if (self.dashCooldown <= 0) {
+            out.dash = true;
+          } else if (self.grounded) {
+            this.wantJump = true;
+          }
+        } else {
+          const idealDist = 92;
+          if (dist > idealDist + 16) {
+            this.moveDir = dirToOpp;
+            if (dist > 175 && self.dashCooldown <= 0) {
+              out.dash = true;
+            }
+          } else if (dist < 48) {
+            if (this.bossStrafeTimer <= 0) {
+              this.bossStrafeDir = dirToOpp;
+              this.bossStrafeTimer = 0.16;
+            }
+            this.moveDir = this.bossStrafeDir;
+          } else {
+            this.moveDir = dirToOpp;
+          }
+
+          // Anti-air, platform chase & drop-down hunt
+          if (dy < -55 && (self.grounded || self.jumpsUsed < 2)) {
+            this.wantJump = true;
+          } else if (dy > 85 && self.grounded && self.y < map.groundY - 12) {
+            out.down = true;
+          } else if (opp.vy < -160 && !opp.grounded && dist < 210 && self.grounded) {
+            this.wantJump = true;
+          }
+        }
+
+        // Edge safety
+        if (self.x < 105) this.moveDir = 1;
+        if (self.x > map.worldWidth - 105) this.moveDir = -1;
+
+        // Relentless combo strikes & launchers between big phase telegraphs
+        if (
+          !oppInvisible &&
+          (self.actionLockTimer <= 0 || self.canCancelToSkill) &&
+          dist < 178 &&
+          Math.abs(dy) < 165 &&
+          self.attackCooldown <= 0 &&
+          this.comboStepCooldown <= 0
+        ) {
+          out.attack = true;
+          if (
+            self.attackStep === 2 ||
+            (!opp.grounded && dist < 155) ||
+            (opp.grounded && self.attackStep === 1 && Math.random() < 0.72)
+          ) {
+            out.up = true;
+          }
+          this.comboStepCooldown = 0.055;
+        }
+      } else if (
+        !oppInvisible &&
+        !out.block &&
+        (self.actionLockTimer <= 0 || self.canCancelToSkill) &&
+        dist < 165 &&
+        Math.abs(dy) < 155 &&
+        self.attackCooldown <= 0 &&
+        this.comboStepCooldown <= 0
+      ) {
+        out.attack = true;
+        this.comboStepCooldown = 0.055;
+      }
+
+      if (this.moveDir === -1) out.left = true;
+      if (this.moveDir === 1) out.right = true;
+      if (this.wantJump) {
+        out.up = true;
+        this.wantJump = false;
+      }
+
+      const bossActions: ControlAction[] = [
+        'up',
+        'down',
+        'left',
+        'right',
+        'attack',
+        'skill1',
+        'skill2',
+        'skill3',
+        'block',
+        'dash',
+        'rage',
+      ];
+      for (const a of bossActions) {
+        out.justPressed[a] = out[a] && !this.prevState[a];
+        out.justReleased[a] = !out[a] && this.prevState[a];
+        if (out[a] && a !== 'skill1') {
+          out.holdDuration[a] = this.prevState.holdDuration[a] + dt;
+        }
+        this.prevState[a] = out[a];
+        this.prevState.holdDuration[a] = out.holdDuration[a];
+      }
+
+      return out;
+    }
 
     const diffScale =
       difficulty === 'easy'
@@ -171,12 +352,24 @@ export class BotController {
         Math.random() < 0.6 * diffScale
       ) {
         out.skill3 = true; // Banana Peel Armor counter-stun!
-      } else if (Math.random() < 0.65 * diffScale) {
-        this.wantBlock = true;
-        this.blockTimer = difficulty === 'expert' ? 0.38 : 0.55;
-      } else if (difficulty === 'expert' && self.dashCooldown <= 0) {
+      } else if (
+        difficulty !== 'easy' &&
+        self.dashCooldown <= 0 &&
+        Math.random() < (difficulty === 'expert' ? 0.55 : difficulty === 'hard' ? 0.42 : 0.28)
+      ) {
+        // Proactive aggressive cross-up dash through attacker instead of sitting idle!
         out.dash = true;
-        this.moveDir = -dirToOpp as -1 | 1;
+        this.moveDir = dirToOpp;
+      } else if (Math.random() < (difficulty === 'easy' ? 0.22 : 0.42 * diffScale)) {
+        this.wantBlock = true;
+        this.blockTimer =
+          difficulty === 'easy'
+            ? 0.45
+            : difficulty === 'normal'
+              ? 0.24
+              : difficulty === 'hard'
+                ? 0.2
+                : 0.15;
       }
     }
 
@@ -188,7 +381,7 @@ export class BotController {
 
     // 3. Rage Activation (only when opponent is visible or self HP is low)
     if (rageEnabled && self.rage >= 100 && !self.isRageActive) {
-      if (self.hp < self.maxHp * 0.55 || (!oppInvisible && (dist < 350 || difficulty === 'expert'))) {
+      if (self.hp < self.maxHp * 0.65 || (!oppInvisible && (dist < 480 || difficulty !== 'easy'))) {
         out.rage = true;
       }
     }
@@ -217,12 +410,12 @@ export class BotController {
         difficulty === 'easy'
           ? 0.36
           : difficulty === 'normal'
-            ? 0.22
+            ? 0.11
             : difficulty === 'hard'
-              ? 0.14
-              : 0.08;
+              ? 0.075
+              : 0.045;
 
-      // When opponent is invisible, AI loses sight! It patrols blindly, guards, or swings around last seen spot.
+      // When opponent is invisible, AI loses sight! Normal+ bots sweep & swing aggressively near last seen spot.
       if (oppInvisible) {
         if (hazardEscapeDir !== 0) {
           this.moveDir = hazardEscapeDir;
@@ -230,33 +423,55 @@ export class BotController {
           if (Math.random() < 0.35) {
             this.blindWanderDir = Math.random() < 0.5 ? -1 : 1;
           }
-          this.moveDir = dist > 160 ? dirToOpp : Math.random() < 0.55 ? this.blindWanderDir : 0;
+          this.moveDir = dist > 140 ? dirToOpp : Math.random() < 0.72 ? this.blindWanderDir : dirToOpp;
 
-          if (Math.random() < 0.22 * diffScale) {
+          if (Math.random() < 0.16 * diffScale) {
             this.wantBlock = true;
-            this.blockTimer = 0.4;
-          } else if (self.actionLockTimer <= 0 && Math.random() < 0.26) {
-            // Blindly swing or jump while searching
+            this.blockTimer = 0.25;
+          } else if (self.actionLockTimer <= 0 && Math.random() < (difficulty === 'easy' ? 0.22 : 0.45)) {
+            // Blindly swing or jump while hunting
             out.attack = true;
-          } else if (Math.random() < 0.15) {
+          } else if (Math.random() < 0.18) {
             this.wantJump = true;
           }
         }
       } else if (hazardEscapeDir !== 0) {
         this.moveDir = hazardEscapeDir;
       } else {
-        // Character-aware spacing
-        const preferredRange =
+        const oppBlocking = (opp.isBlocking || opp.animState === 'block') && dist < 150;
+        const isRangedSpecialist =
           self.def.id === 'bo_chien_binh' ||
           self.def.id === 'pyra' ||
           self.def.id === 'glacius' ||
-          self.def.id === 'boomer'
-            ? 240
-            : 88;
+          self.def.id === 'boomer';
 
-        if (self.invisTimer > 0) {
-          // Approach swiftly while invisible
+        // Normal to Expert bots ALWAYS pressure forward rather than backing away or idling
+        const preferredRange =
+          difficulty === 'easy'
+            ? isRangedSpecialist
+              ? 240
+              : 88
+            : isRangedSpecialist
+              ? 135
+              : 66;
+
+        if (difficulty !== 'easy' && oppBlocking) {
+          // Cross behind or jump over blocking players
           this.moveDir = dirToOpp;
+          if (self.dashCooldown <= 0) {
+            out.dash = true;
+          } else if (self.grounded && Math.random() < 0.65) {
+            this.wantJump = true;
+          }
+        } else if (self.invisTimer > 0 || difficulty !== 'easy') {
+          this.moveDir = dirToOpp;
+          const dashThreshold =
+            difficulty === 'expert' ? 185 : difficulty === 'hard' ? 225 : 265;
+          const dashChance =
+            difficulty === 'expert' ? 0.85 : difficulty === 'hard' ? 0.68 : 0.5;
+          if (dist > dashThreshold && self.dashCooldown <= 0 && Math.random() < dashChance) {
+            out.dash = true;
+          }
         } else if (dist > preferredRange + 35) {
           this.moveDir = dirToOpp;
           if (dist > 460 && self.dashCooldown <= 0 && Math.random() < 0.45 * diffScale) {
@@ -268,10 +483,14 @@ export class BotController {
           this.moveDir = Math.random() < 0.7 ? dirToOpp : 0;
         }
 
-        // Jump if opponent is above or chasing across map
-        this.wantJump =
-          (dy < -85 && Math.random() < 0.55) ||
-          (self.grounded && dist < 240 && Math.random() < 0.14 * diffScale);
+        // Jump up to chase elevated targets, or drop through platforms if target is below
+        if (dy < -70 && (self.grounded || (difficulty !== 'easy' && self.jumpsUsed < 2))) {
+          this.wantJump = true;
+        } else if (difficulty !== 'easy' && dy > 90 && self.grounded && self.y < map.groundY - 14) {
+          out.down = true;
+        } else if (self.grounded && dist < 240 && Math.random() < (difficulty === 'easy' ? 0.05 : 0.16 * diffScale)) {
+          this.wantJump = true;
+        }
       }
 
       // Edge safety
@@ -281,7 +500,7 @@ export class BotController {
       // Skill & Attack decision (only tracks and aims when opponent is visible!)
       if (!oppInvisible && (self.actionLockTimer <= 0 || self.canCancelToSkill)) {
         const isBigGoku = self.def.id === 'goku' && self.isRageActive;
-        const canPunch = dist < (isBigGoku ? 205 : 112) && Math.abs(dy) < (isBigGoku ? 220 : 95) && self.attackCooldown <= 0;
+        const canPunch = dist < (isBigGoku ? 205 : 118) && Math.abs(dy) < (isBigGoku ? 220 : 102) && self.attackCooldown <= 0;
         const gojoSkillsLocked =
           self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
         const boBeamSkillsLocked =
@@ -304,10 +523,10 @@ export class BotController {
           difficulty === 'easy'
             ? 0.25
             : difficulty === 'normal'
-              ? 0.5
+              ? 0.8
               : difficulty === 'hard'
-                ? 0.72
-                : 0.88;
+                ? 0.9
+                : 0.97;
 
         if (Math.random() < skillChance) {
           // Healers & survival skills when low HP
@@ -675,6 +894,9 @@ export class BotController {
                 choseSkill = true;
               }
             }
+          } else if (self.def.id === 'boss_void_emperor') {
+            // Boss phase skills are dispatched by GameEngine with telegraph warnings!
+            choseSkill = false;
           } else {
             // General skill selection by range
             const canMahoCopy =
@@ -686,7 +908,7 @@ export class BotController {
             if (skillReady[1] && dist < 440 && canMahoCopy) candidates.push(1);
             if (skillReady[2] && dist < 380) candidates.push(2);
 
-            if (candidates.length > 0 && (!canPunch || Math.random() < 0.52)) {
+            if (candidates.length > 0 && (!canPunch || Math.random() < (difficulty === 'easy' ? 0.52 : 0.78))) {
               const pick = candidates[Math.floor(Math.random() * candidates.length)];
               if (pick === 0) out.skill1 = true;
               if (pick === 1) out.skill2 = true;
@@ -699,12 +921,37 @@ export class BotController {
         // Basic combo chain (Punch -> Punch -> Uppercut Launcher)
         if (!choseSkill && canPunch && this.comboStepCooldown <= 0) {
           out.attack = true;
-          if (self.attackStep === 2 || (opp.grounded && self.attackStep === 1 && difficulty === 'expert')) {
+          if (self.attackStep === 2 || (opp.grounded && self.attackStep === 1 && difficulty !== 'easy')) {
             out.up = true; // Launch!
           }
-          this.comboStepCooldown = difficulty === 'easy' ? 0.35 : difficulty === 'normal' ? 0.2 : 0.12;
+          this.comboStepCooldown =
+            difficulty === 'easy'
+              ? 0.35
+              : difficulty === 'normal'
+                ? 0.11
+                : difficulty === 'hard'
+                  ? 0.08
+                  : 0.055;
         }
       }
+    } else if (
+      difficulty !== 'easy' &&
+      !oppInvisible &&
+      !out.block &&
+      !this.holdingMilkCharge &&
+      (self.actionLockTimer <= 0 || self.canCancelToSkill) &&
+      dist < (self.def.id === 'goku' && self.isRageActive ? 205 : 118) &&
+      Math.abs(dy) < 102 &&
+      self.attackCooldown <= 0 &&
+      this.comboStepCooldown <= 0
+    ) {
+      // Instant close-range punch follow-up even between decision ticks on Normal-Expert!
+      out.attack = true;
+      if (self.attackStep === 2 || (opp.grounded && self.attackStep === 1)) {
+        out.up = true;
+      }
+      this.comboStepCooldown =
+        difficulty === 'normal' ? 0.11 : difficulty === 'hard' ? 0.08 : 0.055;
     }
 
     // Follow-up jump into aerial skill if visible opponent was launched!
