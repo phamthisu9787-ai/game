@@ -35,9 +35,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 }) => {
   const [mode, setMode] = useState<GameMode>('vs_bot');
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
-  const [mapId, setMapId] = useState<string>(MAPS[0].id);
+  const [mapId, setMapId] = useState<string>('random');
   const [p1Id, setP1Id] = useState<string>(unlockedCharacters[0] || 'doraemon');
-  const [p2Id, setP2Id] = useState<string>('mahoraga');
+  const [p2Id, setP2Id] = useState<string>('random');
   const [roundTime, setRoundTime] = useState<number>(90);
   const [totalRounds, setTotalRounds] = useState<number>(3);
   const [weather, setWeather] = useState<WeatherType | 'random'>('random');
@@ -92,7 +92,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           ? p2Id
           : pickRandomFrom([...BOSS_CHAR_IDS], 'gojo')
         : p2Id === 'random' && mode !== 'local_1v1'
-          ? pickRandomFrom(CHARACTERS.map((c) => c.id), 'mahoraga')
+          ? pickRandomFrom(CHARACTERS.map((c) => c.id), 'doraemon')
           : p2Id === 'random'
             ? pickRandomFrom(unlockedCharacters, 'doraemon')
             : p2Id;

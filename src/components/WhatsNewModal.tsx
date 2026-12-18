@@ -9,78 +9,62 @@ interface WhatsNewModalProps {
 
 const UPDATE_ITEMS = [
   {
-    badge: 'NHÂN VẬT MỚI',
-    badgeClass: 'bg-yellow-500/20 border-yellow-400/50 text-yellow-300',
-    title: 'Banana Guy — Chiến Thần Vỏ Chuối',
+    badge: 'ĐẤU SĨ MỚI · UPDATE 7',
+    badgeClass: 'bg-orange-500/20 border-orange-400/50 text-orange-300',
+    title: 'Son Goku · Gỡ Bỏ Titan & Mít Tơ Bít',
     details: [
-      'Nội tại: Mỗi 10 giây tự đặt 1 vỏ chuối trên sàn, kẻ địch dẫm vào bị làm choáng.',
-      'Chiêu 1: Cúi đầu bắn đạn quả chuối (thân chỉ còn vỏ chuối cho đến khi hồi chiêu 1).',
-      'Chiêu 2: Hóa quả cầu chuối lăn tới phát nổ tung tóe (lăn trượt đâm cuối map mất 100 máu).',
-      'Chiêu 3: Hóa chuối xanh không tách vỏ trong 4 giây, khóa 2 chiêu còn lại nhưng giảm 70% sát thương nhận vào.',
-      'Nộ: Chiêu 1 hóa 1 Nải Chuối 8 quả (khóa đến hết Nộ); Chiêu 2 bắn hết 8 quả chuối hoặc bắn Laser Sữa Chuối Lắc nếu chưa hóa nải; Chiêu 3 tạo Giáp Vỏ Chuối phản choáng & đẩy lùi kẻ địch tấn công.',
+      'Son Goku (Mới): Nội tại tăng sát thương theo máu đã mất; dạng thường có 3 chiêu Tốc Biến Đấm Lén (phá Block), Kamehameha (Choáng) và Liên Hoàn Tốc Biến 3 bước (Choáng xuyên suốt).',
+      'Nộ Son Goku: Hóa Khỉ Đột Khổng Lồ to gấp 3 lần đấu sĩ thường với 3 kỹ năng: Nhảy lên trời đập xuống đất, Nhổ & ném Platform vào đối thủ, và Lao tới đập nát mặt đất.',
+      'Loại bỏ hoàn toàn đấu sĩ Titan và Mít Tơ Bít khỏi trò chơi.',
     ],
   },
   {
-    badge: 'TÍNH NĂNG MỚI',
+    badge: 'NHÂN VẬT MỚI & LÀM LẠI',
+    badgeClass: 'bg-rose-500/20 border-rose-400/50 text-rose-300',
+    title: 'Làm Lại Tanjiro (Từ Kensei) & Thêm Đấu Sĩ Chou',
+    details: [
+      'Tanjiro (Làm lại từ Kensei): Nội tại Nhịp Đập Cuối Cùng; bộ chiêu Hơi Thở Của Nước (Thủy Trảm, Long Hải rồng nước lao tới gây sát thương, Sinh Sinh Lưu Chuyển) và Nộ Hơi Thở Mặt Trời (Huyễn Nhật Hồng, Viêm Vũ, Luyện Ngục).',
+      'Chou (Mới): Nguyệt Trảm, Thường Dạ Cô Nguyệt Vô Gian bắn 16 trảm 8 hướng + 32 trăng khuyết mini, Vạn Nguyệt Trảm và Nộ biến dạng Quái Vật kéo dài kiếm.',
+    ],
+  },
+  {
+    badge: 'CÂN BẰNG & CƠ CHẾ TƯỚNG CŨ',
     badgeClass: 'bg-sky-500/20 border-sky-400/50 text-sky-300',
-    title: 'Đọ Laser Chuối vs Beam Sữa (Bò Chiến Binh)',
+    title: 'Cập Nhật Gojo, Sukuna, Uraume, Kashimo & Hana',
     details: [
-      'Khi Banana Guy bắn Laser Sữa Chuối Lắc và Bò Chiến Binh bắn Beam Sữa chênh lệch tối đa 0.3 giây, cùng ở mặt đất hoặc chênh lệch độ cao Y tối đa 100 pixel, hai luồng tia sẽ đọ sức trực tiếp.',
-      'Xác suất thắng mỗi bên là 40% (20% hòa nổ triệt tiêu cả hai tia).',
+      'Gojo: Hồi lại Vô Hạ Hạn khi máu hồi vượt 40% và toàn bộ chiêu thường lẫn Nộ đều phá Block.',
+      'Sukuna & Uraume: Cân bằng lại sát thương ở dạng Nộ (riêng Thiên Thạch Băng của Uraume rơi ngẫu nhiên trên map và giảm dần sát thương theo khoảng cách).',
+      'Kashimo: Tích đủ 10 đòn thường thì đòn thứ 11 nổ sét gây Choáng.',
+      'Hana: Bị choáng khi đang bay sẽ mất bay và bị cấm bay trong 6 giây.',
     ],
   },
   {
-    badge: 'CHẾ ĐỘ MỚI',
+    badge: 'BẢN ĐỒ, MỞ KHÓA & THÀNH TỰU',
     badgeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
-    title: 'Chế độ Luyện Tập (Practice Mode)',
+    title: 'Platform Độc Quyền Full Map, Mặc Định Ngẫu Nhiên & Expert',
     details: [
-      'Sàn đấu trống hoàn toàn không có platform, đối thủ Dummy 4.000 HP tự hồi đầy máu sau 2.5 giây không nhận đòn.',
-      'Tích hợp nút Reset Dummy và Max Nộ / 0 CD ngay trên màn hình để luyện combo.',
-    ],
-  },
-  {
-    badge: 'PHỤ KIỆN MỚI',
-    badgeClass: 'bg-purple-500/20 border-purple-400/50 text-purple-300',
-    title: '5 Phụ Kiện Mới Trong Cửa Hàng',
-    details: [
-      'Ấn Đoạt Sinh: Đòn đánh và kỹ năng gây Vết Thương Sâu trong 4 giây, giảm mạnh khả năng hồi phục của đối thủ.',
-      'Cùng 4 phụ kiện mới: Mũi Khoan Phá Giáp (xuyên giáp), Dao Găm Kết Liễu (tăng sát thương mục tiêu máu thấp), Ngọc Khuếch Đại (+% sát thương kỹ năng) và Tù Và Khai Cuộc (tăng % Nộ khởi đầu).',
-    ],
-  },
-  {
-    badge: 'LÀM LẠI KỸ NĂNG',
-    badgeClass: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300',
-    title: 'Nâng Cấp Kashimo & Megumi (Chimera Shadow Garden)',
-    details: [
-      'Kashimo: Miễn nhiễm hoàn toàn với sát thương & choáng từ Sấm Sét (Điện). Chiêu 1 đổi thành Tia Điện Bách Phát tự động truy đuổi bách phát bách trúng.',
-      'Megumi: Tên Nộ đổi thành Chimera Shadow Garden và sở hữu bộ 3 Thức Thần Nộ độc quyền (trạng thái thường vẫn dùng Thoát Thỏ, Hàm Mô, Nue):',
-      '• C1 (Nộ) — Mãn Tượng: Triệu hồi voi khổng lồ rơi từ trên trời đè bẹp đối phương, phá được platform và gây Choáng 2 giây.',
-      '• C2 (Nộ) — Đại Xà: Triệu hồi rắn khổng lồ lao tới ngoạm chặt rồi quăng ném đối thủ đi chỗ khác.',
-      '• C3 (Nộ) — Oán Ngưu: Triệu hồi trâu húc thẳng theo đường thẳng, lao quãng đường càng xa sát thương càng mạnh.',
-    ],
-  },
-  {
-    badge: 'CÂN BẰNG & CỘNG ĐỒNG',
-    badgeClass: 'bg-amber-500/20 border-amber-400/50 text-amber-300',
-    title: 'Điều chỉnh Gameplay & Nhóm Zalo Cộng Đồng',
-    details: [
-      'Thời gian tích Beam Sữa của Bò Chiến Binh giảm từ 3 giây xuống còn 2 giây.',
-      'Điều chỉnh tốc độ tích % Nộ trong trận còn 1/2 so với bản gốc (dễ tích gấp đôi bản Update 5 đầu) để Nộ cân bằng và dễ kích hoạt hơn.',
-      'Thêm nút Tham gia nhóm cộng đồng ngay! trong mục Credits & Guide.',
+      'Bản đồ: Thêm 3 bản đồ đặc biệt có platform độc quyền (bệ bật nảy, bệ di chuyển, băng chuyền tăng tốc) và bổ sung platform độc quyền theo bối cảnh cho toàn bộ 7 map cũ.',
+      'Chọn nhanh: Đặt mặc định chọn Bot và Bản Đồ là Ngẫu Nhiên khi vào Trận Đấu.',
+      'Mở khóa & Thành tựu: Giảm điều kiện thắng Bot Expert để mở khóa tướng từ 10 xuống 5 trận, đồng thời thêm các thành tựu mới cho chế độ Expert và Boss Expert.',
     ],
   },
 ];
 
-export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCredits }) => {
-  const [copied, setCopied] = useState(false);
+const PUBLIC_UPDATE_CODES = [
+  { code: 'TAMBIETTITANVAMRBIT', reward: '300 Xu' },
+  { code: 'UPDATE7VUIVE', reward: '300 Xu' },
+];
 
-  const handleCopy = () => {
+export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCredits }) => {
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const handleCopy = (code: string) => {
     soundEngine.playSfx('click');
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText('UPDATE 5').catch(() => {});
+      navigator.clipboard.writeText(code).catch(() => {});
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1800);
   };
 
   return (
@@ -97,7 +81,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
                 Có gì mới?
               </h2>
               <p className="text-[11px] font-mono-num text-amber-400 font-bold mt-0.5">
-                BẢN CẬP NHẬT UPDATE 5 · FRX ARENA
+                BẢN CẬP NHẬT UPDATE 7 · FRX ARENA
               </p>
             </div>
           </div>
@@ -139,42 +123,63 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
           ))}
 
           {/* Giftcode Highlight Card */}
-          <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border border-amber-400/50 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
-                <Gift className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <div className="text-xs font-bold uppercase text-amber-300">
-                  Giftcode Quà Tặng Update 5 (+300 Xu)
+          <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border border-amber-400/50 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
+                  <Gift className="w-5 h-5" />
                 </div>
-                <div className="text-xs text-slate-300">
-                  Nhập mã{' '}
-                  <strong className="font-mono-num text-white bg-slate-900 px-2 py-0.5 rounded border border-amber-400/40">
-                    UPDATE 5
-                  </strong>{' '}
-                  tại mục <strong>Credits</strong> để nhận ngay <strong>300 Xu</strong>!
+                <div>
+                  <div className="text-xs font-bold uppercase text-amber-300">
+                    Giftcode Quà Tặng Update 7 (Tổng 600 Xu)
+                  </div>
+                  <div className="text-xs text-slate-300">
+                    Nhập tại mục <strong>Credits</strong> để nhận ngay <strong>300 Xu</strong> mỗi mã!
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={handleCopy}
-                className="px-3 min-h-[38px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Đã chép' : 'Copy mã'}
-              </button>
               <button
                 onClick={() => {
                   soundEngine.playSfx('click');
                   onGoToCredits();
                 }}
-                className="px-3.5 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+                className="px-3.5 min-h-[36px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0"
               >
                 Nhập ngay
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {PUBLIC_UPDATE_CODES.map((entry) => {
+                const isCopied = copiedCode === entry.code;
+                return (
+                  <div
+                    key={entry.code}
+                    className="flex items-center justify-between gap-2 bg-slate-950/70 border border-amber-400/30 rounded-lg px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono-num text-xs sm:text-sm font-bold text-white truncate">
+                        {entry.code}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-amber-300 font-semibold">
+                        +{entry.reward}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleCopy(entry.code)}
+                      className="px-2.5 min-h-[34px] rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1 shrink-0"
+                    >
+                      {isCopied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      {isCopied ? 'Đã chép' : 'Copy'}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

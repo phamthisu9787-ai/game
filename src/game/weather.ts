@@ -125,6 +125,7 @@ export function getElementWeatherMultiplier(element: ElementType, weather: Weath
   if (!enabled) return 1.0;
   const meta = WEATHER_CATALOG[weather];
   if (element === 'fire') return meta.fireMultiplier;
+  if (element === 'water') return weather === 'rain' || weather === 'thunderstorm' ? 1.15 : weather === 'heatwave' ? 0.9 : 1.0;
   if (element === 'ice') return meta.iceMultiplier;
   if (element === 'electric') return meta.electricMultiplier;
   return 1.0;

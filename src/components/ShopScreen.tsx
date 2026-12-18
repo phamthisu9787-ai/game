@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowUpCircle, Coins, ShoppingBag, Shield } from 'lucide-react';
+import { ArrowLeft, ArrowUpCircle, CheckCircle2, Coins, Lock, ShoppingBag, Shield } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
 import {
   ACCESSORIES,
@@ -7,11 +7,15 @@ import {
   getAccessoryUpgradeCost,
   getCharacterLevelScale,
   getCharacterUpgradeCost,
+  getCharacterUpgradeMissionProgress,
+  getExpertWinsForChar,
   hasAffordableAccessory,
   hasAffordableCharacter,
   MAX_ACCESSORY_LEVEL,
   MAX_CHARACTER_LEVEL,
+  REQUIRED_EXPERT_WINS_TO_UNLOCK,
 } from '../game/shopData';
+import { CharacterUpgradeProgress } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
@@ -19,6 +23,8 @@ interface ShopScreenProps {
   coins: number;
   unlockedCharacters: string[];
   characterLevels: Record<string, number>;
+  expertWinsByChar: Record<string, number>;
+  characterUpgradeProgress: Record<string, CharacterUpgradeProgress>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
   equippedP1: string[];
@@ -35,6 +41,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   coins,
   unlockedCharacters,
   characterLevels,
+  expertWinsByChar,
+  characterUpgradeProgress,
   unlockedAccessories,
   accessoryLevels,
   equippedP1,
@@ -53,7 +61,12 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     ...CHARACTERS.filter((c) => c.category === 'shop'),
     ...CHARACTERS.filter((c) => c.category === 'starter'),
   ];
-  const hasAffordableChar = hasAffordableCharacter(coins, unlockedCharacters, CHARACTERS);
+  const hasAffordableChar = hasAffordableCharacter(
+    coins,
+    unlockedCharacters,
+    CHARACTERS,
+    expertWinsByChar
+  );
   const hasAffordableAcc = hasAffordableAccessory(coins, unlockedAccessories);
 
   return (
@@ -144,8 +157,16 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
             const upgradeCost = getCharacterUpgradeCost(char, level);
             const scale = getCharacterLevelScale(owned ? level : 1);
             const nextScale = getCharacterLevelScale(Math.min(MAX_CHARACTER_LEVEL, level + 1));
-            const canAfford = !owned && char.price > 0 && coins >= char.price;
-            const canUpgrade = owned && !isMaxLevel && coins >= upgradeCost;
+            const expertWins = getExpertWinsForChar(expertWinsByChar, char.id);
+            const meetsExpertReq = expertWins >= REQUIRED_EXPERT_WINS_TO_UNLOCK;
+            const upgradeMission = getCharacterUpgradeMissionProgress(
+              char.id,
+              level,
+              characterUpgradeProgress[char.id]
+            );
+            const canAfford = !owned && char.price > 0 && coins >= char.price && meetsExpertReq;
+            const canUpgrade =
+              owned && !isMaxLevel && coins >= upgradeCost && upgradeMission.completed;
 
             return (
               <div
@@ -192,8 +213,77 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     Skills: {char.skills.map((s) => s.name).join(' · ')}
                   </div>
                   {owned && !isMaxLevel && (
-                    <div className="text-[11px] font-mono-num text-emerald-300 pt-0.5">
-                      Lv.{level + 1}: +{Math.round((nextScale.hpMult - 1) * 100)}% HP/DMG · +{Math.round((nextScale.defMult - 1) * 100)}% DEF · +{Math.round((nextScale.spdMult - 1) * 100)}% SPD
+                    <div className="space-y-2 pt-0.5">
+                      <div className="text-[11px] font-mono-num text-emerald-300">
+                        Lv.{level + 1}: +{Math.round((nextScale.hpMult - 1) * 100)}% HP/DMG · +{Math.round((nextScale.defMult - 1) * 100)}% DEF · +{Math.round((nextScale.spdMult - 1) * 100)}% SPD
+                      </div>
+                      {upgradeMission.mission && (
+                        <div className="bg-[#0B0D14] border border-slate-800 rounded-lg px-2.5 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-sky-300 truncate">
+                              NV lên Lv.{level + 1}: {upgradeMission.mission.title}
+                            </span>
+                            <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
+                              Bot Normal+
+                            </span>
+                          </div>
+                          {upgradeMission.rows.map((row) => (
+                            <div key={row.label} className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="flex items-center gap-1.5 text-slate-300 min-w-0 truncate">
+                                {row.done ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                )}
+                                <span className="truncate">{row.label}</span>
+                              </span>
+                              <span
+                                className={`font-mono-num font-bold shrink-0 ${
+                                  row.done ? 'text-emerald-400' : 'text-amber-300'
+                                }`}
+                              >
+                                {row.current.toLocaleString()}/{row.target.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {!owned && char.price > 0 && (
+                    <div className="mt-2 bg-[#0B0D14] border border-slate-800 rounded-lg px-2.5 py-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="flex items-center gap-1.5 text-slate-300 font-medium min-w-0 truncate">
+                          {meetsExpertReq ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            Thắng {char.name} Bot Expert
+                          </span>
+                        </span>
+                        <span
+                          className={`font-mono-num font-bold shrink-0 ${
+                            meetsExpertReq ? 'text-emerald-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {Math.min(REQUIRED_EXPERT_WINS_TO_UNLOCK, expertWins)}/{REQUIRED_EXPERT_WINS_TO_UNLOCK}
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            meetsExpertReq ? 'bg-emerald-500' : 'bg-amber-400'
+                          }`}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              (expertWins / REQUIRED_EXPERT_WINS_TO_UNLOCK) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -210,14 +300,23 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         soundEngine.playSfx('buy');
                         onUpgradeCharacter(char.id);
                       }}
-                      className={`w-full min-h-[44px] rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors ${
+                      className={`w-full min-h-[44px] px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors ${
                         canUpgrade
                           ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                           : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                       }`}
                     >
-                      <ArrowUpCircle className="w-4 h-4" />
-                      Nâng cấp Lv.{level + 1} · {upgradeCost} Coins
+                      {upgradeMission.completed ? (
+                        <>
+                          <ArrowUpCircle className="w-4 h-4 shrink-0" />
+                          Nâng cấp Lv.{level + 1} · {upgradeCost} Coins
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4 shrink-0" />
+                          Hoàn thành NV đặc biệt · {upgradeCost} Coins
+                        </>
+                      )}
                     </button>
                   )
                 ) : (
@@ -227,14 +326,23 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                       soundEngine.playSfx('buy');
                       onBuyCharacter(char.id, char.price);
                     }}
-                    className={`w-full min-h-[44px] rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors ${
+                    className={`w-full min-h-[44px] px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors ${
                       canAfford
                         ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                         : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    <Coins className="w-4 h-4" />
-                    Mua nhân vật · {char.price} Coins
+                    {meetsExpertReq ? (
+                      <>
+                        <Coins className="w-4 h-4 shrink-0" />
+                        Mua nhân vật · {char.price} Coins
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-4 h-4 shrink-0" />
+                        Thắng {Math.min(REQUIRED_EXPERT_WINS_TO_UNLOCK, expertWins)}/{REQUIRED_EXPERT_WINS_TO_UNLOCK} Expert · {char.price} Coins
+                      </>
+                    )}
                   </button>
                 )}
               </div>

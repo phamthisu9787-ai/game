@@ -39,14 +39,9 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'chronos', reason: 'Phân thân gây nhiễu loạn nhịp và bắt chết sau khi Tua Ngược.' },
   ],
   bo_chien_binh: [
-    { targetId: 'titan', reason: 'Bãi Cỏ Trói Chân 4s khóa chết chiến binh chậm chạp (không đỡ, không gây ST).' },
+    { targetId: 'goku', reason: 'Bãi Cỏ Trói Chân 4s khóa chặt bước tốc biến và nhịp nhảy của Khỉ Đột Khổng Lồ.' },
     { targetId: 'baoc', reason: 'Bò Rống xuyên thế càn lướt và Beam Sữa trừng phạt mục tiêu to.' },
-    { targetId: 'mit_to_bit', reason: 'Sóng âm & Beam diện rộng dọn sạch đội quân Minions.' },
-  ],
-  mit_to_bit: [
-    { targetId: 'kensei', reason: 'Đàn Minions & vật phẩm rơi bất ngờ phá thế Phản Đòn Kiếm Đạo.' },
-    { targetId: 'mahoraga', reason: 'Kỹ năng ngẫu nhiên đa dạng khiến bánh xe khó tích lũy thích nghi.' },
-    { targetId: 'doraemon', reason: 'Áp lực quân số áp đảo khả năng phòng thủ đơn mục tiêu.' },
+    { targetId: 'ninja', reason: 'Sóng âm & Beam diện rộng dọn sạch phân thân Ninja.' },
   ],
   mahoraga: [
     { targetId: 'glacius', reason: 'Thích nghi nhanh các đòn Băng Ngưng liên hoàn của Uraume và phản công bằng Sinh Tồn.' },
@@ -56,7 +51,6 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   pyra: [
     { targetId: 'glacius', reason: 'Thuộc tính Lửa áp đảo hoàn toàn Băng Ngưng của Uraume và làm tan vùng hàn khí.' },
     { targetId: 'steve', reason: 'Cầu Lửa & Cột Lửa đánh từ trên cao vượt qua tháp 3 Block và kích nổ TNT.' },
-    { targetId: 'mit_to_bit', reason: 'Cột Lửa & Bùng Nổ Nhiệt Hạch đốt cháy toàn bộ Minions ngay lập tức.' },
     { targetId: 'banana_guy', reason: 'Nhiệt hỏa đốt cháy vỏ chuối và xuyên qua lớp phòng ngự chuối xanh.' },
   ],
   glacius: [
@@ -66,13 +60,8 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   volt: [
     { targetId: 'doraemon', reason: 'Sấm sét dẫn điện mạnh qua thân kim loại của Mèo Máy.' },
-    { targetId: 'titan', reason: 'Áo giáp thép dẫn sét gây sốc điện cực mạnh và bỏ xa về tốc độ.' },
+    { targetId: 'goku', reason: 'Tốc độ sấm sét né ném Platform của Khỉ Đột khổng lồ và dồn sốc điện mục tiêu to.' },
     { targetId: 'chef_bun_bo', reason: 'Tốc độ chớp nhoáng né chảo bay và giật điện qua dụng cụ thép.' },
-  ],
-  titan: [
-    { targetId: 'steve', reason: 'Búa Tạ & Xích Móc Kéo phá giáp, nghiền nát công trình 3 Block dễ dàng.' },
-    { targetId: 'mahoraga', reason: 'Sát thương đơn phát cực đại hạ gục trước khi kịp thích nghi.' },
-    { targetId: 'kensei', reason: 'Vũ khí hạng nặng xuyên 40% Block và đè bẹp thế thủ kiếm.' },
   ],
   seraphina: [
     { targetId: 'pyra', reason: 'Thánh Địa hồi phục liên tục vô hiệu hóa sát thương thiêu đốt.' },
@@ -94,15 +83,16 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'mahoraga', reason: 'Ngưng Đọng Thời Gian & Tua Ngược làm rối loạn nhịp thích nghi.' },
     { targetId: 'gojo', reason: 'Vòng Ma Pháp Ngưng Đọng vượt qua khoảng cách vô hạn của Vô Hạ Hạn.' },
     { targetId: 'seraphina', reason: 'Ngưng Đọng Thời Gian cắt ngang hồi máu và dồn sát thương phép.' },
+    { targetId: 'binh_tubi', reason: 'Ngưng Đọng Thời Gian cắt đứt combo nhảy laser và Tua Ngược hóa giải pha tự nổ.' },
   ],
   kensei: [
-    { targetId: 'gojo', reason: 'Kiếm ý chém đứt không gian và Phản Đòn bắt bài Hách lao tới.' },
-    { targetId: 'sukuna', reason: 'Phản Đòn Kiếm Đạo bắt chết các pha lao tới và Hắc Thiểm trên thân hình máu giấy.' },
-    { targetId: 'megumi', reason: 'Phản Đòn Kiếm Đạo chặt đứt đòn kéo Hàm Mô và dứt điểm khi Megumi vừa trồi lên.' },
+    { targetId: 'gojo', reason: 'Hơi Thở Mặt Trời áp sát liên hoàn và Huyễn Nhật Hồng phản công khi bị ép góc.' },
+    { targetId: 'sukuna', reason: 'Huyễn Nhật Hồng tốc biến ra sau lưng phản kích Trảm & Viêm Vũ thiêu đốt tầm gần.' },
+    { targetId: 'glacius', reason: 'Hơi Thở Mặt Trời khắc chế Băng Sương và Luyện Ngục Rồng Lửa truy đuổi Uraume.' },
   ],
   chef_bun_bo: [
     { targetId: 'xi_beo', reason: 'Ớt hiểm tăng sát thương khắc chế hoàn toàn lối đánh hồi máu dai dẳng của Xị Béo.' },
-    { targetId: 'kensei', reason: 'Chảo Boomerang đánh trúng từ phía sau phá thế Phản Đòn Kiếm Đạo.' },
+    { targetId: 'kensei', reason: 'Chảo Boomerang đánh trúng từ phía sau làm Tanjiro khó giữ thế áp sát.' },
     { targetId: 'graviton', reason: 'Mưa Xúc Xích dội từ đỉnh màn hình áp đảo không gian của Graviton.' },
   ],
   steve: [
@@ -120,26 +110,42 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'ninja', reason: 'Hắc Thiểm lướt sau lưng & Counter bắt chết các pha ám sát của Ninja.' },
     { targetId: 'megumi', reason: 'Nguyền Vương áp đảo hoàn toàn Thập Chủng Ảnh và dồn chết trước khi mở Chimera Shadow Garden.' },
     { targetId: 'chronos', reason: 'Counter & Hắc Thiểm 100% Chí Mạng trừng phạt Dr. Strange ngay khi hết Tua Ngược.' },
+    { targetId: 'binh_tubi', reason: 'Counter bắt chết pha ẩn thân đánh sau lưng và áp sát trừng phạt tầm bắn Laser.' },
   ],
   megumi: [
-    { targetId: 'mit_to_bit', reason: 'Đàn Thoát Thỏ & Chim Điện Nue quét sạch đội quân Minions và lẩn bóng áp sát.' },
     { targetId: 'baoc', reason: 'Độn Bóng Địa Hạ né Lăn Lông Lốc và dùng Hàm Mô kéo BảoC vào thế bất lợi.' },
     { targetId: 'goat', reason: 'Đàn Thoát Thỏ và Chim Điện Nue truy đuổi sát sao tốc độ di chuyển của Sơn Dương.' },
+    { targetId: 'goku', reason: 'Độn Bóng Địa Hạ né được cú đập Khỉ Đột và khóa nhịp tốc biến bằng Hàm Mô.' },
   ],
   xi_beo: [
     { targetId: 'ninja', reason: 'Nhảy Đè & Xả Rắm tự động ngắm sau lưng lột sạch phân thân lẫn tàng hình.' },
     { targetId: 'volt', reason: 'Thể lực dồi dào chịu sốc điện tốt, Võ Mồm & Ngộ Độc cắt đứt tốc độ Kashimo.' },
-    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Thánh Nữ ra khỏi Thánh Địa hồi máu.' },
+    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Hana ra khỏi Thánh Địa hồi máu.' },
   ],
   goat: [
     { targetId: 'bo_chien_binh', reason: 'Chuyên ăn sạch Bãi Cỏ của Bò Chiến Binh để hồi máu ngược lại cực mạnh.' },
-    { targetId: 'titan', reason: 'Cơ động áp đảo né Búa Tạ và húc đẩy lùi Titan cồng kềnh ra rìa đấu trường.' },
     { targetId: 'graviton', reason: 'Sơn Dương Húc bật văng khỏi trường trọng lực và hồi máu bền bỉ.' },
+    { targetId: 'binh_tubi', reason: 'Cơ động áp đảo lao húc cắt ngang nhịp nhảy bắn Laser của Bình Tubi.' },
   ],
   banana_guy: [
     { targetId: 'baoc', reason: 'Vỏ Chuối ngáng chân pha Lăn Lông Lốc và Giáp Vỏ Chuối phản choáng đòn cận chiến.' },
-    { targetId: 'titan', reason: 'Chuối Xanh giảm 70% sát thương Búa Tạ và Laser Sữa Chuối Lắc cấu rỉa mục tiêu chậm.' },
-    { targetId: 'kensei', reason: 'Vỏ Chuối & Laser Sữa Chuối Lắc phá thế Phản Đòn Kiếm Đạo dễ dàng.' },
+    { targetId: 'kensei', reason: 'Vỏ Chuối & Laser Sữa Chuối Lắc làm gián đoạn chuỗi Sinh Sinh Lưu Chuyển của Tanjiro.' },
+    { targetId: 'mahoraga', reason: 'Chuối Xanh giảm 70% sát thương thích nghi và bẫy vỏ chuối ngáng chân.' },
+  ],
+  binh_tubi: [
+    { targetId: 'boomer', reason: 'Độ bật nhảy siêu cao và Laser Đỏ xuyên map trừng phạt mưa tên lửa & bẫy mìn.' },
+    { targetId: 'bo_chien_binh', reason: 'Sóng xung kích full map và combo nhảy Laser auto-aim phá thế tụ Beam Sữa.' },
+    { targetId: 'xi_beo', reason: 'Laser Đỏ xuyên tầm xa và Nộ Chiêu 3 gây Ngủ không hồi máu khắc chế hồi phục của Xị Béo.' },
+  ],
+  chou: [
+    { targetId: 'seraphina', reason: 'Thường Dạ Cô Nguyệt Vô Gian bắn 8 hướng và 32 trăng mini khống chế hoàn toàn bầu trời.' },
+    { targetId: 'kensei', reason: 'Thanh kiếm dài ở dạng Quái Vật vượt trội tầm chém của Tanjiro và áp đảo bằng trăng khuyết.' },
+    { targetId: 'goku', reason: 'Kiếm dài dạng Quái Vật và mưa 32 trăng khuyết kiểm soát tầm nhảy đập của Khỉ Đột.' },
+  ],
+  goku: [
+    { targetId: 'steve', reason: 'Tốc biến đấm phá Block & Khỉ Đột ném thẳng Platform nghiền nát tháp 3 Block của Steve.' },
+    { targetId: 'doraemon', reason: 'Tốc biến ra sau lưng né Áo Choàng A Lê Hấp và Khỉ Đột đập nát phòng tuyến tầm xa.' },
+    { targetId: 'mahoraga', reason: 'Máu càng thấp sát thương càng to cùng chuỗi 3 pha tốc biến Choáng hạ gục trước khi thích nghi.' },
   ],
 };
 

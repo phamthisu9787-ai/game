@@ -3,6 +3,7 @@ import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink 
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
+import { GiftCodeEntry, socialClient } from '../game/socialClient';
 import { PlayerStats, WeatherType } from '../game/types';
 
 interface StatsScreenProps {
@@ -97,43 +98,130 @@ interface CreditsScreenProps {
   redeemedCodes: string[];
   onAddCoins: (amount: number) => void;
   onRedeemCode: (code: string, reward: number) => void;
+  onUnlockAllCharacters?: (code: string) => void;
+  onOpenAdmin?: () => void;
+  onRedeemCustomGiftCode?: (gift: GiftCodeEntry) => void;
   onBack: () => void;
 }
+
+const CUSTOM_CODE_REGEX = /^[A-Z0-9_-]{3,32}$/;
 
 export const CreditsScreen: React.FC<CreditsScreenProps> = ({
   coins,
   redeemedCodes,
   onAddCoins,
   onRedeemCode,
+  onUnlockAllCharacters,
+  onOpenAdmin,
+  onRedeemCustomGiftCode,
   onBack,
 }) => {
   const [codeInput, setCodeInput] = useState('');
+  const [submittingCode, setSubmittingCode] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const handleSubmitCode = (e: React.FormEvent) => {
+  const handleSubmitCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingCode) return;
     const raw = codeInput.trim();
     const upper = raw.toUpperCase();
-    if (raw === 'minhdz') {
+    if (!raw) return;
+
+    if (raw === 'taodz') {
+      soundEngine.unlock();
+      setSubmittingCode(true);
+      const res = await socialClient.unlockAdmin('taodz');
+      setSubmittingCode(false);
+      if (res.ok) {
+        soundEngine.playSfx('buy');
+        setCodeInput('');
+        setFeedback({ ok: true, text: 'Đã mở khóa Trang Quản Trị Admin!' });
+        onOpenAdmin?.();
+      } else {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: res.error || 'Không thể mở Admin.' });
+      }
+      return;
+    }
+
+    if (raw === 'LInXJXcV1NMJlMnT') {
+      soundEngine.unlock();
+      if (redeemedCodes.includes('LInXJXcV1NMJlMnT')) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã này đã được sử dụng!' });
+        return;
+      }
+      soundEngine.playSfx('buy');
+      onUnlockAllCharacters?.('LInXJXcV1NMJlMnT');
+      setCodeInput('');
+      setFeedback({ ok: true, text: 'Mở khóa toàn bộ nhân vật!' });
+    } else if (raw === 'minhdz') {
       soundEngine.unlock();
       soundEngine.playSfx('buy');
       onAddCoins(10000);
       setCodeInput('');
       setFeedback({ ok: true, text: '+10,000 Coins!' });
-    } else if (upper === 'UPDATE 5') {
+    } else if (upper === 'TAMBIETTITANVAMRBIT' || upper === 'UPDATE7VUIVE') {
       soundEngine.unlock();
-      if (redeemedCodes.includes('UPDATE 5')) {
+      if (redeemedCodes.includes(upper)) {
         soundEngine.playSfx('click');
-        setFeedback({ ok: false, text: 'Mã UPDATE 5 đã được sử dụng!' });
+        setFeedback({ ok: false, text: `Mã ${upper} đã được sử dụng!` });
         return;
       }
       soundEngine.playSfx('buy');
-      onRedeemCode('UPDATE 5', 300);
+      onRedeemCode(upper, 300);
       setCodeInput('');
-      setFeedback({ ok: true, text: '+300 Xu (UPDATE 5)!' });
+      setFeedback({ ok: true, text: `+300 Xu (${upper})!` });
+    } else if (upper === 'UDP6') {
+      soundEngine.unlock();
+      if (redeemedCodes.includes('UDP6')) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã UDP6 đã được sử dụng!' });
+        return;
+      }
+      soundEngine.playSfx('buy');
+      onRedeemCode('UDP6', 300);
+      setCodeInput('');
+      setFeedback({ ok: true, text: '+300 Xu (UDP6)!' });
     } else {
-      soundEngine.playSfx('click');
-      setFeedback({ ok: false, text: 'Mã không đúng!' });
+      soundEngine.unlock();
+      if (!CUSTOM_CODE_REGEX.test(upper)) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã không đúng!' });
+        return;
+      }
+      if (redeemedCodes.includes(upper)) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: `Mã ${upper} đã được sử dụng!` });
+        return;
+      }
+      setSubmittingCode(true);
+      const res = await socialClient.redeemGiftCode(upper);
+      setSubmittingCode(false);
+      if (res.ok && res.giftCode) {
+        soundEngine.playSfx('buy');
+        onRedeemCustomGiftCode?.(res.giftCode);
+        setCodeInput('');
+        const parts: string[] = [];
+        if (res.giftCode.coins > 0) parts.push(`+${res.giftCode.coins.toLocaleString()} Xu`);
+        if (res.giftCode.unlockCharacters.includes('all')) {
+          parts.push('Mở khóa toàn bộ nhân vật');
+        } else if (res.giftCode.unlockCharacters.length > 0) {
+          parts.push(`Mở khóa ${res.giftCode.unlockCharacters.length} nhân vật`);
+        }
+        if (res.giftCode.unlockAccessories.includes('all')) {
+          parts.push('Mở khóa toàn bộ phụ kiện');
+        } else if (res.giftCode.unlockAccessories.length > 0) {
+          parts.push(`Mở khóa ${res.giftCode.unlockAccessories.length} phụ kiện`);
+        }
+        setFeedback({
+          ok: true,
+          text: parts.length > 0 ? `${parts.join(' · ')}!` : 'Nhận mã thành công!',
+        });
+      } else {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: res.error || 'Mã không đúng!' });
+      }
     }
   };
 
@@ -241,14 +329,15 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
               setCodeInput(e.target.value);
               if (feedback) setFeedback(null);
             }}
-            placeholder="Nhập mã (vd: UPDATE 5)..."
+            placeholder="Nhập mã (vd: UPDATE7VUIVE)..."
             className="flex-1 sm:flex-none sm:w-52 min-h-[42px] px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-base sm:text-xs text-white placeholder:text-slate-500"
           />
           <button
             type="submit"
-            className="px-4 min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors"
+            disabled={submittingCode}
+            className="px-4 min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-xs transition-colors"
           >
-            Nhận
+            {submittingCode ? '...' : 'Nhận'}
           </button>
           {feedback && (
             <span

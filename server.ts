@@ -5,6 +5,8 @@ import fs from 'fs';
 import path from 'path';
 import { Server } from 'socket.io';
 import type { Socket } from 'socket.io';
+import { loadDb } from './server/db';
+import { getPresenceStats, setupSocial } from './server/social';
 
 type WeatherType =
   | 'sunny'
@@ -83,7 +85,7 @@ interface RoomInternal {
   lastSnapshot: unknown | null;
 }
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT) || 25600;
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 const RECONNECT_GRACE_MS = 20 * 1000;
 
@@ -92,12 +94,10 @@ const ALLOWED_CHARS = new Set([
   'baoc',
   'ninja',
   'bo_chien_binh',
-  'mit_to_bit',
   'mahoraga',
   'pyra',
   'glacius',
   'volt',
-  'titan',
   'seraphina',
   'graviton',
   'boomer',
@@ -111,6 +111,9 @@ const ALLOWED_CHARS = new Set([
   'xi_beo',
   'goat',
   'banana_guy',
+  'binh_tubi',
+  'chou',
+  'goku',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -561,6 +564,8 @@ function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string }
 }
 
 async function startServer() {
+  loadDb();
+
   const app = express();
   app.use(express.json({ limit: '16kb' }));
 
@@ -572,8 +577,30 @@ async function startServer() {
     maxHttpBufferSize: 512 * 1024,
   });
 
+  setupSocial(io, {
+    getRoomInfo: (socketId) => {
+      const membership = socketToRoom.get(socketId);
+      if (!membership) return null;
+      const room = rooms.get(membership.code);
+      if (!room) return null;
+      return {
+        code: room.code,
+        roomName: room.roomName,
+        status: room.status,
+        memberCount: 1 + room.members.length,
+        maxPlayers: room.maxPlayers,
+      };
+    },
+  });
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, activeRooms: rooms.size });
+    const stats = getPresenceStats();
+    res.json({
+      ok: true,
+      activeRooms: rooms.size,
+      online: stats.online,
+      accounts: stats.accounts,
+    });
   });
 
   io.on('connection', (socket) => {
@@ -1305,7 +1332,8 @@ async function startServer() {
     }
   }, 30000);
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isDev = process.argv.includes('--dev');
+  if (isDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

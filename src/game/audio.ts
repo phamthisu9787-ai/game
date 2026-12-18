@@ -83,7 +83,8 @@ class SoundEngine {
     if (track === 'none' || !this.soundEnabled) return;
 
     this.stepIndex = 0;
-    const tempoMs = track === 'battle' ? 140 : track === 'shop' ? 185 : 220;
+    // "Young Girl A" (siinamota) ~130 BPM -> 16th-note step ≈ 115ms
+    const tempoMs = track === 'battle' ? 115 : track === 'shop' ? 132 : 120;
 
     this.musicTimer = window.setInterval(() => {
       if (!this.soundEnabled || !this.ctx || this.ctx.state !== 'running') return;
@@ -105,43 +106,128 @@ class SoundEngine {
     }
   }
 
+  private noteFreq(note: string): number {
+    const semitones: Record<string, number> = {
+      C: 0,
+      'C#': 1,
+      Db: 1,
+      D: 2,
+      'D#': 3,
+      Eb: 3,
+      E: 4,
+      'E#': 5,
+      F: 5,
+      'F#': 6,
+      Gb: 6,
+      G: 7,
+      'G#': 8,
+      Ab: 8,
+      A: 9,
+      'A#': 10,
+      Bb: 10,
+      B: 11,
+    };
+    const match = /^([A-G][#b]?)(-?\d)$/.exec(note);
+    if (!match) return 0;
+    const semi = semitones[match[1]];
+    const oct = Number(match[2]);
+    if (semi === undefined || !Number.isFinite(oct)) return 0;
+    const midi = (oct + 1) * 12 + semi;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
   private tickMusic(track: MusicTrack, step: number): void {
     if (!this.ctx || !this.musicGain) return;
     const now = this.ctx.currentTime;
 
-    if (track === 'menu') {
-      const bassNotes = [110, 110, 130.81, 146.83, 110, 110, 164.81, 146.83];
-      const leadNotes = [440, 0, 523.25, 493.88, 440, 0, 659.25, 587.33];
-      const b = bassNotes[step % bassNotes.length];
-      const l = leadNotes[step % leadNotes.length];
-      this.playMusicTone(b, 'sawtooth', 0.16, 0.18, now);
-      if (l > 0 && step % 2 === 0) {
-        this.playMusicTone(l, 'triangle', 0.12, 0.25, now);
+    // 8-bit chiptune arrangement of "Young Girl A" (siinamota, ~130 BPM, F# minor)
+    // 8 bars x 16 steps = 128 sixteenth-note steps
+    const totalSteps = 128;
+    const s = step % totalSteps;
+    const bar = Math.floor(s / 16);
+    const beatStep = s % 16;
+
+    // Main 8-bit lead melody (F# minor: Dmaj7 -> C#7 -> F#m7 -> E/A | Dmaj7 -> C#7 -> F#m7 -> Bm7/C#7)
+    const melodyBars: string[][] = [
+      ['F#5', '.', 'C#5', 'D5', 'C#5', '.', 'A4', '.', 'F#5', '.', 'E5', 'D5', 'C#5', '.', 'B4', 'A4'],
+      ['G#4', '.', 'C#5', 'B4', 'A4', '.', 'G#4', '.', 'F#4', 'G#4', 'A4', 'B4', 'C#5', '.', 'G#4', '.'],
+      ['A4', '.', 'C#5', 'E5', 'F#5', '.', 'E5', 'C#5', 'A4', '.', 'B4', 'C#5', 'B4', 'A4', 'F#4', '.'],
+      ['B4', '.', 'E5', 'D5', 'C#5', '.', 'B4', '.', 'C#5', 'E5', 'F#5', '.', 'E5', 'C#5', 'B4', '.'],
+      ['F#5', 'F#5', 'E5', 'D5', 'C#5', '.', 'A4', 'B4', 'C#5', 'D5', 'C#5', 'B4', 'A4', '.', 'F#4', '.'],
+      ['G#5', 'G#5', 'F#5', 'E#5', 'C#5', '.', 'G#4', 'A4', 'B4', 'C#5', 'B4', 'A4', 'G#4', '.', 'C#5', '.'],
+      ['A5', 'A5', 'G#5', 'F#5', 'E5', '.', 'C#5', 'E5', 'F#5', 'E5', 'C#5', 'B4', 'A4', '.', 'F#4', 'A4'],
+      ['D5', '.', 'E5', 'F#5', 'E5', '.', 'D5', 'C#5', 'B4', 'C#5', 'D5', 'E5', 'F#5', '.', 'G#5', '.'],
+    ];
+
+    const chordArps: string[][] = [
+      ['D4', 'F#4', 'A4', 'C#5'],
+      ['C#4', 'E#4', 'G#4', 'B4'],
+      ['F#4', 'A4', 'C#5', 'E5'],
+      ['E4', 'G#4', 'B4', 'C#5'],
+      ['D4', 'F#4', 'A4', 'C#5'],
+      ['C#4', 'E#4', 'G#4', 'B4'],
+      ['F#4', 'A4', 'C#5', 'E5'],
+      ['B3', 'D4', 'F#4', 'C#5'],
+    ];
+
+    const bassRoots = ['D2', 'C#2', 'F#2', 'E2', 'D2', 'C#2', 'F#2', 'B2'];
+    const leadNote = melodyBars[bar][beatStep];
+    const arpNote = chordArps[bar][beatStep % 4];
+    const rootFreq = this.noteFreq(bassRoots[bar]);
+
+    // 1. 8-bit Lead channel (crisp square wave)
+    if (leadNote !== '.') {
+      const f = this.noteFreq(leadNote);
+      if (f > 0) {
+        const leadType: OscillatorType = track === 'shop' ? 'triangle' : 'square';
+        const leadVol = track === 'battle' ? 0.14 : track === 'menu' ? 0.11 : 0.12;
+        const leadDur = track === 'battle' ? 0.105 : 0.12;
+        this.playChipTone(f, leadType, leadVol, leadDur, now);
       }
-    } else if (track === 'battle') {
-      const bass = [98, 98, 116.54, 130.81, 98, 146.83, 130.81, 116.54];
-      const lead = [392, 466.16, 523.25, 392, 587.33, 523.25, 466.16, 659.25];
-      this.playMusicTone(bass[step % bass.length], 'sawtooth', 0.2, 0.11, now);
-      if (step % 2 === 0) {
-        this.playMusicTone(lead[(step / 2) % lead.length], 'square', 0.08, 0.1, now);
+    }
+
+    // 2. 8-bit Broken-chord Arpeggio channel (pulse counter-rhythm)
+    const arpFreq = this.noteFreq(arpNote);
+    if (arpFreq > 0 && (track !== 'shop' || beatStep % 2 === 0)) {
+      const arpVol = track === 'battle' ? 0.055 : 0.042;
+      this.playChipTone(arpFreq, 'square', arpVol, 0.085, now);
+    }
+
+    // 3. 8-bit Octave Triangle Bassline
+    if (rootFreq > 0 && (track !== 'shop' || beatStep % 4 === 0)) {
+      const isOctaveBounce = beatStep % 4 === 2;
+      const bassFreq = isOctaveBounce ? rootFreq * 2 : rootFreq;
+      if (beatStep % 2 === 0) {
+        const bassVol = track === 'battle' ? 0.2 : 0.15;
+        this.playChipTone(bassFreq, 'triangle', bassVol, 0.11, now);
       }
-      // Kick/hihat pulse
-      if (step % 4 === 0) {
+    }
+
+    // 4. 8-bit Drum channel (Kick + Noise Snare + Closed Hi-Hat)
+    if (track === 'battle') {
+      if (beatStep === 0 || beatStep === 6 || beatStep === 8 || beatStep === 14) {
         this.playDrumKick(now);
-      } else if (step % 2 === 1) {
-        this.playHiHat(now);
       }
-    } else if (track === 'shop') {
-      const chords = [261.63, 329.63, 392.0, 493.88, 293.66, 349.23, 440.0, 523.25];
-      const note = chords[step % chords.length];
-      this.playMusicTone(note, 'sine', 0.15, 0.22, now);
-      if (step % 4 === 0) {
-        this.playMusicTone(note * 0.5, 'triangle', 0.18, 0.3, now);
+      if (beatStep === 4 || beatStep === 12) {
+        this.playChipSnare(now, 0.12);
+      } else if (beatStep % 2 === 1) {
+        this.playHiHat(now, 0.038);
       }
+    } else if (track === 'menu') {
+      if (beatStep === 0 || beatStep === 8) {
+        this.playDrumKick(now);
+      }
+      if (beatStep === 4 || beatStep === 12) {
+        this.playChipSnare(now, 0.075);
+      } else if (beatStep % 4 === 2) {
+        this.playHiHat(now, 0.024);
+      }
+    } else if (track === 'shop' && beatStep % 4 === 0) {
+      this.playHiHat(now, 0.015);
     }
   }
 
-  private playMusicTone(
+  private playChipTone(
     freq: number,
     type: OscillatorType,
     vol: number,
@@ -154,41 +240,83 @@ class SoundEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, startTime);
     gain.gain.setValueAtTime(0.001, startTime);
-    gain.gain.linearRampToValueAtTime(vol, startTime + 0.015);
+    gain.gain.linearRampToValueAtTime(vol, startTime + 0.004);
+    gain.gain.setValueAtTime(vol * 0.88, startTime + dur * 0.55);
     gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
     osc.connect(gain);
     gain.connect(this.musicGain);
     osc.start(startTime);
-    osc.stop(startTime + dur + 0.02);
+    osc.stop(startTime + dur + 0.015);
+  }
+
+  private getNoiseBuffer(dur: number): AudioBuffer | null {
+    if (!this.ctx) return null;
+    const bufSize = Math.max(64, Math.floor(this.ctx.sampleRate * Math.max(0.02, dur)));
+    const cacheKey = `${this.ctx.sampleRate}_${bufSize}`;
+    let buffer = this.noiseBufferCache.get(cacheKey);
+    if (!buffer) {
+      buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      if (this.noiseBufferCache.size > 16) {
+        this.noiseBufferCache.clear();
+      }
+      this.noiseBufferCache.set(cacheKey, buffer);
+    }
+    return buffer;
   }
 
   private playDrumKick(startTime: number): void {
     if (!this.ctx || !this.musicGain) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, startTime);
-    osc.frequency.exponentialRampToValueAtTime(38, startTime + 0.1);
-    gain.gain.setValueAtTime(0.35, startTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.11);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(155, startTime);
+    osc.frequency.exponentialRampToValueAtTime(42, startTime + 0.09);
+    gain.gain.setValueAtTime(0.32, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.1);
     osc.connect(gain);
     gain.connect(this.musicGain);
     osc.start(startTime);
-    osc.stop(startTime + 0.12);
+    osc.stop(startTime + 0.11);
   }
 
-  private playHiHat(startTime: number): void {
+  private playChipSnare(startTime: number, vol = 0.11): void {
     if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
+    const buffer = this.getNoiseBuffer(0.09);
+    if (!buffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2100;
     const gain = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(6200, startTime);
-    gain.gain.setValueAtTime(0.04, startTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.035);
-    osc.connect(gain);
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.085);
+    src.connect(filter);
+    filter.connect(gain);
     gain.connect(this.musicGain);
-    osc.start(startTime);
-    osc.stop(startTime + 0.04);
+    src.start(startTime);
+  }
+
+  private playHiHat(startTime: number, vol = 0.035): void {
+    if (!this.ctx || !this.musicGain) return;
+    const buffer = this.getNoiseBuffer(0.035);
+    if (!buffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 6500;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.032);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    src.start(startTime);
   }
 
   public playSfx(

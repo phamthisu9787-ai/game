@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Calendar, CalendarRange, Check, Coins, Gift } from 'lucide-react';
+import { ArrowLeft, Calendar, CalendarRange, Check, Coins, Gift, Zap } from 'lucide-react';
 import {
   getDailyMissions,
   getWeeklyMissions,
@@ -12,6 +12,7 @@ import { MissionFrequency, MissionState } from '../game/types';
 interface MissionsScreenProps {
   coins: number;
   missions: MissionState;
+  x2CoinBoost?: boolean;
   onClaimMission: (missionId: string, frequency: MissionFrequency) => void;
   onClaimAll: (frequency: MissionFrequency) => void;
   onBack: () => void;
@@ -22,10 +23,12 @@ type MissionFilter = 'all' | 'claimable' | 'active' | 'claimed';
 export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   coins,
   missions,
+  x2CoinBoost = false,
   onClaimMission,
   onClaimAll,
   onBack,
 }) => {
+  const coinMult = x2CoinBoost ? 2 : 1;
   const [tab, setTab] = useState<MissionFrequency>('daily');
   const [filter, setFilter] = useState<MissionFilter>('all');
   const synced = syncMissionPeriods(missions);
@@ -91,16 +94,24 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               Missions ({dailyList.length + weeklyList.length})
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-              Xoay vòng từ {MISSION_TYPE_POOL.length} nhiệm vụ · Thưởng 10–100 Xu (Bot Normal+)
+              Xoay vòng từ {MISSION_TYPE_POOL.length} nhiệm vụ · Ngày 28–95 Xu · Tuần 115–400 Xu (Bot Normal+)
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824] border border-slate-800 rounded-lg shrink-0">
-          <Coins className="w-4 h-4 text-amber-400" />
-          <span className="font-mono-num text-sm sm:text-base font-bold text-amber-300">
-            {coins.toLocaleString()}
-          </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {x2CoinBoost && (
+            <div className="flex items-center gap-1 px-3 min-h-[44px] bg-emerald-500/15 border border-emerald-400/50 rounded-lg text-emerald-300 text-xs font-mono-num font-bold">
+              <Zap className="w-3.5 h-3.5" />
+              x2 COIN BOOST
+            </div>
+          )}
+          <div className="flex items-center gap-2 px-3.5 min-h-[44px] bg-[#141824] border border-slate-800 rounded-lg shrink-0">
+            <Coins className="w-4 h-4 text-amber-400" />
+            <span className="font-mono-num text-sm sm:text-base font-bold text-amber-300">
+              {coins.toLocaleString()}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -229,7 +240,10 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                     </div>
                     <div className="flex items-center gap-1 font-mono-num text-sm font-bold text-amber-400 shrink-0 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
                       <Coins className="w-3.5 h-3.5" />
-                      +{mission.reward}
+                      +{mission.reward * coinMult}
+                      {x2CoinBoost && (
+                        <span className="text-[10px] text-emerald-400 ml-0.5">(x2)</span>
+                      )}
                     </div>
                   </div>
 
@@ -270,7 +284,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                       className="w-full min-h-[42px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Gift className="w-3.5 h-3.5" />
-                      Nhận +{mission.reward} Xu
+                      Nhận +{mission.reward * coinMult} Xu
                     </button>
                   ) : (
                     <div className="w-full min-h-[40px] px-3 rounded-lg bg-[#0F131F] border border-slate-800 text-slate-500 text-xs font-semibold flex items-center justify-center">

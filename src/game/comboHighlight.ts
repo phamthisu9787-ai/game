@@ -336,6 +336,7 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     poisonTimer: nf.poisonTimer || 0,
     poisonDps: 0,
     sleepTimer: nf.sleepTimer || 0,
+    sleepNoHeal: Boolean(nf.sleepNoHeal),
     antiHealTimer: nf.antiHealTimer || 0,
     antiHealFactor: nf.antiHealFactor || 0,
     freezeTimer: nf.freezeTimer,
@@ -364,6 +365,8 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
           tickAccum: 0,
           color: nf.activeBeam.color,
           skillId: nf.activeBeam.skillId || 'bo_milk_beam',
+          mode: nf.activeBeam.mode,
+          aimAngle: nf.activeBeam.aimAngle,
         }
       : null,
     copiedSkill: null,
@@ -424,6 +427,43 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     strangeIllusionTick: 0,
     strangeIllusionCastId: 0,
     strangeSuspendedTimer: 0,
+    binhAnalyzeHits: nf.binhAnalyzeHits || 0,
+    binhReflectCooldown: 0,
+    binhReflectedSkillId: null,
+    binhReflectedSkillName: nf.binhReflectedSkillName ?? null,
+    binhJumpLaserReady: false,
+    binhAmbushTimer: 0,
+    binhAmbushCastId: 0,
+    freezeEndSlowDuration: 0,
+    flyTimer: nf.flyTimer || 0,
+    hanaHealAuraTimer: nf.hanaHealAuraTimer || 0,
+    kashimoOrbTimer: nf.kashimoOrbTimer || 0,
+    kashimoOrbTick: 0,
+    kashimoOrbCastId: 0,
+    kashimoOrbTargetX: nf.kashimoOrbTargetX || 0,
+    kashimoOrbTargetY: nf.kashimoOrbTargetY || 0,
+    kashimoStormTimer: nf.kashimoStormTimer || 0,
+    kashimoStormTick: 0,
+    kashimoStormCastId: 0,
+    kashimoBasicHits: 0,
+    hanaFlyBanTimer: 0,
+    tanjiroCounterTimer: 0,
+    tanjiroFlowTimer: 0,
+    tanjiroFlowTick: 0,
+    tanjiroFlowStep: 0,
+    tanjiroFlowCastId: 0,
+    tanjiroViemVuRemaining: 0,
+    tanjiroViemVuTimer: 0,
+    tanjiroViemVuTick: 0,
+    tanjiroViemVuCastId: 0,
+    gokuComboTimer: 0,
+    gokuComboTick: 0,
+    gokuComboStep: 0,
+    gokuComboCastId: 0,
+    gokuSlamKind: null,
+    gokuSlamTimer: 0,
+    gokuSlamTriggered: false,
+    gokuSlamCastId: 0,
     roundsWon: nf.roundsWon,
     damageDealt: nf.damageDealt,
     maxCombo: nf.maxCombo,
@@ -504,6 +544,7 @@ export function applyReplayFrameToEntities(
     f.burnTimer = nf.burnTimer;
     f.poisonTimer = nf.poisonTimer || 0;
     f.sleepTimer = nf.sleepTimer || 0;
+    f.sleepNoHeal = Boolean(nf.sleepNoHeal);
     f.antiHealTimer = nf.antiHealTimer || 0;
     f.antiHealFactor = nf.antiHealFactor || 0;
     f.freezeTimer = nf.freezeTimer;
@@ -535,6 +576,14 @@ export function applyReplayFrameToEntities(
     f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
     f.strangeIllusionTeleportStep = nf.strangeIllusion?.teleportStep ?? -1;
     f.milkCharge = nf.milkCharge;
+    f.binhAnalyzeHits = nf.binhAnalyzeHits || 0;
+    f.binhReflectedSkillName = nf.binhReflectedSkillName ?? null;
+    f.flyTimer = nf.flyTimer || 0;
+    f.hanaHealAuraTimer = nf.hanaHealAuraTimer || 0;
+    f.kashimoOrbTimer = nf.kashimoOrbTimer || 0;
+    f.kashimoOrbTargetX = nf.kashimoOrbTargetX || 0;
+    f.kashimoOrbTargetY = nf.kashimoOrbTargetY || 0;
+    f.kashimoStormTimer = nf.kashimoStormTimer || 0;
     f.activeBeam = nf.activeBeam
       ? {
           timer: nf.activeBeam.timer,
@@ -546,6 +595,8 @@ export function applyReplayFrameToEntities(
           tickAccum: 0,
           color: nf.activeBeam.color,
           skillId: nf.activeBeam.skillId || 'bo_milk_beam',
+          mode: nf.activeBeam.mode,
+          aimAngle: nf.activeBeam.aimAngle,
         }
       : null;
     f.roundsWon = nf.roundsWon;
@@ -585,6 +636,7 @@ export function applyReplayFrameToEntities(
       tickTimer: 0,
       damagePerTick: 0,
       color: nz.color,
+      isUltimate: nz.isUltimate,
     });
   }
 

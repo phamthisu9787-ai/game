@@ -90,7 +90,6 @@ export const STARTER_CHARACTER_IDS = [
   'baoc',
   'ninja',
   'bo_chien_binh',
-  'mit_to_bit',
   'mahoraga',
   'steve',
 ];
@@ -113,9 +112,18 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalCrits: 0,
     totalCoinsEarned: 0,
     unlockedAchievements: [],
+    expertWinsByChar: {},
+    expertWins: 0,
+    bossExpertWins: 0,
+    characterUpgradeProgress: {},
   },
   missions: createInitialMissionState(),
   redeemedCodes: [],
+  dailyWheel: {
+    lastSpinDate: '',
+    totalSpins: 0,
+    history: [],
+  },
 };
 
 export function loadSaveData(): SaveData {
@@ -125,7 +133,12 @@ export function loadSaveData(): SaveData {
     const parsed = JSON.parse(raw) as Partial<SaveData>;
 
     const unlockedChars = Array.from(
-      new Set([...STARTER_CHARACTER_IDS, ...(parsed.unlockedCharacters || [])])
+      new Set([
+        ...STARTER_CHARACTER_IDS,
+        ...((parsed.unlockedCharacters || []).filter(
+          (id) => id !== 'mit_to_bit' && id !== 'titan'
+        )),
+      ])
     );
 
     const unlockedAccs = Array.isArray(parsed.unlockedAccessories)
@@ -241,11 +254,69 @@ export function loadSaveData(): SaveData {
         unlockedAchievements: Array.isArray(parsed.stats?.unlockedAchievements)
           ? parsed.stats.unlockedAchievements.filter((id): id is string => typeof id === 'string')
           : [],
+        expertWinsByChar: (() => {
+          const out: Record<string, number> = {};
+          const rawMap = parsed.stats?.expertWinsByChar;
+          if (rawMap && typeof rawMap === 'object') {
+            for (const [k, v] of Object.entries(rawMap)) {
+              const n = Number(v);
+              if (typeof k === 'string' && Number.isFinite(n) && n > 0) {
+                out[k] = Math.floor(n);
+              }
+            }
+          }
+          return out;
+        })(),
+        expertWins: safeNum(parsed.stats?.expertWins, 0),
+        bossExpertWins: safeNum(parsed.stats?.bossExpertWins, 0),
+        characterUpgradeProgress: (() => {
+          const out: Record<string, import('./types').CharacterUpgradeProgress> = {};
+          const rawMap = parsed.stats?.characterUpgradeProgress;
+          if (rawMap && typeof rawMap === 'object') {
+            for (const [k, rawEntry] of Object.entries(rawMap)) {
+              if (typeof k !== 'string' || !rawEntry || typeof rawEntry !== 'object') continue;
+              const e = rawEntry as unknown as Record<string, unknown>;
+              out[k] = {
+                winsNormalPlus: safeNum(e.winsNormalPlus, 0),
+                winsHardPlus: safeNum(e.winsHardPlus, 0),
+                winsExpert: safeNum(e.winsExpert, 0),
+                kills: safeNum(e.kills, 0),
+                damageDealt: safeNum(e.damageDealt, 0),
+                skillsUsed: safeNum(e.skillsUsed, 0),
+                rageUsed: safeNum(e.rageUsed, 0),
+                bestCombo: safeNum(e.bestCombo, 0),
+                critsLanded: safeNum(e.critsLanded, 0),
+                blocksLanded: safeNum(e.blocksLanded, 0),
+                flawlessHardPlus: safeNum(e.flawlessHardPlus, 0),
+                bossWins: safeNum(e.bossWins, 0),
+              };
+            }
+          }
+          return out;
+        })(),
       },
       missions: syncMissionPeriods(parsed.missions),
       redeemedCodes: Array.isArray(parsed.redeemedCodes)
         ? parsed.redeemedCodes.filter((c): c is string => typeof c === 'string')
         : [],
+      dailyWheel: (() => {
+        const rawWheel = parsed.dailyWheel;
+        const lastSpinDate =
+          rawWheel && typeof rawWheel.lastSpinDate === 'string' ? rawWheel.lastSpinDate : '';
+        const totalSpins = safeNum(rawWheel?.totalSpins, 0);
+        const history = Array.isArray(rawWheel?.history)
+          ? rawWheel.history
+              .filter(
+                (h): h is import('./types').DailyWheelHistoryEntry =>
+                  Boolean(h) &&
+                  typeof h.date === 'string' &&
+                  typeof h.rewardId === 'string' &&
+                  typeof h.label === 'string'
+              )
+              .slice(0, 12)
+          : [];
+        return { lastSpinDate, totalSpins, history };
+      })(),
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

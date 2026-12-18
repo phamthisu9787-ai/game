@@ -179,7 +179,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                   {
                     label: 'HP',
                     val: Math.round(selected.stats.hp * selectedScale.hpMult),
-                    max: 2500,
+                    max: 2800,
                     display: `${Math.round(selected.stats.hp * selectedScale.hpMult)}`,
                     color: 'bg-emerald-500',
                   },

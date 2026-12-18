@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
+import { socialClient, SocialSnapshot } from '../game/socialClient';
 
 export type ScreenName =
   | 'menu'
@@ -19,12 +20,14 @@ export type ScreenName =
 interface MainMenuProps {
   coins: number;
   claimableMissionsCount: number;
+  canSpinDailyWheel?: boolean;
   hasAffordableShopItem?: boolean;
   showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
   onOpenHighlights?: () => void;
   onOpenWhatsNew?: () => void;
+  onOpenDailyWheel?: () => void;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -32,18 +35,25 @@ interface MainMenuProps {
 export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
   claimableMissionsCount,
+  canSpinDailyWheel = false,
   hasAffordableShopItem = false,
   showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
   onOpenHighlights,
   onOpenWhatsNew,
+  onOpenDailyWheel,
   onToggleSound,
   onNavigate,
 }) => {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(showcasePaused);
   pausedRef.current = showcasePaused;
+  const [social, setSocial] = useState<SocialSnapshot>(() => socialClient.getState());
+
+  useEffect(() => {
+    return socialClient.subscribe(setSocial);
+  }, []);
 
   // Live choreographed character battle animation on Main Menu background (capped ~30fps & paused when hidden/modal open)
   useEffect(() => {
@@ -96,6 +106,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Top Utility Row */}
       <header className="relative z-10 flex items-center justify-end max-w-7xl w-full mx-auto">
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.unlock();
+              soundEngine.playSfx('click');
+              window.dispatchEvent(new Event('frx:open-social'));
+            }}
+            className="flex items-center gap-1.5 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-slate-700 hover:border-sky-500/60 rounded-lg text-slate-100 text-xs sm:text-sm font-semibold transition-colors"
+          >
+            <UserCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+            <span>{social.user ? social.user.username : 'Đăng nhập / Đăng ký'}</span>
+            {social.incoming.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-mono-num text-[10px] font-extrabold">
+                {social.incoming.length}
+              </span>
+            )}
+          </button>
           {onOpenWhatsNew && (
             <button
               onClick={() => {
@@ -108,7 +135,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U5
+                U7
               </span>
             </button>
           )}
@@ -116,6 +143,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <Coins className="w-4 h-4 text-amber-400" />
             <span className="font-mono-num text-sm font-bold text-amber-300">{coins.toLocaleString()}</span>
             <span className="text-xs text-slate-400">Coins</span>
+            {social.events.x2CoinBoost && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-mono-num text-[10px] font-extrabold">
+                ⚡ x2
+              </span>
+            )}
           </div>
           <button
             onClick={() => {
@@ -187,6 +219,33 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wider text-slate-300 pb-2 border-b border-slate-800">
             Arena Directory
           </h2>
+
+          {onOpenDailyWheel && (
+            <button
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenDailyWheel();
+              }}
+              className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-[#1A2030] hover:bg-[#222A3E] border border-slate-800 hover:border-amber-500/60 rounded-lg transition-colors text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Gift className="w-5 h-5 text-amber-400 shrink-0" />
+                <div className="font-semibold text-sm sm:text-base text-white truncate">
+                  Vòng Quay May Mắn
+                </div>
+              </div>
+              {canSpinDailyWheel ? (
+                <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0 ml-2">
+                  MIỄN PHÍ
+                </span>
+              ) : (
+                <span className="font-mono-num text-xs font-semibold text-slate-400 shrink-0 ml-2">
+                  ĐÃ QUAY
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => navClick('missions')}

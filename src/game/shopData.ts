@@ -1,4 +1,4 @@
-import { AccessoryDef, AchievementDef, CharacterDef } from './types';
+import { AccessoryDef, AchievementDef, CharacterDef, CharacterUpgradeProgress } from './types';
 
 export const ACCESSORIES: AccessoryDef[] = [
   {
@@ -235,7 +235,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_full_roster',
     title: 'Bá Chủ Danh Sách',
-    description: 'Mở khóa toàn bộ 18 đấu sĩ trong đấu trường.',
+    description: 'Mở khóa toàn bộ các đấu sĩ trong đấu trường.',
     reward: 350,
   },
   {
@@ -243,6 +243,30 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     title: 'Trang Bị Thần Thoại',
     description: 'Nâng cấp ít nhất 1 phụ kiện lên cấp tối đa Lv.10.',
     reward: 250,
+  },
+  {
+    id: 'ach_expert_5',
+    title: 'Kẻ Thống Trị Expert',
+    description: 'Đạt 5 trận thắng trước Bot độ khó Expert.',
+    reward: 150,
+  },
+  {
+    id: 'ach_expert_15',
+    title: 'Huyền Thoại Expert',
+    description: 'Đạt 15 trận thắng trước Bot độ khó Expert.',
+    reward: 320,
+  },
+  {
+    id: 'ach_boss_expert_win',
+    title: 'Sát Thủ Boss Expert',
+    description: 'Đánh bại Boss độ khó Expert lần đầu tiên.',
+    reward: 220,
+  },
+  {
+    id: 'ach_boss_expert_5',
+    title: 'Thợ Săn Trùm Cuối',
+    description: 'Đánh bại Boss độ khó Expert 5 lần.',
+    reward: 450,
   },
 ];
 
@@ -327,13 +351,505 @@ export function getCharacterLevelScale(level: number): {
   return { hpMult: 1, dmgMult: 1, defMult: 1, spdMult: 1 };
 }
 
+export interface UpgradeMissionObjective {
+  key: keyof CharacterUpgradeProgress;
+  label: string;
+  target: number;
+}
+
+export interface CharacterUpgradeMission {
+  title: string;
+  objectives: UpgradeMissionObjective[];
+}
+
+export const EMPTY_CHARACTER_UPGRADE_PROGRESS: CharacterUpgradeProgress = {
+  winsNormalPlus: 0,
+  winsHardPlus: 0,
+  winsExpert: 0,
+  kills: 0,
+  damageDealt: 0,
+  skillsUsed: 0,
+  rageUsed: 0,
+  bestCombo: 0,
+  critsLanded: 0,
+  blocksLanded: 0,
+  flawlessHardPlus: 0,
+  bossWins: 0,
+};
+
+const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission; lv3: CharacterUpgradeMission }> = {
+  doraemon: {
+    lv2: {
+      title: 'Thử Thách Bảo Bối',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Kiệt Tác Thế Kỷ 22',
+      objectives: [
+        { key: 'bossWins', label: 'Thắng Đấu Boss', target: 2 },
+        { key: 'damageDealt', label: 'Gây sát thương', target: 12000 },
+      ],
+    },
+  },
+  baoc: {
+    lv2: {
+      title: 'Bức Tường Thép',
+      objectives: [
+        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 15 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Tanker Bất Tử',
+      objectives: [
+        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 35 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  ninja: {
+    lv2: {
+      title: 'Ảnh Thuật Liên Hoàn',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 12 },
+      ],
+    },
+    lv3: {
+      title: 'Ám Sát Tuyệt Đối',
+      objectives: [
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 35 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  bo_chien_binh: {
+    lv2: {
+      title: 'Cơn Thịnh Nộ Đồng Cỏ',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 4 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Chiến Thần Sữa Tươi',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  mahoraga: {
+    lv2: {
+      title: 'Vòng Quay Thích Nghi',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 15 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Bát Ác Kiếm Thần Tướng',
+      objectives: [
+        { key: 'bossWins', label: 'Thắng Đấu Boss', target: 2 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  steve: {
+    lv2: {
+      title: 'Thợ Mỏ Sinh Tồn',
+      objectives: [
+        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 15 },
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 12 },
+      ],
+    },
+    lv3: {
+      title: 'Huyền Thoại Kim Cương',
+      objectives: [
+        { key: 'flawlessHardPlus', label: 'Thắng Áp Đảo (Hard+ BO3+)', target: 1 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  pyra: {
+    lv2: {
+      title: 'Ngọn Lửa Bất Diệt',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 6000 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Hỏa Thần Tận Thế',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'damageDealt', label: 'Gây sát thương', target: 18000 },
+      ],
+    },
+  },
+  glacius: {
+    lv2: {
+      title: 'Băng Sương Ngưng Đọng',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Kỷ Băng Hà Cực Đại',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 18000 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  volt: {
+    lv2: {
+      title: 'Tia Chớp Chú Lực',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 4 },
+      ],
+    },
+    lv3: {
+      title: 'Thần Sấm Bách Phát',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  seraphina: {
+    lv2: {
+      title: 'Ánh Sáng Thiên Sứ',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Nấc Thang Tối Thượng',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  graviton: {
+    lv2: {
+      title: 'Từ Trường Hủy Diệt',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
+      ],
+    },
+    lv3: {
+      title: 'Chúa Tể Hố Đen',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 60 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  boomer: {
+    lv2: {
+      title: 'Hỏa Lực Phá Hủy',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 6500 },
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 12 },
+      ],
+    },
+    lv3: {
+      title: 'Mưa Tên Lửa Tối Cao',
+      objectives: [
+        { key: 'bossWins', label: 'Thắng Đấu Boss', target: 2 },
+        { key: 'damageDealt', label: 'Gây sát thương', target: 18000 },
+      ],
+    },
+  },
+  chronos: {
+    lv2: {
+      title: 'Pháp Sư Thời Không',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 30 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Bậc Thầy Đa Vũ Trụ',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 20 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  kensei: {
+    lv2: {
+      title: 'Hơi Thở Của Nước',
+      objectives: [
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 18 },
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
+      ],
+    },
+    lv3: {
+      title: 'Hỏa Thần Thần Lạc',
+      objectives: [
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 45 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  chef_bun_bo: {
+    lv2: {
+      title: 'Bếp Trưởng Lửa Hồng',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 12 },
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 12 },
+      ],
+    },
+    lv3: {
+      title: 'Đệ Nhất Bún Bò',
+      objectives: [
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 35 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  gojo: {
+    lv2: {
+      title: 'Lục Nhãn Thức Tỉnh',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 5 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Kẻ Mạnh Nhất',
+      objectives: [
+        { key: 'bossWins', label: 'Thắng Đấu Boss', target: 2 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 4 },
+      ],
+    },
+  },
+  sukuna: {
+    lv2: {
+      title: 'Ngón Tay Nguyền Vương',
+      objectives: [
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 15 },
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 15 },
+      ],
+    },
+    lv3: {
+      title: 'Phục Ma Ngự Trù Tử',
+      objectives: [
+        { key: 'bossWins', label: 'Thắng Đấu Boss', target: 2 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 4 },
+      ],
+    },
+  },
+  megumi: {
+    lv2: {
+      title: 'Thập Chủng Ảnh Pháp',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 5 },
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 30 },
+      ],
+    },
+    lv3: {
+      title: 'Ám Dữ Đình Viên',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 12 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  xi_beo: {
+    lv2: {
+      title: 'Trọng Lượng Áp Đảo',
+      objectives: [
+        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 15 },
+        { key: 'damageDealt', label: 'Gây sát thương', target: 6000 },
+      ],
+    },
+    lv3: {
+      title: 'Đệ Nhất Khổng Lồ',
+      objectives: [
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 25 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  goat: {
+    lv2: {
+      title: 'Thủ Lĩnh Đàn Dê',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'G.O.A.T Đấu Trường',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 16000 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  banana_guy: {
+    lv2: {
+      title: 'Nải Chuối Vàng',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 4 },
+      ],
+    },
+    lv3: {
+      title: 'Chiến Thần Sữa Chuối',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 18 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  binh_tubi: {
+    lv2: {
+      title: 'Thích Nghi Giai Đoạn 1',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 14 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Hủy Diệt Toàn Diện',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  chou: {
+    lv2: {
+      title: 'Nguyệt Ảnh Sơ Khai',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 25 },
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 20 },
+      ],
+    },
+    lv3: {
+      title: 'Thượng Huyền Quái Vật',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 18 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  goku: {
+    lv2: {
+      title: 'Bản Năng Chiến Binh',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 6500 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Khỉ Đột Hủy Diệt',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+};
+
+export function getCharacterUpgradeMission(
+  charId: string,
+  currentLevel: number
+): CharacterUpgradeMission | null {
+  if (currentLevel >= MAX_CHARACTER_LEVEL) return null;
+  const entry = CHARACTER_UPGRADE_MISSIONS[charId];
+  if (entry) {
+    return currentLevel <= 1 ? entry.lv2 : entry.lv3;
+  }
+  return currentLevel <= 1
+    ? {
+        title: 'Thử Thách Chiến Binh',
+        objectives: [
+          { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+          { key: 'kills', label: 'Hạ gục đối thủ', target: 12 },
+        ],
+      }
+    : {
+        title: 'Thử Thách Tinh Anh',
+        objectives: [
+          { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+          { key: 'damageDealt', label: 'Gây sát thương', target: 15000 },
+        ],
+      };
+}
+
+export function getCharacterUpgradeMissionProgress(
+  charId: string,
+  currentLevel: number,
+  progress?: CharacterUpgradeProgress
+): {
+  mission: CharacterUpgradeMission | null;
+  rows: { label: string; current: number; target: number; done: boolean }[];
+  completed: boolean;
+} {
+  const mission = getCharacterUpgradeMission(charId, currentLevel);
+  if (!mission) {
+    return { mission: null, rows: [], completed: true };
+  }
+  const p = progress || EMPTY_CHARACTER_UPGRADE_PROGRESS;
+  const rows = mission.objectives.map((obj) => {
+    const raw = Math.max(0, Math.floor(p[obj.key] || 0));
+    return {
+      label: obj.label,
+      current: Math.min(obj.target, raw),
+      target: obj.target,
+      done: raw >= obj.target,
+    };
+  });
+  return {
+    mission,
+    rows,
+    completed: rows.every((r) => r.done),
+  };
+}
+
+export function isCharacterUpgradeMissionComplete(
+  charId: string,
+  currentLevel: number,
+  progress?: CharacterUpgradeProgress
+): boolean {
+  return getCharacterUpgradeMissionProgress(charId, currentLevel, progress).completed;
+}
+
+export const REQUIRED_EXPERT_WINS_TO_UNLOCK = 5;
+
+export function getExpertWinsForChar(
+  expertWinsByChar: Record<string, number> | undefined,
+  charId: string
+): number {
+  if (!expertWinsByChar) return 0;
+  return Math.max(0, Math.floor(expertWinsByChar[charId] || 0));
+}
+
 export function hasAffordableCharacter(
   coins: number,
   unlockedCharacters: string[],
-  characters: CharacterDef[]
+  characters: CharacterDef[],
+  expertWinsByChar: Record<string, number> = {}
 ): boolean {
   return characters.some(
-    (c) => !unlockedCharacters.includes(c.id) && c.price > 0 && coins >= c.price
+    (c) =>
+      !unlockedCharacters.includes(c.id) &&
+      c.price > 0 &&
+      coins >= c.price &&
+      getExpertWinsForChar(expertWinsByChar, c.id) >= REQUIRED_EXPERT_WINS_TO_UNLOCK
   );
 }
 

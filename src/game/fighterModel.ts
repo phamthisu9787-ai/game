@@ -36,6 +36,8 @@ export interface ActiveBeam {
   startedAt?: number;
   clashLocked?: boolean;
   clashResolved?: boolean;
+  mode?: 'single' | 'both' | 'aimed';
+  aimAngle?: number;
 }
 
 export interface FighterSnapshot {
@@ -131,6 +133,7 @@ export interface FighterEntity {
   poisonTimer: number;
   poisonDps: number;
   sleepTimer: number;
+  sleepNoHeal: boolean;
   freezeTimer: number;
   timeStopTimer: number;
   antiHealTimer: number;
@@ -209,6 +212,43 @@ export interface FighterEntity {
   strangeIllusionTick: number;
   strangeIllusionCastId: number;
   strangeSuspendedTimer: number;
+  binhAnalyzeHits: number;
+  binhReflectCooldown: number;
+  binhReflectedSkillId: string | null;
+  binhReflectedSkillName: string | null;
+  binhJumpLaserReady: boolean;
+  binhAmbushTimer: number;
+  binhAmbushCastId: number;
+  freezeEndSlowDuration: number;
+  flyTimer: number;
+  hanaHealAuraTimer: number;
+  kashimoOrbTimer: number;
+  kashimoOrbTick: number;
+  kashimoOrbCastId: number;
+  kashimoOrbTargetX: number;
+  kashimoOrbTargetY: number;
+  kashimoStormTimer: number;
+  kashimoStormTick: number;
+  kashimoStormCastId: number;
+  kashimoBasicHits: number;
+  hanaFlyBanTimer: number;
+  tanjiroCounterTimer: number;
+  tanjiroFlowTimer: number;
+  tanjiroFlowTick: number;
+  tanjiroFlowStep: number;
+  tanjiroFlowCastId: number;
+  tanjiroViemVuTimer: number;
+  tanjiroViemVuTick: number;
+  tanjiroViemVuRemaining: number;
+  tanjiroViemVuCastId: number;
+  gokuComboTimer: number;
+  gokuComboTick: number;
+  gokuComboStep: number;
+  gokuComboCastId: number;
+  gokuSlamKind: 'leap_slam' | 'rush_slam' | null;
+  gokuSlamTimer: number;
+  gokuSlamTriggered: boolean;
+  gokuSlamCastId: number;
 
   // Match Stats
   roundsWon: number;

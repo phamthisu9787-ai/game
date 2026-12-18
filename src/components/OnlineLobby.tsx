@@ -34,6 +34,7 @@ import {
   PeerLeftNotice,
   RoomClosedNotice,
 } from '../game/onlineClient';
+import { socialClient } from '../game/socialClient';
 import {
   GameSettings,
   OnlineChatMessage,
@@ -76,12 +77,15 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 }) => {
   const [conn, setConn] = useState<OnlineConnectionSnapshot>(() => onlineClient.getState());
   const [playerName, setPlayerName] = useState<string>(() => {
+    const authUser = socialClient.getState().user;
+    if (authUser?.username) return authUser.username;
     try {
       return localStorage.getItem('frx_online_name') || 'Chiến Binh';
     } catch {
       return 'Chiến Binh';
     }
   });
+  const manualNameEditedRef = useRef(false);
   const [roomName, setRoomName] = useState<string>('');
   const [visibility, setVisibility] = useState<RoomVisibility>('public');
   const [teamSize, setTeamSize] = useState<OnlineTeamSize>(1);
@@ -124,6 +128,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   useEffect(() => {
     onlineClient.ensureConnected();
     const unsubState = onlineClient.subscribeState(setConn);
+    const unsubSocial = socialClient.subscribe((snap) => {
+      if (snap.user?.username && !manualNameEditedRef.current && !onlineClient.getState().room) {
+        setPlayerName(snap.user.username);
+      }
+    });
 
     const unsubPeerDisc = onlineClient.onEvent<PeerDisconnectNotice>(
       'room:peer_disconnected',
@@ -154,6 +163,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
     return () => {
       unsubState();
+      unsubSocial();
       unsubPeerDisc();
       unsubPeerReconn();
       unsubPeerLeft();
@@ -193,6 +203,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   }, [initialJoinCode, conn.connected, conn.room]);
 
   const persistName = (name: string) => {
+    manualNameEditedRef.current = true;
     setPlayerName(name);
     try {
       localStorage.setItem('frx_online_name', name);
@@ -207,7 +218,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     setBusy(true);
     setNotice(null);
     const res = await onlineClient.createRoom({
-      name: playerName.trim() || 'Player 1',
+      name: playerName.trim() || socialClient.getState().user?.username || 'Player 1',
       roomName: roomName.trim() || undefined,
       visibility,
       maxPlayers: Math.max(maxPlayers, teamSize * 2),
@@ -246,7 +257,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     setNotice(null);
     const res = await onlineClient.joinRoom({
       code: clean,
-      name: playerName.trim() || 'Chiến Binh',
+      name: playerName.trim() || socialClient.getState().user?.username || 'Chiến Binh',
       characterId: selectedCharId,
       characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
       accessories: selectedAccessories,

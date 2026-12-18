@@ -44,7 +44,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
       botDifficulty: 'easy',
       mapId: 'colosseum',
       p1CharacterId: charId,
-      p2CharacterId: charId === 'baoc' ? 'titan' : 'baoc',
+      p2CharacterId: charId === 'baoc' ? 'doraemon' : 'baoc',
       p1Accessories: [],
       p2Accessories: [],
       roundTime: 0,

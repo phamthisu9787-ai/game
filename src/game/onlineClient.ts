@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { getAuthToken } from './authToken';
 import {
   MatchResult,
   NetBattleSnapshot,
@@ -117,18 +118,19 @@ class OnlineClientService {
       return this.socket;
     }
 
-    const serverUrl = import.meta.env.VITE_SERVER_URL?.trim();
     const socketOptions = {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 500,
       reconnectionDelayMax: 3000,
+      auth: (cb: (data: Record<string, unknown>) => void) => {
+        const token = getAuthToken();
+        cb(token ? { token } : {});
+      },
     };
 
-    const socket = serverUrl
-      ? io(serverUrl.replace(/\/+$/, ''), socketOptions)
-      : io(socketOptions);
+    const socket = io(socketOptions);
     this.socket = socket;
 
     socket.on('connect', () => {

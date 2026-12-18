@@ -83,7 +83,18 @@ export interface Projectile {
     | 'mouth_wave'
     | 'banana_proj'
     | 'banana_splat'
-    | 'shockwave';
+    | 'shockwave'
+    | 'binh_sleep_wave'
+    | 'ice_spike'
+    | 'ice_meteor'
+    | 'electric_tiger'
+    | 'electric_fire'
+    | 'tanjiro_water_dragon'
+    | 'tanjiro_fire_dragon'
+    | 'chou_crescent'
+    | 'chou_mini_moon'
+    | 'goku_kameha'
+    | 'goku_platform';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -95,6 +106,9 @@ export interface Projectile {
   burnDuration?: number;
   poisonDuration?: number;
   freezeDuration?: number;
+  postFreezeSlowDuration?: number;
+  sleepDuration?: number;
+  sleepNoHeal?: boolean;
   pullToOwner?: boolean;
   grabThrow?: boolean;
   homing?: boolean;
@@ -107,6 +121,11 @@ export interface Projectile {
   sweepsEntities?: boolean;
   castId?: number;
   hitMinionIds?: string[];
+  tigerFireTick?: number;
+  wavePhase?: number;
+  waveAmp?: number;
+  baseY?: number;
+  miniMoonCount?: number;
 }
 
 export interface GroundZone {
@@ -126,7 +145,11 @@ export interface GroundZone {
     | 'delayed_bomb'
     | 'steve_block'
     | 'gojo_blue'
-    | 'banana_peel';
+    | 'banana_peel'
+    | 'jacob_ladder'
+    | 'hana_heal_aura'
+    | 'lightning_bolt_strike'
+    | 'uraume_frost_mist';
   x: number;
   y: number;
   radius: number;
@@ -138,6 +161,15 @@ export interface GroundZone {
   triggered?: boolean;
   hitTargets?: number;
   castId?: number;
+  guardBreak?: boolean;
+  isUltimate?: boolean;
+  followOwner?: boolean;
+  vx?: number;
+  freezeDuration?: number;
+  postFreezeSlowDuration?: number;
+  healPerSec?: number;
+  healTextAccum?: number;
+  hitMinionIds?: string[];
 }
 
 export interface BloodStain {
@@ -153,7 +185,7 @@ export interface BloodStain {
 export interface MinionEntity {
   id: string;
   ownerIndex: number;
-  kind: 'shadow_clone' | 'brown_minion';
+  kind: 'shadow_clone';
   x: number;
   y: number;
   vx: number;
@@ -174,6 +206,7 @@ export interface MinionEntity {
   burnTimer?: number;
   burnDps?: number;
   freezeTimer?: number;
+  freezeEndSlowDuration?: number;
   timeStopTimer?: number;
   hitFlashTimer?: number;
   invulnTimer?: number;
@@ -514,6 +547,9 @@ export class ParticlePool {
         pr.burnDuration = undefined;
         pr.poisonDuration = undefined;
         pr.freezeDuration = undefined;
+        pr.postFreezeSlowDuration = undefined;
+        pr.sleepDuration = undefined;
+        pr.sleepNoHeal = false;
         pr.pullToOwner = false;
         pr.grabThrow = false;
         pr.homing = false;
@@ -526,6 +562,7 @@ export class ParticlePool {
         pr.sweepsEntities = false;
         pr.castId = undefined;
         pr.hitMinionIds = undefined;
+        pr.tigerFireTick = undefined;
         Object.assign(pr, cfg);
         pr.active = true;
         pr.hitTargets = 0;
