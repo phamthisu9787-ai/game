@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Lock, CheckCircle2, Flame } from 'lucide-react';
+import { ArrowLeft, Lock, CheckCircle2, Flame, Star } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
 import { getCharacterLevelScale, MAX_CHARACTER_LEVEL } from '../game/shopData';
 import { FighterAnimState } from '../game/types';
@@ -11,6 +11,8 @@ import { CanvasSkillPreview, PreviewTarget } from './CanvasSkillPreview';
 interface CharacterGalleryProps {
   unlockedCharacters: string[];
   characterLevels?: Record<string, number>;
+  favoriteCharacters?: string[];
+  onToggleFavorite?: (charId: string) => void;
   onBack: () => void;
   onGoToShop: () => void;
 }
@@ -18,6 +20,8 @@ interface CharacterGalleryProps {
 export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
   unlockedCharacters,
   characterLevels = {},
+  favoriteCharacters = [],
+  onToggleFavorite,
   onBack,
   onGoToShop,
 }) => {
@@ -74,42 +78,68 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
           {CHARACTERS.map((char) => {
             const owned = unlockedCharacters.includes(char.id);
             const active = char.id === selected.id;
+            const isFav = favoriteCharacters.includes(char.id);
             return (
-              <button
+              <div
                 key={char.id}
-                onClick={() => {
-                  soundEngine.playSfx('click');
-                  setSelectedId(char.id);
-                }}
-                className={`min-w-[164px] sm:min-w-[180px] lg:min-w-0 shrink-0 snap-start flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-lg border text-left transition-all ${
-                  active
-                    ? 'bg-[#1D2436] border-amber-400'
-                    : 'bg-[#141824] border-slate-800 hover:border-slate-600'
-                }`}
+                className="relative min-w-[164px] sm:min-w-[180px] lg:min-w-0 shrink-0 snap-start"
               >
-                <div
-                  className="w-11 h-11 rounded-md flex items-center justify-center shrink-0 border border-slate-700"
-                  style={{ backgroundColor: `${char.primaryColor}22` }}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    setSelectedId(char.id);
+                  }}
+                  className={`w-full flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 ${
+                    onToggleFavorite ? 'pr-8' : ''
+                  } rounded-lg border text-left transition-all ${
+                    active
+                      ? 'bg-[#1D2436] border-amber-400'
+                      : 'bg-[#141824] border-slate-800 hover:border-slate-600'
+                  }`}
                 >
-                  <CanvasCharacterPreview charId={char.id} width={44} height={44} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-semibold text-sm text-white truncate">{char.name}</span>
-                    {owned ? (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
-                          Lv.{Math.max(1, Math.min(MAX_CHARACTER_LEVEL, characterLevels[char.id] || 1))}
-                        </span>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                      </div>
-                    ) : (
-                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    )}
+                  <div
+                    className="w-11 h-11 rounded-md flex items-center justify-center shrink-0 border border-slate-700"
+                    style={{ backgroundColor: `${char.primaryColor}22` }}
+                  >
+                    <CanvasCharacterPreview charId={char.id} width={44} height={44} />
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate">{char.archetype}</div>
-                </div>
-              </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-sm text-white truncate">{char.name}</span>
+                      {owned ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                            Lv.{Math.max(1, Math.min(MAX_CHARACTER_LEVEL, characterLevels[char.id] || 1))}
+                          </span>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        </div>
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">{char.archetype}</div>
+                  </div>
+                </button>
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      onToggleFavorite(char.id);
+                    }}
+                    title={isFav ? 'Bỏ tướng yêu thích' : 'Đặt làm tướng yêu thích'}
+                    aria-label={isFav ? 'Bỏ tướng yêu thích' : 'Đặt làm tướng yêu thích'}
+                    className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-md border flex items-center justify-center transition-all active:scale-90 ${
+                      isFav
+                        ? 'bg-amber-500/20 border-amber-400/70 text-amber-300'
+                        : 'bg-[#0B0D14]/85 border-slate-700 text-slate-500 hover:text-amber-300'
+                    }`}
+                  >
+                    <Star className={`w-3 h-3 ${isFav ? 'fill-amber-400 text-amber-300' : ''}`} />
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>
@@ -171,6 +201,27 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                   </h2>
                   <p className="text-sm text-amber-400 font-medium">{selected.title}</p>
                 </div>
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      onToggleFavorite(selected.id);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-all active:scale-95 ${
+                      favoriteCharacters.includes(selected.id)
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                        : 'bg-[#0B0D14] border-slate-700 text-slate-300 hover:border-amber-400/60 hover:text-amber-300'
+                    }`}
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        favoriteCharacters.includes(selected.id) ? 'fill-amber-400 text-amber-300' : ''
+                      }`}
+                    />
+                    {favoriteCharacters.includes(selected.id) ? 'Yêu thích' : 'Thích'}
+                  </button>
+                )}
               </div>
 
               {/* Stats Bars */}

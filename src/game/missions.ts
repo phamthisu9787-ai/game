@@ -5,8 +5,8 @@ interface MissionTemplate {
   title: string;
   dailyTarget: number;
   weeklyTarget: number;
-  dailyReward: number; // 25..100
-  weeklyReward: number; // 110..420
+  dailyReward: number; // thường 25..100 (nhiệm vụ khó 200..500)
+  weeklyReward: number; // thường 110..420 (nhiệm vụ khó 200..500)
   dailyTickets?: number;
   weeklyTickets?: number;
   mode: 'add' | 'max';
@@ -148,8 +148,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Vượt Ngưỡng Khắc Nghiệt',
     dailyTarget: 1,
     weeklyTarget: 10,
-    dailyReward: 70,
-    weeklyReward: 320,
+    dailyReward: 200,
+    weeklyReward: 350,
     mode: 'add',
     buildDescription: (t) => `Đánh bại Bot ở độ khó Hard hoặc Expert ${t} lần.`,
     evaluate: (r, isWin) => (isWin && (r.botDifficulty === 'hard' || r.botDifficulty === 'expert') ? 1 : 0),
@@ -159,8 +159,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Ác Mộng Của AI',
     dailyTarget: 1,
     weeklyTarget: 6,
-    dailyReward: 95,
-    weeklyReward: 400,
+    dailyReward: 300,
+    weeklyReward: 480,
     mode: 'add',
     buildDescription: (t) => `Đánh bại Bot ở độ khó Expert ${t} lần.`,
     evaluate: (r, isWin) => (isWin && r.botDifficulty === 'expert' ? 1 : 0),
@@ -170,8 +170,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Tốc Chiến Chớp Nhoáng',
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 75,
-    weeklyReward: 290,
+    dailyReward: 220,
+    weeklyReward: 380,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) trong vòng 45 giây.`,
     evaluate: (r, isWin) => (isWin && r.durationSeconds <= 45 ? 1 : 0),
@@ -181,8 +181,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Sát Thủ Siêu Thanh',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 90,
-    weeklyReward: 360,
+    dailyReward: 280,
+    weeklyReward: 460,
     mode: 'add',
     buildDescription: (t) => `Kết liễu và thắng ${t} trận trước Bot (Normal+) dưới 30 giây.`,
     evaluate: (r, isWin) => (isWin && r.durationSeconds <= 30 ? 1 : 0),
@@ -236,8 +236,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Thắng Tuyệt Đối',
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 75,
-    weeklyReward: 300,
+    dailyReward: 240,
+    weeklyReward: 400,
     mode: 'add',
     buildDescription: (t) => `Giành ${t} chiến thắng hoàn hảo (không thua round nào) trước Bot.`,
     evaluate: (r, isWin) => (isWin && r.flawlessWin ? 1 : 0),
@@ -247,8 +247,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Lội Ngược Dòng Kinh Điển',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 85,
-    weeklyReward: 350,
+    dailyReward: 260,
+    weeklyReward: 440,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận khi HP từng tụt xuống dưới 15% (Normal+).`,
     evaluate: (r, isWin) => (isWin && r.p1MinHpPct !== undefined && r.p1MinHpPct <= 0.15 ? 1 : 0),
@@ -291,8 +291,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Trường Chinh BO5',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 75,
-    weeklyReward: 310,
+    dailyReward: 240,
+    weeklyReward: 420,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận đấu dài 5 Round (đạt 3 điểm thắng trước Bot Normal+).`,
     evaluate: (r, isWin) => (isWin && r.p1Rounds >= 3 ? 1 : 0),
@@ -346,8 +346,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Thợ Săn Hắc Đế',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 80,
-    weeklyReward: 340,
+    dailyReward: 320,
+    weeklyReward: 490,
     dailyTickets: 2,
     weeklyTickets: 4,
     mode: 'add',
@@ -360,8 +360,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Chiến Hữu Raid Boss',
     dailyTarget: 1,
     weeklyTarget: 3,
-    dailyReward: 95,
-    weeklyReward: 400,
+    dailyReward: 340,
+    weeklyReward: 500,
     dailyTickets: 2,
     weeklyTickets: 5,
     mode: 'add',
@@ -473,7 +473,23 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function clampReward(reward: number, frequency: MissionFrequency): number {
+// Nhiệm vụ khó: thưởng 200–500 xu (cả ngày lẫn tuần)
+export const HARD_MISSION_TYPES = new Set<string>([
+  'hard_plus_wins',
+  'fast_wins_45',
+  'flawless_wins',
+  'bo5_wins',
+  'clutch_wins',
+  'ultra_fast_wins_30',
+  'expert_wins',
+  'boss_slayer',
+  'raid_coop_clear',
+]);
+
+function clampReward(reward: number, frequency: MissionFrequency, typeId?: string): number {
+  if (typeId && HARD_MISSION_TYPES.has(typeId)) {
+    return Math.max(200, Math.min(500, Math.round(reward)));
+  }
   if (frequency === 'weekly') {
     return Math.max(100, Math.min(450, Math.round(reward)));
   }
@@ -516,7 +532,11 @@ function selectMissionsForPeriod(
 
   return selected.map((tpl) => {
     const target = frequency === 'daily' ? tpl.dailyTarget : tpl.weeklyTarget;
-    const reward = clampReward(frequency === 'daily' ? tpl.dailyReward : tpl.weeklyReward, frequency);
+    const reward = clampReward(
+      frequency === 'daily' ? tpl.dailyReward : tpl.weeklyReward,
+      frequency,
+      tpl.typeId
+    );
     const ticketReward =
       frequency === 'daily'
         ? tpl.dailyTickets ?? 1

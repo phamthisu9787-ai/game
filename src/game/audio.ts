@@ -452,6 +452,8 @@ class SoundEngine {
       | 'gacha_reveal_rare'
       | 'gacha_reveal_epic'
       | 'gacha_reveal_legendary'
+      | 'gacha_snap_back'
+      | 'gacha_row_lock'
       | 'gacha_refund'
   ): void {
     const ctx = this.ensureContext(true);
@@ -641,6 +643,17 @@ class SoundEngine {
           tone(783.99, 783.99, 0.14, 'triangle', 0.3, 0.22);
           tone(1046.5, 1046.5, 0.45, 'sine', 0.34, 0.32);
           tone(1318.5, 1567.98, 0.36, 'triangle', 0.26, 0.42);
+          break;
+        case 'gacha_snap_back':
+          // Crisp mechanical "tạch!" latch + golden spring shimmer
+          noise(0.06, 0.34, 2400, 0);
+          tone(210, 75, 0.08, 'square', 0.38, 0);
+          tone(880, 1760, 0.16, 'triangle', 0.32, 0.04);
+          tone(1318.5, 1567.98, 0.22, 'sine', 0.28, 0.08);
+          break;
+        case 'gacha_row_lock':
+          tone(660, 880, 0.065, 'triangle', 0.2, 0);
+          tone(987.77, 1174.66, 0.08, 'sine', 0.18, 0.03);
           break;
         case 'gacha_refund':
           tone(1174.66, 1318.51, 0.07, 'sine', 0.22, 0);

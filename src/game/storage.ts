@@ -1,7 +1,14 @@
+import { sanitizeBossDaily } from './bossDaily';
 import { createInitialMissionState, syncMissionPeriods } from './missions';
 import { RANK_BALANCE, TITLES_CATALOG } from './ranks';
-import { MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from './shopData';
-import { sanitizeEquippedSkins, sanitizeOwnedSkins } from './skins';
+import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from './cosmetics';
+import {
+  DEFAULT_ACCESSORY_SLOTS,
+  MAX_ACCESSORY_LEVEL,
+  MAX_CHARACTER_LEVEL,
+  sanitizeAccessorySlots,
+} from './shopData';
+import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './skins';
 import {
   GameSettings,
   PlayerKeyBindings,
@@ -87,6 +94,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sfxVolume: 0.7,
   graphicsQuality: 'high',
   showFps: false,
+  hudStyle: 'compact',
+  showWeatherChip: true,
+  hudAutoFade: true,
   touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
 };
 
@@ -97,6 +107,7 @@ export const STARTER_CHARACTER_IDS = [
   'bo_chien_binh',
   'mahoraga',
   'steve',
+  'ryu',
 ];
 
 export const DEFAULT_SAVE_DATA: SaveData = {
@@ -105,8 +116,13 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   characterLevels: {},
   unlockedAccessories: [],
   accessoryLevels: {},
+  accessorySlots: DEFAULT_ACCESSORY_SLOTS,
   equippedP1Accessories: [],
   equippedP2Accessories: [],
+  ownedCosmetics: [],
+  equippedProfileFrame: null,
+  equippedVictoryEffect: null,
+  equippedModelSwap: null,
   settings: DEFAULT_SETTINGS,
   stats: {
     matchesPlayed: 0,
@@ -129,11 +145,13 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalSpins: 0,
     history: [],
   },
+  bossDaily: { date: '', count: 0 },
   ownedSkins: [],
   equippedSkins: {},
   skinTickets: 1,
   skinGachaPity: 0,
   skinGachaLegendaryPity: 0,
+  skinGachaMythicalPity: 0,
   unlockedTitles: ['title_rookie'],
   equippedTitle: 'title_rookie',
   profileHidden: false,
@@ -141,6 +159,8 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   fastestRaidMs: null,
   charMatchStats: {},
   recentMatches: [],
+  favoriteCharacters: [],
+  showcaseSkins: [],
 };
 
 export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefined): GameSettings {
@@ -187,6 +207,9 @@ export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefi
     ...(rawSettings || {}),
     graphicsQuality,
     showFps: Boolean(rawSettings?.showFps),
+    hudStyle: rawSettings?.hudStyle === 'classic' ? 'classic' : 'compact',
+    showWeatherChip: rawSettings?.showWeatherChip !== false,
+    hudAutoFade: rawSettings?.hudAutoFade !== false,
     musicVolume: Math.min(1, safeNum(rawSettings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
     sfxVolume: Math.min(1, safeNum(rawSettings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
     p1Keys: { ...DEFAULT_P1_KEYS, ...(rawSettings?.p1Keys || {}) },
@@ -285,18 +308,38 @@ export function loadSaveData(): SaveData {
     const safeNum = (v: unknown, fallback: number, min = 0) =>
       typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : fallback;
 
+    const accessorySlots = sanitizeAccessorySlots(parsed.accessorySlots);
+    const ownedCosmetics = sanitizeOwnedCosmetics(parsed.ownedCosmetics);
+
     return {
       coins: safeNum(parsed.coins, DEFAULT_SAVE_DATA.coins, 0),
       unlockedCharacters: unlockedChars,
       characterLevels: sanitizedCharLevels,
       unlockedAccessories: unlockedAccs,
       accessoryLevels: sanitizedLevels,
+      accessorySlots,
       equippedP1Accessories: Array.isArray(parsed.equippedP1Accessories)
-        ? parsed.equippedP1Accessories.filter((id) => unlockedAccs.includes(id)).slice(0, 2)
+        ? parsed.equippedP1Accessories.filter((id) => unlockedAccs.includes(id)).slice(0, accessorySlots)
         : [],
       equippedP2Accessories: Array.isArray(parsed.equippedP2Accessories)
-        ? parsed.equippedP2Accessories.filter((id) => unlockedAccs.includes(id)).slice(0, 2)
+        ? parsed.equippedP2Accessories.filter((id) => unlockedAccs.includes(id)).slice(0, accessorySlots)
         : [],
+      ownedCosmetics,
+      equippedProfileFrame: sanitizeEquippedCosmetic(
+        parsed.equippedProfileFrame,
+        ownedCosmetics,
+        'profile_frame'
+      ),
+      equippedVictoryEffect: sanitizeEquippedCosmetic(
+        parsed.equippedVictoryEffect,
+        ownedCosmetics,
+        'victory_effect'
+      ),
+      equippedModelSwap: sanitizeEquippedCosmetic(
+        parsed.equippedModelSwap,
+        ownedCosmetics,
+        'model_swap'
+      ),
       settings: sanitizeGameSettings(parsed.settings),
       stats: {
         matchesPlayed: safeNum(parsed.stats?.matchesPlayed, 0),
@@ -372,11 +415,13 @@ export function loadSaveData(): SaveData {
           : [];
         return { lastSpinDate, totalSpins, history };
       })(),
+      bossDaily: sanitizeBossDaily(parsed.bossDaily),
       ownedSkins: sanitizeOwnedSkins(parsed.ownedSkins),
       equippedSkins: sanitizeEquippedSkins(parsed.equippedSkins, sanitizeOwnedSkins(parsed.ownedSkins)),
       skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
       skinGachaPity: Math.floor(safeNum(parsed.skinGachaPity, 0, 0)),
       skinGachaLegendaryPity: Math.floor(safeNum(parsed.skinGachaLegendaryPity, 0, 0)),
+      skinGachaMythicalPity: Math.floor(safeNum(parsed.skinGachaMythicalPity, 0, 0)),
       unlockedTitles: (() => {
         const validSet = new Set(TITLES_CATALOG.map((t) => t.id));
         const raw = Array.isArray(parsed.unlockedTitles)
@@ -419,6 +464,20 @@ export function loadSaveData(): SaveData {
             )
             .slice(0, 15)
         : [],
+      favoriteCharacters: Array.isArray(parsed.favoriteCharacters)
+        ? Array.from(
+            new Set(
+              parsed.favoriteCharacters.filter(
+                (id): id is string =>
+                  typeof id === 'string' && id !== 'mit_to_bit' && id !== 'titan'
+              )
+            )
+          ).slice(-1)
+        : [],
+      showcaseSkins: sanitizeShowcaseSkins(
+        parsed.showcaseSkins,
+        sanitizeOwnedSkins(parsed.ownedSkins)
+      ),
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

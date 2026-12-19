@@ -9,7 +9,7 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.js",
     "pack:host": "node scripts/pack-host.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js host",
+    "clean": "rm -rf dist server.js host/dist host/server.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

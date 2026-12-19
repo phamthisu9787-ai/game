@@ -1,0 +1,68 @@
+{
+  "format": 2,
+  "version": 1,
+  "sessions": [],
+  "giftCodes": [],
+  "events": {
+    "x2CoinBoost": false,
+    "updatedAt": 0
+  },
+  "directMessages": {},
+  "whatsNew": {
+    "version": "UPDATE 9",
+    "subtitle": "Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%",
+    "updatedAt": 0,
+    "sections": [
+      {
+        "badge": "NHÂN VẬT MỚI",
+        "badgeColor": "rose",
+        "title": "Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)",
+        "items": [
+          "Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện \"tạo dáng nice!\" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).",
+          "Chiêu 1 (Granite Blast): Tap 25 sát thương / Hold 50 sát thương (tích lực 1.1s), hồi 0.5s, gây choáng, phá block (+20% nhiệt).",
+          "Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 200 sát thương, choáng full, phá block, hồi 10s).",
+          "Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (26 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%."
+        ]
+      },
+      {
+        "badge": "COSMETIC · 0% PVP",
+        "badgeColor": "sky",
+        "title": "Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord",
+        "items": [
+          "Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.",
+          "Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism)."
+        ]
+      },
+      {
+        "badge": "SLOT PHỤ KIỆN",
+        "badgeColor": "emerald",
+        "title": "Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới",
+        "items": [
+          "Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.",
+          "Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu."
+        ]
+      },
+      {
+        "badge": "CÂN BẰNG SKIN",
+        "badgeColor": "amber",
+        "title": "Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)",
+        "items": [
+          "Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%)."
+        ]
+      }
+    ],
+    "giftTitle": "Giftcode Quà Tặng (Tổng 600 Xu)",
+    "giftSubtitle": "Nhập tại mục Credits để nhận ngay 300 Xu mỗi mã!",
+    "giftCodes": [
+      {
+        "code": "TAMBIETTITANVAMRBIT",
+        "reward": "300 Xu"
+      },
+      {
+        "code": "UPDATE7VUIVE",
+        "reward": "300 Xu"
+      }
+    ]
+  },
+  "customWhatsNewEnabled": false
+}

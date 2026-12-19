@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert, Star } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS, PRACTICE_MAP } from '../game/maps';
 import { RAID_BOSS_DEF, RAID_BOSS_ID, RAID_BOSS_SKILL_LIST } from '../game/raidBoss';
@@ -15,10 +15,15 @@ interface PlaySetupProps {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedP2: string[];
   equippedSkins: Record<string, string>;
   settings: GameSettings;
+  bossAttemptsLeft?: number;
+  bossAttemptsLimit?: number;
+  favoriteCharacters?: string[];
+  onToggleFavorite?: (charId: string) => void;
   onStartBattle: (config: MatchConfig) => void;
   onBack: () => void;
 }
@@ -28,17 +33,25 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   characterLevels,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots = 2,
   equippedP1,
   equippedP2,
   equippedSkins,
   settings,
+  bossAttemptsLeft = 3,
+  bossAttemptsLimit = 3,
+  favoriteCharacters = [],
+  onToggleFavorite,
   onStartBattle,
   onBack,
 }) => {
   const [mode, setMode] = useState<GameMode>('vs_bot');
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
   const [mapId, setMapId] = useState<string>('random');
-  const [p1Id, setP1Id] = useState<string>(unlockedCharacters[0] || 'doraemon');
+  const [p1Id, setP1Id] = useState<string>(() => {
+    const firstFav = favoriteCharacters.find((id) => unlockedCharacters.includes(id));
+    return firstFav || unlockedCharacters[0] || 'doraemon';
+  });
   const [p2Id, setP2Id] = useState<string>('random');
   const [roundTime, setRoundTime] = useState<number>(90);
   const [totalRounds, setTotalRounds] = useState<number>(3);
@@ -50,6 +63,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   const [p1Acc, setP1Acc] = useState<string[]>(equippedP1);
   const [p2Acc, setP2Acc] = useState<string[]>(equippedP2);
 
+  const bossLocked = mode === 'boss' && bossAttemptsLeft <= 0;
   const p1IsRandom = p1Id === 'random';
   const p2IsRandom = mode !== 'boss' && p2Id === 'random';
   const p1Def = p1IsRandom ? null : getCharacterById(p1Id);
@@ -61,12 +75,13 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
     const setter = player === 0 ? setP1Acc : setP2Acc;
     setter((prev) => {
       if (prev.includes(accId)) return prev.filter((id) => id !== accId);
-      if (prev.length >= 2) return [prev[1], accId];
+      if (prev.length >= accessorySlots) return [...prev.slice(1), accId];
       return [...prev, accId];
     });
   };
 
   const handleLaunch = () => {
+    if (bossLocked) return;
     soundEngine.unlock();
     soundEngine.playSfx('rage');
 
@@ -145,10 +160,11 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
         <button
           onClick={handleLaunch}
-          className="hidden sm:flex items-center gap-2.5 px-7 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-2xl font-bold uppercase tracking-wide rounded-lg shadow-lg shadow-red-600/20 transition-all active:scale-[0.98]"
+          disabled={bossLocked}
+          className="hidden sm:flex items-center gap-2.5 px-7 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-2xl font-bold uppercase tracking-wide rounded-lg shadow-lg shadow-red-600/20 transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-600 disabled:active:scale-100"
         >
           <Swords className="w-5 h-5" />
-          Vào Trận
+          {bossLocked ? 'Hết Lượt Boss' : 'Vào Trận'}
         </button>
       </header>
 
@@ -199,6 +215,20 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
             {mode === 'practice' && 'Luyện tập combo tự do với Dummy 4.000 HP bất tử trên sàn phẳng.'}
           </div>
+
+          {mode === 'boss' && (
+            <div
+              className={`text-[11px] rounded-lg px-3 py-2 leading-snug border ${
+                bossLocked
+                  ? 'bg-rose-950/40 border-rose-700/60 text-rose-200'
+                  : 'bg-amber-950/30 border-amber-700/50 text-amber-200'
+              }`}
+            >
+              {bossLocked
+                ? `Bạn đã dùng hết ${bossAttemptsLimit}/${bossAttemptsLimit} lượt đánh Boss hôm nay. Lượt mới sẽ được làm mới vào 00:00.`
+                : `Lượt đánh Boss hôm nay: còn ${bossAttemptsLeft}/${bossAttemptsLimit} (thắng hay thua đều tính 1 lượt).`}
+            </div>
+          )}
 
           {mode !== 'local_1v1' && mode !== 'practice' && (
             <div className="space-y-1.5">
@@ -533,7 +563,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           </div>
           {unlockedAccessories.length > 0 && (
             <div className="pt-2 border-t border-slate-800 space-y-1.5">
-              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P1 ({p1Acc.length}/2):</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P1 ({p1Acc.length}/{accessorySlots}):</div>
               <div className="flex flex-wrap gap-1.5">
                 {unlockedAccessories.map((accId) => {
                   const acc = ACCESSORIES.find((a) => a.id === accId);
@@ -623,7 +653,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           </div>
           {unlockedAccessories.length > 0 && mode !== 'boss' && (
             <div className="pt-2 border-t border-slate-800 space-y-1.5">
-              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P2 ({p2Acc.length}/2):</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P2 ({p2Acc.length}/{accessorySlots}):</div>
               <div className="flex flex-wrap gap-1.5">
                 {unlockedAccessories.map((accId) => {
                   const acc = ACCESSORIES.find((a) => a.id === accId);
@@ -723,53 +753,76 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               const owned = unlockedCharacters.includes(char.id);
               const isP1 = !p1IsRandom && p1Id === char.id;
               const isP2 = !p2IsRandom && mode !== 'boss' && p2Id === char.id;
+              const isFav = favoriteCharacters.includes(char.id);
               const selectable =
                 selectingFor === 1 && mode === 'boss'
                   ? false
                   : owned || (selectingFor === 1 && mode !== 'local_1v1');
 
               return (
-                <button
-                  key={char.id}
-                  disabled={!selectable}
-                  onClick={() => {
-                    soundEngine.playSfx('click');
-                    if (selectingFor === 0) setP1Id(char.id);
-                    else setP2Id(char.id);
-                  }}
-                  className={`relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
-                    isP1 && isP2
-                      ? 'border-amber-400 bg-[#1D2436]'
-                      : isP1
-                        ? 'border-red-500 bg-red-950/30'
-                        : isP2
-                          ? 'border-blue-500 bg-blue-950/30'
-                          : selectable
-                            ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
-                            : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
-                  }`}
-                >
-                  <CanvasCharacterPreview
-                    charId={char.id}
-                    skinId={owned ? equippedSkins[char.id] || null : null}
-                    width={52}
-                    height={52}
-                  />
-                  <span className="text-[11px] font-semibold text-white truncate w-full text-center">
-                    {char.name}
-                  </span>
-                  {owned && (
-                    <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300 absolute top-1 left-1">
-                      Lv.{Math.max(1, characterLevels[char.id] || 1)}
+                <div key={char.id} className="relative">
+                  <button
+                    type="button"
+                    disabled={!selectable}
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      if (selectingFor === 0) setP1Id(char.id);
+                      else setP2Id(char.id);
+                    }}
+                    className={`w-full h-full relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
+                      isP1 && isP2
+                        ? 'border-amber-400 bg-[#1D2436]'
+                        : isP1
+                          ? 'border-red-500 bg-red-950/30'
+                          : isP2
+                            ? 'border-blue-500 bg-blue-950/30'
+                            : selectable
+                              ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+                              : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <CanvasCharacterPreview
+                      charId={char.id}
+                      skinId={owned ? equippedSkins[char.id] || null : null}
+                      width={52}
+                      height={52}
+                    />
+                    <span className="text-[11px] font-semibold text-white truncate w-full text-center">
+                      {char.name}
                     </span>
+                    <div className="absolute top-1 left-1 flex items-center gap-1">
+                      {owned && (
+                        <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300">
+                          Lv.{Math.max(1, characterLevels[char.id] || 1)}
+                        </span>
+                      )}
+                      {equippedSkins[char.id] && (
+                        <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14]" />
+                      )}
+                    </div>
+                    {!owned && (
+                      <Lock className="w-3 h-3 text-slate-400 absolute bottom-7 right-1.5" />
+                    )}
+                  </button>
+                  {onToggleFavorite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        onToggleFavorite(char.id);
+                      }}
+                      title={isFav ? 'Bỏ tướng yêu thích' : 'Đặt làm tướng yêu thích'}
+                      aria-label={isFav ? 'Bỏ tướng yêu thích' : 'Đặt làm tướng yêu thích'}
+                      className={`absolute top-1 right-1 z-10 w-5 h-5 rounded-full border flex items-center justify-center transition-all active:scale-90 ${
+                        isFav
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-300'
+                          : 'bg-[#0B0D14]/80 border-slate-700 text-slate-500 hover:text-amber-300'
+                      }`}
+                    >
+                      <Star className={`w-2.5 h-2.5 ${isFav ? 'fill-amber-400 text-amber-300' : ''}`} />
+                    </button>
                   )}
-                  {equippedSkins[char.id] && (
-                    <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14] absolute top-1.5 right-1.5" />
-                  )}
-                  {!owned && (
-                    <Lock className="w-3 h-3 text-slate-400 absolute top-1.5 right-1.5" />
-                  )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -780,10 +833,11 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#0B0D14] via-[#0B0D14]/95 to-transparent">
         <button
           onClick={handleLaunch}
-          className="w-full h-12 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase tracking-wide rounded-xl shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 active:scale-[0.95] transition-transform"
+          disabled={bossLocked}
+          className="w-full h-12 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase tracking-wide rounded-xl shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 active:scale-[0.95] transition-transform disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
         >
           <Swords className="w-5 h-5" />
-          Vào Trận
+          {bossLocked ? 'Hết Lượt Boss' : 'Vào Trận'}
         </button>
       </div>
     </div>

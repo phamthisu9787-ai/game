@@ -940,11 +940,26 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                                       {f.username}
                                     </span>
                                   </div>
-                                  <span
-                                    className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${meta.badgeClass}`}
-                                  >
-                                    {meta.label}
-                                  </span>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span
+                                      className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${meta.badgeClass}`}
+                                    >
+                                      {meta.label}
+                                    </span>
+                                    {f.status !== 'offline' && typeof f.pingMs === 'number' && (
+                                      <span
+                                        className={`inline-block font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                          f.pingMs <= 80
+                                            ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                                            : f.pingMs <= 150
+                                              ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                                              : 'bg-rose-950/60 border-rose-500/40 text-rose-300'
+                                        }`}
+                                      >
+                                        {f.pingMs}ms
+                                      </span>
+                                    )}
+                                  </div>
                                 </button>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1421,8 +1436,21 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                                         {u.username}
                                       </span>
                                     </div>
-                                    <div className="text-[10px] text-slate-400 pl-4">
-                                      {meta.label}
+                                    <div className="text-[10px] text-slate-400 pl-4 flex items-center gap-2">
+                                      <span>{meta.label}</span>
+                                      {u.status !== 'offline' && typeof u.pingMs === 'number' && (
+                                        <span
+                                          className={`font-mono-num font-bold ${
+                                            u.pingMs <= 80
+                                              ? 'text-emerald-300'
+                                              : u.pingMs <= 150
+                                                ? 'text-amber-300'
+                                                : 'text-rose-300'
+                                          }`}
+                                        >
+                                          · {u.pingMs}ms
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
 

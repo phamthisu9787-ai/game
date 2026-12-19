@@ -302,17 +302,17 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     attackResetTimer: 0,
     attackCooldown: 0,
     activeHitbox: {
-      active: nf.activeHitbox.active,
-      offsetX: nf.activeHitbox.offsetX,
-      offsetY: nf.activeHitbox.offsetY,
-      w: nf.activeHitbox.w,
-      h: nf.activeHitbox.h,
+      active: nf.activeHitbox?.active ?? false,
+      offsetX: nf.activeHitbox?.offsetX ?? 0,
+      offsetY: nf.activeHitbox?.offsetY ?? 0,
+      w: nf.activeHitbox?.w ?? 0,
+      h: nf.activeHitbox?.h ?? 0,
       damage: 0,
       knockbackX: 0,
       knockbackY: 0,
       isLauncher: false,
-      isHeavy: nf.activeHitbox.isHeavy,
-      skillId: nf.activeHitbox.skillId,
+      isHeavy: nf.activeHitbox?.isHeavy ?? false,
+      skillId: nf.activeHitbox?.skillId ?? '',
       element: 'physical',
       hitDelivered: false,
     },
@@ -320,18 +320,18 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     skillMaxCooldowns: [...nf.skillMaxCooldowns] as [number, number, number],
     dashCooldown: nf.dashCooldown,
     dashTimer: 0,
-    invulnTimer: nf.invulnTimer,
-    isBlocking: nf.isBlocking,
+    invulnTimer: nf.invulnTimer ?? 0,
+    isBlocking: Boolean(nf.isBlocking),
     jumpsUsed: 0,
     comboCount: nf.comboCount,
     comboTimer: 0,
     comboMultiplier: nf.comboMultiplier,
     juggleHitsTaken: 0,
     juggleResetTimer: 0,
-    stunTimer: nf.stunTimer,
-    rootTimer: nf.rootTimer,
-    slowTimer: nf.slowTimer,
-    burnTimer: nf.burnTimer,
+    stunTimer: nf.stunTimer ?? 0,
+    rootTimer: nf.rootTimer ?? 0,
+    slowTimer: nf.slowTimer ?? 0,
+    burnTimer: nf.burnTimer ?? 0,
     burnDps: 0,
     poisonTimer: nf.poisonTimer || 0,
     poisonDps: 0,
@@ -339,20 +339,22 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     sleepNoHeal: Boolean(nf.sleepNoHeal),
     antiHealTimer: nf.antiHealTimer || 0,
     antiHealFactor: nf.antiHealFactor || 0,
-    freezeTimer: nf.freezeTimer,
-    timeStopTimer: nf.timeStopTimer,
-    tankerTimer: nf.tankerTimer,
-    reflectTimer: nf.reflectTimer,
-    parryTimer: nf.parryTimer,
-    invisTimer: nf.invisTimer,
+    bossWeakenTimer: nf.bossWeakenTimer || 0,
+    bossSlayerTimer: nf.bossSlayerTimer || 0,
+    freezeTimer: nf.freezeTimer ?? 0,
+    timeStopTimer: nf.timeStopTimer ?? 0,
+    tankerTimer: nf.tankerTimer ?? 0,
+    reflectTimer: nf.reflectTimer ?? 0,
+    parryTimer: nf.parryTimer ?? 0,
+    invisTimer: nf.invisTimer ?? 0,
     invisFirstStrikeReady: false,
-    lmsTimer: nf.lmsTimer,
-    chiliTimer: nf.chiliTimer,
+    lmsTimer: nf.lmsTimer ?? 0,
+    chiliTimer: nf.chiliTimer ?? 0,
     chiliHits: 0,
-    rollingTimer: nf.rollingTimer,
+    rollingTimer: nf.rollingTimer ?? 0,
     shadowExecTimer: 0,
     shadowExecCastId: 0,
-    milkCharge: nf.milkCharge,
+    milkCharge: nf.milkCharge ?? 0,
     boBeamLockTimer: 0,
     activeBeam: nf.activeBeam
       ? {
@@ -373,9 +375,9 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     skillHitCounts: {},
     copyableSkills: [],
     copyUsedThisRound: false,
-    copyLockedThisRound: nf.copyLockedThisRound,
+    copyLockedThisRound: Boolean(nf.copyLockedThisRound),
     adaptationCounts: {},
-    adaptedSkills: new Set(nf.adaptedSkillNames),
+    adaptedSkills: new Set(nf.adaptedSkillNames ?? []),
     countedCastIds: new Set<number>(),
     history: [],
     lastHitTakenTime: 0,
@@ -464,6 +466,23 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     gokuSlamTimer: 0,
     gokuSlamTriggered: false,
     gokuSlamCastId: 0,
+    modelSwapId: null,
+    ryuHeat: 0,
+    ryuOverheated: false,
+    ryuCombTimer: 0,
+    ryuNicePoseTimer: 0,
+    ryuGraniteHoldTimer: 0,
+    ryuGraniteCharging: false,
+    ryuGraniteHeld: false,
+    ryuUnsatisfiedTimer: 0,
+    ryuUnsatisfiedTick: 0,
+    ryuUnsatisfiedStep: 0,
+    ryuUnsatisfiedCastId: 0,
+    ryuAppetizerRemaining: 0,
+    ryuAppetizerTimer: 0,
+    ryuAppetizerCastId: 0,
+    ryuRageBeamTimer: 0,
+    ryuPendingCombAfterRage: false,
     roundsWon: nf.roundsWon,
     damageDealt: nf.damageDealt,
     maxCombo: nf.maxCombo,
@@ -486,7 +505,7 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     raidMechanicScore: 0,
     raidSupportScore: 0,
     raidDeaths: 0,
-    buffs: nf.buffs,
+    buffs: nf.buffs ?? [],
   };
 }
 
@@ -539,32 +558,34 @@ export function applyReplayFrameToEntities(
     f.squashX = nf.squashX;
     f.squashY = nf.squashY;
     f.attackStep = nf.attackStep;
-    f.activeHitbox.active = nf.activeHitbox.active;
-    f.activeHitbox.offsetX = nf.activeHitbox.offsetX;
-    f.activeHitbox.offsetY = nf.activeHitbox.offsetY;
-    f.activeHitbox.w = nf.activeHitbox.w;
-    f.activeHitbox.h = nf.activeHitbox.h;
-    f.activeHitbox.skillId = nf.activeHitbox.skillId;
-    f.activeHitbox.isHeavy = nf.activeHitbox.isHeavy;
+    f.activeHitbox.active = nf.activeHitbox?.active ?? false;
+    f.activeHitbox.offsetX = nf.activeHitbox?.offsetX ?? 0;
+    f.activeHitbox.offsetY = nf.activeHitbox?.offsetY ?? 0;
+    f.activeHitbox.w = nf.activeHitbox?.w ?? 0;
+    f.activeHitbox.h = nf.activeHitbox?.h ?? 0;
+    f.activeHitbox.skillId = nf.activeHitbox?.skillId ?? '';
+    f.activeHitbox.isHeavy = nf.activeHitbox?.isHeavy ?? false;
     f.comboCount = nf.comboCount;
     f.comboMultiplier = nf.comboMultiplier;
-    f.isBlocking = nf.isBlocking;
-    f.invulnTimer = nf.invulnTimer;
-    f.stunTimer = nf.stunTimer;
-    f.rootTimer = nf.rootTimer;
-    f.slowTimer = nf.slowTimer;
-    f.burnTimer = nf.burnTimer;
+    f.isBlocking = Boolean(nf.isBlocking);
+    f.invulnTimer = nf.invulnTimer ?? 0;
+    f.stunTimer = nf.stunTimer ?? 0;
+    f.rootTimer = nf.rootTimer ?? 0;
+    f.slowTimer = nf.slowTimer ?? 0;
+    f.burnTimer = nf.burnTimer ?? 0;
     f.poisonTimer = nf.poisonTimer || 0;
     f.sleepTimer = nf.sleepTimer || 0;
     f.sleepNoHeal = Boolean(nf.sleepNoHeal);
     f.antiHealTimer = nf.antiHealTimer || 0;
     f.antiHealFactor = nf.antiHealFactor || 0;
-    f.freezeTimer = nf.freezeTimer;
-    f.timeStopTimer = nf.timeStopTimer;
-    f.tankerTimer = nf.tankerTimer;
-    f.reflectTimer = nf.reflectTimer;
-    f.parryTimer = nf.parryTimer;
-    f.invisTimer = nf.invisTimer;
+    f.bossWeakenTimer = nf.bossWeakenTimer || 0;
+    f.bossSlayerTimer = nf.bossSlayerTimer || 0;
+    f.freezeTimer = nf.freezeTimer ?? 0;
+    f.timeStopTimer = nf.timeStopTimer ?? 0;
+    f.tankerTimer = nf.tankerTimer ?? 0;
+    f.reflectTimer = nf.reflectTimer ?? 0;
+    f.parryTimer = nf.parryTimer ?? 0;
+    f.invisTimer = nf.invisTimer ?? 0;
     f.infinityTimer = nf.infinityTimer || 0;
     f.sukunaCounterTimer = nf.sukunaCounterTimer || 0;
     f.sukunaBarrageKind = (nf.sukunaBarrageKind as FighterEntity['sukunaBarrageKind']) || null;
@@ -573,9 +594,9 @@ export function applyReplayFrameToEntities(
     f.vineAngle = nf.vineAngle || 0;
     f.wallClingSide = nf.wallClingSide || 0;
     f.wallStamina = nf.wallStamina ?? 1;
-    f.lmsTimer = nf.lmsTimer;
-    f.chiliTimer = nf.chiliTimer;
-    f.rollingTimer = nf.rollingTimer;
+    f.lmsTimer = nf.lmsTimer ?? 0;
+    f.chiliTimer = nf.chiliTimer ?? 0;
+    f.rollingTimer = nf.rollingTimer ?? 0;
     f.bananaBodyMissing = Boolean(nf.bananaBodyMissing);
     f.bananaBowTimer = nf.bananaBowTimer || 0;
     f.bananaBallTimer = nf.bananaBallTimer || 0;
@@ -587,7 +608,7 @@ export function applyReplayFrameToEntities(
     f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
     f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
     f.strangeIllusionTeleportStep = nf.strangeIllusion?.teleportStep ?? -1;
-    f.milkCharge = nf.milkCharge;
+    f.milkCharge = nf.milkCharge ?? 0;
     f.binhAnalyzeHits = nf.binhAnalyzeHits || 0;
     f.binhReflectedSkillName = nf.binhReflectedSkillName ?? null;
     f.flyTimer = nf.flyTimer || 0;

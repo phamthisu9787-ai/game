@@ -16,6 +16,14 @@ import {
   BellRing,
   Megaphone,
   Save,
+  Database,
+  Download,
+  Upload,
+  HardDrive,
+  ChevronDown,
+  ChevronRight,
+  BarChart3,
+  UserCheck,
 } from 'lucide-react';
 import type { WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
 import { soundEngine } from '../game/audio';
@@ -34,7 +42,7 @@ interface AdminModalProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'codes' | 'users' | 'broadcast';
+type AdminTab = 'codes' | 'users' | 'broadcast' | 'backup';
 type UnlockMode = 'none' | 'all' | 'select';
 
 const STATUS_BADGE: Record<FriendPresenceStatus, { label: string; cls: string; dot: string }> = {
@@ -82,6 +90,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
 
   // Users filter state
   const [userSearch, setUserSearch] = useState('');
+  // Các khóa đang mở: `u:<id>` (cả tài khoản), `u:<id>:stats|coins|chars` (từng mục)
+  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
+  const toggleKey = (key: string) =>
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   // Server Alert broadcast state
   const [alertText, setAlertText] = useState('');
@@ -103,6 +120,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
   const [activatingCodeIdx, setActivatingCodeIdx] = useState<number | null>(null);
   const [wnSyncedAt, setWnSyncedAt] = useState(0);
   const [busyWhatsNew, setBusyWhatsNew] = useState(false);
+  const [busyToggleCustomWn, setBusyToggleCustomWn] = useState(false);
+
+  // Database backup/restore state
+  const [busyExportDb, setBusyExportDb] = useState(false);
+  const [busyImportDb, setBusyImportDb] = useState(false);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<{
+    name: string;
+    json: string;
+    usersCount: number;
+  } | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -111,7 +138,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
   useEffect(() => {
     const unsub = socialClient.subscribeAdmin((snap) => {
       setAdmin(snap);
-      const src = snap?.whatsNew || socialClient.getState().whatsNew;
+      const src = snap?.adminWhatsNewDraft || snap?.whatsNew || socialClient.getState().whatsNew;
       if (src && src.updatedAt !== wnSyncedAt) {
         setWnVersion(src.version || '');
         setWnSubtitle(src.subtitle || '');
@@ -251,6 +278,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
 
   const handleAddWnSection = () => {
     soundEngine.playSfx('click');
+    if (wnSections.length >= 10) return;
     setWnSections((prev) => [
       ...prev,
       {
@@ -329,6 +357,30 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
     }
   };
 
+  const customWhatsNewEnabled = Boolean(
+    admin?.customWhatsNewEnabled ?? admin?.whatsNew?.customEnabled
+  );
+
+  const handleToggleCustomWhatsNew = async () => {
+    if (busyToggleCustomWn) return;
+    soundEngine.playSfx('click');
+    setBusyToggleCustomWn(true);
+    const nextEnabled = !customWhatsNewEnabled;
+    const res = await socialClient.toggleCustomWhatsNew(nextEnabled);
+    setBusyToggleCustomWn(false);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({
+        ok: true,
+        text: nextEnabled
+          ? 'Đã BẬT Bảng Tin Custom — người chơi đang xem nội dung bạn chỉnh sửa.'
+          : 'Đã TẮT Bảng Tin Custom — đang hiển thị Bảng Tin Mặc Định của game (kèm Event 10K Xu).',
+      });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể bật/tắt bảng tin Custom.' });
+    }
+  };
+
   const handleSaveWhatsNew = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busyWhatsNew) return;
@@ -369,16 +421,90 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
       soundEngine.playSfx('buy');
       setFeedback({
         ok: true,
-        text: 'Đã lưu & cập nhật nội dung + Giftcode "Có gì mới?" cho toàn server!',
+        text: customWhatsNewEnabled
+          ? 'Đã lưu & cập nhật Bảng Tin Custom + Giftcode cho toàn server!'
+          : 'Đã lưu bản nháp Bảng Tin Custom! Hãy BẬT chế độ Custom để hiển thị cho người chơi.',
       });
     } else {
       setFeedback({ ok: false, text: res.error || 'Không thể lưu nội dung Có gì mới.' });
     }
   };
 
+  const handleExportDb = async () => {
+    if (busyExportDb) return;
+    soundEngine.playSfx('click');
+    setBusyExportDb(true);
+    const res = await socialClient.exportAdminDatabase();
+    setBusyExportDb(false);
+    if (!res.ok || !res.json) {
+      setFeedback({ ok: false, text: res.error || 'Không thể tải bản sao lưu.' });
+      return;
+    }
+    try {
+      const blob = new Blob([res.json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename || `frx-arena-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: `Đã tải xuống ${a.download}!` });
+    } catch {
+      setFeedback({ ok: false, text: 'Trình duyệt không thể tải file xuống.' });
+    }
+  };
+
+  const handleSelectRestoreFile = (file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      try {
+        const parsed = JSON.parse(text) as { users?: unknown };
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.users)) {
+          setFeedback({ ok: false, text: 'File JSON không hợp lệ (thiếu danh sách users).' });
+          setPendingRestoreFile(null);
+          return;
+        }
+        setPendingRestoreFile({
+          name: file.name,
+          json: text,
+          usersCount: parsed.users.length,
+        });
+        setFeedback({
+          ok: true,
+          text: `Đã đọc file ${file.name} (${parsed.users.length} tài khoản). Bấm Xác nhận khôi phục để áp dụng.`,
+        });
+      } catch {
+        setFeedback({ ok: false, text: 'Không thể đọc file JSON backup.' });
+        setPendingRestoreFile(null);
+      }
+    };
+    reader.readAsText(file, 'utf8');
+  };
+
+  const handleConfirmRestoreDb = async () => {
+    if (!pendingRestoreFile || busyImportDb) return;
+    soundEngine.playSfx('click');
+    setBusyImportDb(true);
+    const res = await socialClient.importAdminDatabase(pendingRestoreFile.json);
+    setBusyImportDb(false);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setPendingRestoreFile(null);
+      setFeedback({ ok: true, text: res.message || 'Đã khôi phục dữ liệu thành công!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Khôi phục dữ liệu thất bại.' });
+    }
+  };
+
   const x2Active = admin?.events?.x2CoinBoost ?? false;
   const giftCodes = admin?.giftCodes ?? [];
   const users = admin?.users ?? [];
+  const storageInfo = admin?.storageInfo;
 
   const onlineUserCount = useMemo(
     () => users.filter((u) => u.status !== 'offline').length,
@@ -400,6 +526,54 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
     };
     return [...list].sort((a, b) => rank[a.status] - rank[b.status] || b.createdAt - a.createdAt);
   }, [users, userSearch]);
+
+  const expandAllUsers = () => {
+    const next = new Set<string>();
+    for (const u of filteredUsers) {
+      next.add(`u:${u.id}`);
+      next.add(`u:${u.id}:stats`);
+      next.add(`u:${u.id}:coins`);
+      next.add(`u:${u.id}:chars`);
+    }
+    setOpenKeys(next);
+  };
+  const collapseAllUsers = () => setOpenKeys(new Set());
+
+  const fmtNum = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+
+  const renderUserSection = (
+    key: string,
+    title: string,
+    icon: React.ReactNode,
+    summary: string,
+    body: React.ReactNode
+  ) => {
+    const open = openKeys.has(key);
+    return (
+      <div className="rounded-lg border border-slate-800 bg-[#0B0D14]">
+        <button
+          type="button"
+          onClick={() => toggleKey(key)}
+          aria-expanded={open}
+          className="w-full min-h-[40px] px-3 py-2 flex items-center justify-between gap-2 text-left"
+        >
+          <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-200">
+            {icon}
+            {title}
+          </span>
+          <span className="flex items-center gap-2 text-[11px] text-slate-400 font-mono-num">
+            {!open && <span className="truncate max-w-[180px]">{summary}</span>}
+            {open ? (
+              <ChevronDown className="w-4 h-4 text-slate-300" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-slate-300" />
+            )}
+          </span>
+        </button>
+        {open && <div className="px-3 pb-3 pt-1">{body}</div>}
+      </div>
+    );
+  };
 
   const describeGiftRewards = (gc: GiftCodeEntry) => {
     const parts: string[] = [];
@@ -540,7 +714,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[#0B0E18] border border-slate-800 rounded-lg w-full sm:w-auto">
+            <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#0B0E18] border border-slate-800 rounded-lg w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -585,6 +759,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
               >
                 <Megaphone className="w-4 h-4 shrink-0" />
                 <span className="truncate">Alert &amp; Tin Mới</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setTab('backup');
+                }}
+                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  tab === 'backup'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Database className="w-4 h-4 shrink-0" />
+                <span className="truncate">Sao lưu DB</span>
               </button>
             </div>
 
@@ -928,46 +1117,156 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                 />
               </div>
 
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={expandAllUsers}
+                  className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  Mở rộng tất cả
+                </button>
+                <button
+                  type="button"
+                  onClick={collapseAllUsers}
+                  className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                  Thu gọn tất cả
+                </button>
+              </div>
+
               {filteredUsers.length === 0 ? (
                 <div className="bg-[#141824] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
                   Không tìm thấy người dùng nào.
                 </div>
               ) : (
-                <div className="bg-[#141824] border border-slate-800 rounded-xl divide-y divide-slate-800 max-h-[380px] overflow-y-auto">
+                <div className="bg-[#141824] border border-slate-800 rounded-xl divide-y divide-slate-800 max-h-[560px] overflow-y-auto">
                   {filteredUsers.map((u) => {
                     const badge = STATUS_BADGE[u.status];
                     const dateStr = u.createdAt
                       ? new Date(u.createdAt).toLocaleDateString('vi-VN')
                       : '—';
+                    const userOpen = openKeys.has(`u:${u.id}`);
+                    const total = u.wins + u.losses;
+                    const winRate = total > 0 ? Math.round((u.wins / total) * 100) : 0;
+                    const unlockedIds = u.unlockedCharacters || [];
+                    const unlockedDefs = unlockedIds
+                      .map((cid) => CHARACTERS.find((c) => c.id === cid))
+                      .filter((c): c is (typeof CHARACTERS)[number] => Boolean(c));
+                    const statRows: [string, string][] = [
+                      ['Rank Points (RP)', fmtNum(u.rankPoints)],
+                      ['Trận đã chơi', fmtNum(u.matchesPlayed)],
+                      ['Thắng / Thua', `${fmtNum(u.wins)} / ${fmtNum(u.losses)} (${winRate}%)`],
+                      ['Combo cao nhất', fmtNum(u.highestCombo)],
+                      ['Tổng hạ gục', fmtNum(u.totalKills)],
+                      ['Tổng sát thương', fmtNum(u.totalDamageDealt)],
+                      ['Chí mạng', fmtNum(u.totalCrits)],
+                      ['Thắng Expert', fmtNum(u.expertWins)],
+                      ['Thắng Boss Expert', fmtNum(u.bossExpertWins)],
+                      ['Thành tích', fmtNum(u.achievementsCount)],
+                      [
+                        'Raid nhanh nhất',
+                        u.fastestRaidMs ? `${(u.fastestRaidMs / 1000).toFixed(1)}s` : '—',
+                      ],
+                    ];
+                    const coinRows: [string, string][] = [
+                      ['Xu hiện có', fmtNum(u.coins)],
+                      ['Tổng xu đã kiếm', fmtNum(u.totalCoinsEarned)],
+                      ['Vé Gacha Skin', fmtNum(u.skinTickets)],
+                      ['Skin đang sở hữu', fmtNum(u.ownedSkinsCount)],
+                      ['Phụ kiện đã mở', fmtNum(u.unlockedAccessoriesCount)],
+                    ];
+                    const gridOf = (rows: [string, string][]) => (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                        {rows.map(([k, v]) => (
+                          <div key={k} className="flex items-center justify-between gap-3 text-xs">
+                            <span className="text-slate-400">{k}</span>
+                            <span className="font-mono-num font-bold text-white">{v}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
                     return (
-                      <div
-                        key={u.id}
-                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${badge.dot}`} />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-sm text-white truncate">
-                              {u.username}
-                            </div>
-                            <div className="text-[11px] text-slate-400 font-mono-num">
-                              Tạo: {dateStr} · {u.friendsCount} bạn bè
+                      <div key={u.id} className="px-4 py-3 space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleKey(`u:${u.id}`)}
+                          aria-expanded={userOpen}
+                          className="w-full flex flex-wrap items-center justify-between gap-3 text-left"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {userOpen ? (
+                              <ChevronDown className="w-4 h-4 text-slate-300 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+                            )}
+                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${badge.dot}`} />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm text-white truncate">
+                                {u.username}
+                              </div>
+                              <div className="text-[11px] text-slate-400 font-mono-num">
+                                Tạo: {dateStr} · {u.friendsCount} bạn bè · {fmtNum(u.coins)} xu ·{' '}
+                                {unlockedIds.length} nhân vật
+                              </div>
                             </div>
                           </div>
-                        </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold ${badge.cls}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </button>
 
-                        <span
-                          className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold ${badge.cls}`}
-                        >
-                          {badge.label}
-                        </span>
+                        {userOpen && (
+                          <div className="space-y-2 pl-0 sm:pl-7">
+                            {renderUserSection(
+                              `u:${u.id}:stats`,
+                              'Stats',
+                              <BarChart3 className="w-3.5 h-3.5 text-sky-400" />,
+                              `${fmtNum(u.matchesPlayed)} trận · ${winRate}% thắng`,
+                              gridOf(statRows)
+                            )}
+                            {renderUserSection(
+                              `u:${u.id}:coins`,
+                              'Coin & Tài sản',
+                              <Coins className="w-3.5 h-3.5 text-amber-400" />,
+                              `${fmtNum(u.coins)} xu`,
+                              gridOf(coinRows)
+                            )}
+                            {renderUserSection(
+                              `u:${u.id}:chars`,
+                              `Nhân vật đã mở khóa (${unlockedDefs.length}/${CHARACTERS.length})`,
+                              <UserCheck className="w-3.5 h-3.5 text-emerald-400" />,
+                              `${unlockedDefs.length}/${CHARACTERS.length}`,
+                              unlockedDefs.length === 0 ? (
+                                <div className="text-xs text-slate-500">Chưa mở khóa nhân vật nào.</div>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {unlockedDefs.map((c) => (
+                                    <span
+                                      key={c.id}
+                                      className="px-2 py-1 rounded-md border border-slate-700 bg-[#141824] text-[11px] text-slate-200"
+                                    >
+                                      {c.name}
+                                      <span className="ml-1 font-mono-num text-amber-300">
+                                        Lv.{u.characterLevels?.[c.id] ?? 1}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               )}
             </div>
-          ) : (
+          ) : tab === 'broadcast' ? (
             <div className="space-y-5">
               {/* Server Alert Broadcast (4s popup) */}
               <form
@@ -1017,11 +1316,59 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                   </div>
                   <button
                     type="button"
+                    disabled={wnSections.length >= 10}
                     onClick={handleAddWnSection}
-                    className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                    className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Thêm mục mới
+                  </button>
+                </div>
+
+                {/* Custom News Board On/Off Switch */}
+                <div
+                  className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                    customWhatsNewEnabled
+                      ? 'bg-emerald-950/30 border-emerald-500/45'
+                      : 'bg-[#0B0D14] border-slate-700/80'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase text-white">
+                        Chế độ Bảng Tin Custom
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase border ${
+                          customWhatsNewEnabled
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                            : 'bg-slate-800 border-slate-600 text-slate-300'
+                        }`}
+                      >
+                        {customWhatsNewEnabled ? 'ĐANG BẬT (Custom)' : 'ĐANG TẮT (Mặc định)'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {customWhatsNewEnabled
+                        ? 'Người chơi đang thấy nội dung bảng tin Custom bạn chỉnh sửa bên dưới.'
+                        : 'Đang hiển thị Bảng tin Mặc định của game (Event 10.000 Xu & các mục cập nhật). Bật lên nếu bạn muốn ghi đè bằng bảng tin riêng.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyToggleCustomWn}
+                    onClick={() => void handleToggleCustomWhatsNew()}
+                    className={`min-h-[40px] px-4 rounded-lg text-xs font-bold uppercase shrink-0 transition-colors disabled:opacity-50 ${
+                      customWhatsNewEnabled
+                        ? 'bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    }`}
+                  >
+                    {busyToggleCustomWn
+                      ? 'Đang đổi...'
+                      : customWhatsNewEnabled
+                        ? 'Tắt Custom (Về Mặc Định)'
+                        : 'Bật Bảng Tin Custom'}
                   </button>
                 </div>
 
@@ -1316,6 +1663,133 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                   {busyWhatsNew ? 'Đang lưu...' : 'Lưu & Cập Nhật "Có gì mới?"'}
                 </button>
               </form>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Export & Restore card */}
+                <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3">
+                    <Database className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <div>
+                      <h3 className="font-display text-xl font-bold uppercase text-white">
+                        Sao lưu &amp; Khôi phục Dữ liệu
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Tải toàn bộ tài khoản, Xu, Skin, Rank, Giftcode ra file .json trước khi update server.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busyExportDb}
+                    onClick={() => void handleExportDb()}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    {busyExportDb ? 'Đang đóng gói...' : 'Tải Backup Dữ Liệu (.json)'}
+                  </button>
+
+                  <div className="pt-2 border-t border-slate-800 space-y-3">
+                    <label className="block">
+                      <span className="text-xs font-semibold text-slate-300 block mb-2">
+                        Khôi phục từ file Backup (.json):
+                      </span>
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          handleSelectRestoreFile(file);
+                          e.target.value = '';
+                        }}
+                        className="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-slate-700 file:text-xs file:font-semibold file:bg-[#0B0D14] file:text-sky-300 hover:file:bg-slate-800 cursor-pointer"
+                      />
+                    </label>
+
+                    {pendingRestoreFile && (
+                      <div className="bg-amber-950/30 border border-amber-500/40 rounded-lg p-3 space-y-2.5">
+                        <div className="text-xs text-amber-200">
+                          Sẵn sàng khôi phục từ <strong>{pendingRestoreFile.name}</strong> ({pendingRestoreFile.usersCount} tài khoản). Server sẽ tự lưu bản dự phòng trước khi ghi đè.
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busyImportDb}
+                            onClick={() => void handleConfirmRestoreDb()}
+                            className="flex-1 min-h-[40px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {busyImportDb ? 'Đang khôi phục...' : 'Xác nhận Khôi phục ngay'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyImportDb}
+                            onClick={() => setPendingRestoreFile(null)}
+                            className="min-h-[40px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Storage diagnostics & update guide */}
+                <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3.5">
+                  <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3">
+                    <HardDrive className="w-5 h-5 text-sky-400 shrink-0" />
+                    <div>
+                      <h3 className="font-display text-xl font-bold uppercase text-white">
+                        Vị trí Lưu trữ &amp; Cách Giữ Dữ liệu
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Trạng thái ổ đĩa thực tế trên server hiện tại
+                      </p>
+                    </div>
+                  </div>
+
+                  {storageInfo ? (
+                    <div className="bg-[#0B0D14] border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">File DB:</span>
+                        <span className="font-mono-num text-sky-300 truncate max-w-[70%]" title={storageInfo.dbPath}>
+                          {storageInfo.dbPath}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Biến DATA_DIR riêng:</span>
+                        <span className={`font-semibold ${storageInfo.usingCustomDataDir ? 'text-emerald-400' : 'text-amber-300'}`}>
+                          {storageInfo.usingCustomDataDir ? 'Đang dùng thư mục cố định' : 'Mặc định (./data trong thư mục chạy)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Dung lượng / Bản auto-backup:</span>
+                        <span className="font-mono-num text-slate-200">
+                          {(storageInfo.dbSizeBytes / 1024).toFixed(1)} KB · {storageInfo.backupCount} bản dự phòng
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-400">Nhấn Làm mới để xem đường dẫn lưu trữ.</div>
+                  )}
+
+                  <div className="bg-sky-950/20 border border-sky-500/30 rounded-lg p-3 text-xs text-slate-300 space-y-1.5 leading-relaxed">
+                    <div className="font-bold text-sky-300">Mẹo không bao giờ mất dữ liệu khi Update:</div>
+                    <p>
+                      1. <strong>Khi build bản host:</strong> Script <code className="text-amber-300">pack:host</code> đã được sửa để giữ nguyên thư mục <code className="text-amber-300">host/data</code>, không xóa <code className="text-amber-300">db.json</code> khi đóng gói lại.
+                    </p>
+                    <p>
+                      2. <strong>Trên VPS / Host Panel:</strong> Đặt biến môi trường <code className="text-amber-300">DATA_DIR=/duong/dan/co_dinh</code> (nằm ngoài thư mục code) hoặc giữ lại thư mục <code className="text-amber-300">data/</code> khi giải nén bản mới.
+                    </p>
+                    <p>
+                      3. <strong>Trên Cloud / AI Studio rebuild toàn container:</strong> Dùng nút <strong>Tải Backup (.json)</strong> ở bên trái trước khi update, rồi bấm <strong>Khôi phục</strong> sau khi lên bản mới.
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

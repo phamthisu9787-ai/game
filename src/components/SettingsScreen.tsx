@@ -191,6 +191,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               { key: 'rageEnabled', label: 'Mặc định bật Rage Mode' },
               { key: 'weatherEffectsEnabled', label: 'Mặc định bật ảnh hưởng Thời tiết' },
               { key: 'showFps', label: 'Hiển thị FPS trong trận (FPS Counter)' },
+              { key: 'showWeatherChip', label: 'Hiện biểu tượng Thời tiết trên HUD', defaultOn: true },
+              { key: 'hudAutoFade', label: 'HUD giữa tự mờ khi nhân vật đến gần', defaultOn: true },
             ].map((item) => {
               const k = item.key as keyof GameSettings;
               return (
@@ -201,7 +203,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <span>{item.label}</span>
                   <input
                     type="checkbox"
-                    checked={Boolean(settings[k])}
+                    checked={settings[k] === undefined ? Boolean(item.defaultOn) : Boolean(settings[k])}
                     onChange={(e) =>
                       onChange({ ...settings, [k]: e.target.checked })
                     }
@@ -210,6 +212,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </label>
               );
             })}
+
+            <div className="pt-1 space-y-1.5">
+              <label className="text-xs text-slate-400 font-medium">
+                Kiểu HUD trong trận
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 'compact', label: 'Gọn (thanh ngang)' },
+                  { id: 'classic', label: 'Cổ điển (bảng lớn)' },
+                ] as { id: 'compact' | 'classic'; label: string }[]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => onChange({ ...settings, hudStyle: opt.id })}
+                    className={`min-h-[44px] text-xs font-semibold rounded border transition-colors ${
+                      (settings.hudStyle ?? 'compact') === opt.id
+                        ? 'bg-sky-500 border-sky-400 text-slate-950 font-bold'
+                        : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div className="pt-2 space-y-1.5">
               <label className="text-xs text-slate-400 font-medium">
@@ -239,7 +265,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
               {settings.graphicsQuality === 'potato' && (
                 <p className="text-[11px] text-amber-300/90 leading-snug pt-0.5">
-                  Chế độ Potato: giảm độ phân giải render, tắt bóng đổ, vệt chém, chớp màn hình, thời tiết và hiệu ứng hạt để tối đa FPS trên máy yếu.
+                  Chế độ Potato: giảm độ phân giải render, tắt toàn bộ bóng đổ, vệt chém, chớp màn hình, thời tiết và hiệu ứng hạt để tối đa FPS trên máy yếu.
+                </p>
+              )}
+              {settings.graphicsQuality === 'low' && (
+                <p className="text-[11px] text-sky-300/90 leading-snug pt-0.5">
+                  Chế độ Low: giữ độ nét nhân vật và tắt gần hết hiệu ứng phụ (hạt va chạm, vết máu, vệt chém, chớp màn hình, bóng đổ, mưa/tuyết rơi).
+                </p>
+              )}
+              {settings.graphicsQuality === 'medium' && (
+                <p className="text-[11px] text-sky-300/90 leading-snug pt-0.5">
+                  Chế độ Medium: giảm khoảng 50% mật độ hạt, thời tiết, chớp màn hình và bỏ lớp hiệu ứng phụ giúp cân bằng đẹp và mượt.
+                </p>
+              )}
+              {settings.graphicsQuality === 'high' && (
+                <p className="text-[11px] text-emerald-300/90 leading-snug pt-0.5">
+                  Chế độ High: giữ nguyên toàn bộ hiệu ứng chiến đấu, hào quang, ánh sáng, vết máu và thời tiết ở mức tối đa.
                 </p>
               )}
             </div>

@@ -96,15 +96,15 @@ export class DynamicCamera {
     if (!Number.isFinite(minX) || !Number.isFinite(minY)) return;
 
     const midX = (minX + maxX) * 0.5;
-    const midY = (minY + maxY) * 0.5 + (compactMobile ? 18 : -80);
+    const midY = (minY + maxY) * 0.5 + (compactMobile ? 44 : -80);
     const dist = Math.hypot(maxX - minX, maxY - minY);
 
-    // Zoom in when close, zoom out smoothly when far apart (and scale down on mobile touch view)
-    const minZoom = Math.max(viewportW / worldWidth, compactMobile ? 0.42 : 0.52);
-    const maxZoom = compactMobile ? 0.86 : 1.24;
-    const baseSpan = compactMobile ? Math.max(660, dist + 580) : Math.max(520, dist + 440);
+    // Zoom in when close, zoom out smoothly when far apart (zoom wider on mobile touch HUD)
+    const minZoom = Math.max(viewportW / worldWidth, compactMobile ? 0.30 : 0.52);
+    const maxZoom = compactMobile ? 0.64 : 1.24;
+    const baseSpan = compactMobile ? Math.max(920, dist + 760) : Math.max(520, dist + 440);
     const verticalSpan = compactMobile
-      ? (460 * viewportW) / Math.max(240, viewportH)
+      ? (640 * viewportW) / Math.max(240, viewportH)
       : 0;
     const desiredSpan = Math.max(baseSpan, verticalSpan);
     const computedZoom = viewportW / desiredSpan;
@@ -131,7 +131,7 @@ export class DynamicCamera {
     const minBoundX = halfViewW;
     const maxBoundX = Math.max(minBoundX, worldWidth - halfViewW);
     const minBoundY = halfViewH;
-    const bottomPad = compactMobile ? 160 : 0;
+    const bottomPad = compactMobile ? 210 : 0;
     const maxBoundY = Math.max(minBoundY, worldHeight + bottomPad - halfViewH);
 
     this.x = Math.max(minBoundX, Math.min(maxBoundX, this.x));

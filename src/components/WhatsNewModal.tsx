@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Sparkles, Gift, Copy, Check, ArrowRight, Pencil } from 'lucide-react';
+import { X, Sparkles, Gift, Copy, Check, ArrowRight, Pencil, Clock } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { copyTextToClipboard } from '../game/clipboard';
 import { socialClient } from '../game/socialClient';
@@ -7,6 +7,7 @@ import type { WhatsNewGiftCodeEntry, WhatsNewPayload, WhatsNewSectionPayload } f
 
 interface WhatsNewModalProps {
   onClose: () => void;
+  onHideForOneHour?: () => void;
   onGoToCredits: () => void;
   onOpenAdminEditor?: () => void;
 }
@@ -19,36 +20,45 @@ const BADGE_COLOR_CLASSES: Record<WhatsNewSectionPayload['badgeColor'], string> 
 };
 
 const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 8 · RAID & SKIN GACHA',
-  subtitle: 'BẢN CẬP NHẬT HẮC ĐẾ HƯ KHÔNG · FRX ARENA',
+  version: 'UPDATE 9',
+  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
   updatedAt: 0,
   sections: [
     {
-      badge: 'BOSS RIÊNG · 4 PHA',
+      badge: 'NHÂN VẬT MỚI',
       badgeColor: 'rose',
-      title: 'Boss Hắc Đế Hư Không & Co-op Raid Boss (2–4 Người)',
+      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
       items: [
-        'Boss mới Hắc Đế Hư Không với 4 Pha (100% → 75% → 45% → 20% HP) và 12 chiêu thức cảnh báo né đòn riêng biệt.',
-        'Chế độ Online Co-op Raid Boss (2–4 người chung Đội Đỏ): phá Trụ Hư Không cùng lúc, đứng chắn đòn Dấu Ấn, cứu đồng đội gục và chạy đua trước khi Boss Enrage.',
-        'Phần thưởng Raid Boss chia theo đóng góp (sát thương, cơ chế, hỗ trợ, sống sót), đảm bảo sàn 15% và trần tối đa 60%/người, được máy chủ xác thực.',
-      ],
-    } as WhatsNewSectionPayload,
-    {
-      badge: 'XẾP HẠNG & HỒ SƠ',
-      badgeColor: 'sky',
-      title: 'Bảng Xếp Hạng Toàn Server & Hồ Sơ Công Khai',
-      items: [
-        'Bảng xếp hạng Rank, Thắng, Tốc độ Clear Raid, Combo Cao Nhất và Thành Tựu (lọc Tuần / Mùa / Mọi thời đại) kèm huy hiệu Rank vẽ Canvas.',
-        'Hồ sơ công khai đồng bộ đa thiết bị: xem tướng tủ, tỉ lệ thắng, danh hiệu, chuỗi trận gần nhất, kết bạn hoặc mời phòng nhanh.',
+        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
+        'Chiêu 1 (Granite Blast): Tap 37.5 sát thương (+5% nhiệt) / Hold 75 sát thương (tích lực 1.1s, +20% nhiệt), hồi 0.5s, gây choáng, phá block.',
+        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 300 sát thương, choáng full, phá block, hồi 10s).',
+        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (39 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
       ],
     },
     {
-      badge: 'SKIN GACHA & EXPERT',
-      badgeColor: 'amber',
-      title: 'Skin Nhân Vật Gacha (1–8% Buff) & Thành Tựu Expert Mới',
+      badge: 'COSMETIC · 0% PVP',
+      badgeColor: 'sky',
+      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
       items: [
-        'Hoàn thành Nhiệm Vụ để nhận Vé Gacha Skin! Mỗi Skin chỉ có 1 chỉ số chính (1%–8% theo độ hiếm), không cộng dồn và kiểm tra sở hữu trên server.',
-        'Thêm hai nhóm Thành Tựu Expert mới: Nhóm Hoàn Hảo (không mất máu / không trúng đòn) và Nhóm Máu Thấp (lật kèo ≤ 3–10% HP) kèm Danh Hiệu độc quyền.',
+        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
+        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
+      ],
+    },
+    {
+      badge: 'SLOT PHỤ KIỆN',
+      badgeColor: 'emerald',
+      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      items: [
+        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
+        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+      ],
+    },
+    {
+      badge: 'CÂN BẰNG SKIN',
+      badgeColor: 'amber',
+      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      items: [
+        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
       ],
     },
   ],
@@ -61,6 +71,7 @@ const PUBLIC_UPDATE_CODES: WhatsNewGiftCodeEntry[] = [
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
   onClose,
+  onHideForOneHour,
   onGoToCredits,
   onOpenAdminEditor,
 }) => {
@@ -226,21 +237,34 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800 bg-[#0F131F] flex flex-wrap items-center justify-between gap-2">
-          {isAdminUnlocked && onOpenAdminEditor ? (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playSfx('click');
-                onOpenAdminEditor();
-              }}
-              className="px-3.5 min-h-[40px] rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              Sửa Bảng &amp; Code (Admin)
-            </button>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdminUnlocked && onOpenAdminEditor && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onOpenAdminEditor();
+                }}
+                className="px-3.5 min-h-[40px] rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Sửa Bảng &amp; Code (Admin)
+              </button>
+            )}
+            {onHideForOneHour && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onHideForOneHour();
+                }}
+                className="px-3.5 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Clock className="w-3.5 h-3.5 text-slate-300" />
+                Không hiển thị lại trong 1 giờ tới
+              </button>
+            )}
+          </div>
           <button
             onClick={() => {
               soundEngine.playSfx('click');

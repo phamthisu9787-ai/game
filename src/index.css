@@ -11,6 +11,8 @@
   body {
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
   }
 
   body {
@@ -25,8 +27,26 @@
   button,
   a,
   select,
-  input {
+  input,
+  textarea {
     touch-action: manipulation;
+  }
+
+  /* Tắt double-tap zoom trên MỌI phần tử (div có onClick, canvas ở menu...).
+     Nằm trong @layer base nên các class Tailwind như touch-none vẫn ghi đè được. */
+  *,
+  *::before,
+  *::after {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+
+  /* Cho phép chọn/nhập chữ trong ô nhập liệu */
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 }
 
@@ -62,3 +82,138 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #3F4B6E;
 }
+
+@keyframes skin-glint-sweep {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  48% {
+    transform: translateX(260%) skewX(-24deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(260%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes skin-glint-sparkle {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.7) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18) rotate(25deg);
+  }
+}
+
+.skin-glint-legendary::after,
+.skin-glint-mythical::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  animation: skin-glint-sweep 2.6s ease-in-out infinite;
+}
+
+.skin-glint-legendary::after {
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(250, 204, 21, 0.08) 25%,
+    rgba(254, 240, 138, 0.55) 50%,
+    rgba(250, 204, 21, 0.12) 75%,
+    transparent 100%
+  );
+}
+
+.skin-glint-mythical::after {
+  width: 60%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(244, 63, 94, 0.14) 22%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(250, 204, 21, 0.38) 72%,
+    rgba(192, 132, 252, 0.16) 86%,
+    transparent 100%
+  );
+  animation-duration: 2.1s;
+}
+
+.skin-glint-star {
+  animation: skin-glint-sparkle 1.8s ease-in-out infinite;
+}
+
+@keyframes discord-float-down {
+  0% { transform: translateY(-14px) translateX(0) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.9; }
+  85% { opacity: 0.85; }
+  100% { transform: translateY(115%) translateX(18px) rotate(160deg); opacity: 0; }
+}
+
+@keyframes discord-ember-up {
+  0% { transform: translateY(105%) scale(0.7); opacity: 0; }
+  20% { opacity: 0.9; }
+  85% { opacity: 0.65; }
+  100% { transform: translateY(-18px) scale(1.15); opacity: 0; }
+}
+
+@keyframes discord-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.7); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+@keyframes discord-aurora-shift {
+  0%, 100% { opacity: 0.35; transform: translateX(-18%) skewX(-12deg); }
+  50% { opacity: 0.65; transform: translateX(18%) skewX(12deg); }
+}
+
+@keyframes discord-prism-pan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes discord-bolt-flash {
+  0%, 82%, 100% { opacity: 0.1; }
+  85% { opacity: 1; }
+  88% { opacity: 0.25; }
+  91% { opacity: 0.95; }
+}
+
+@keyframes discord-scan-move {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(250%); }
+}
+
+.discord-petal {
+  animation: discord-float-down 4.2s linear infinite;
+}
+.discord-ember {
+  animation: discord-ember-up 2.8s ease-out infinite;
+}
+.discord-star {
+  animation: discord-twinkle 2.1s ease-in-out infinite;
+}
+.discord-aurora {
+  animation: discord-aurora-shift 4.6s ease-in-out infinite;
+}
+.discord-prism-bg {
+  background-size: 260% 260%;
+  animation: discord-prism-pan 4.5s ease infinite;
+}
+.discord-bolt {
+  animation: discord-bolt-flash 2.6s ease-in-out infinite;
+}
+.discord-scanline {
+  animation: discord-scan-move 2.4s linear infinite;
+}
+

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink, Award, ShieldCheck, Flame } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink, Award, ShieldCheck, Flame, Sparkles, PartyPopper } from 'lucide-react';
 import { getTitleById } from '../game/ranks';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
@@ -168,6 +168,92 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
   const [codeInput, setCodeInput] = useState('');
   const [submittingCode, setSubmittingCode] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [celebration, setCelebration] = useState<{
+    key: number;
+    code: string;
+    rewardText: string;
+  } | null>(null);
+  const confettiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!celebration) return;
+    const canvas = confettiCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const colors = ['#FBBF24', '#34D399', '#38BDF8', '#F472B6', '#A78BFA', '#F87171', '#FDE047'];
+    const cx = canvas.width * 0.5;
+    const cy = canvas.height * 0.42;
+    const particles = Array.from({ length: 84 }, (_, idx) => {
+      const angle = (Math.PI * 2 * idx) / 84 + (Math.random() - 0.5) * 0.55;
+      const speed = 260 + Math.random() * 520;
+      return {
+        x: cx + (Math.random() - 0.5) * 60,
+        y: cy + (Math.random() - 0.5) * 40,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 180,
+        w: 6 + Math.random() * 8,
+        h: 4 + Math.random() * 6,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 14,
+        color: colors[idx % colors.length],
+        life: 1,
+      };
+    });
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let aliveCount = 0;
+      for (const p of particles) {
+        p.vy += 680 * dt;
+        p.vx *= 0.992;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt;
+        p.life -= dt * 0.28;
+        if (p.life <= 0 || p.y > canvas.height + 40) continue;
+        aliveCount += 1;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
+        ctx.restore();
+      }
+      if (aliveCount > 0) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    const autoCloseTimer = window.setTimeout(() => {
+      setCelebration((prev) => (prev?.key === celebration.key ? null : prev));
+    }, 4400);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(autoCloseTimer);
+      window.removeEventListener('resize', resize);
+    };
+  }, [celebration]);
+
+  const triggerCodeCelebration = (code: string, rewardText: string) => {
+    soundEngine.playSfx('buy');
+    soundEngine.playSfx('victory');
+    setCelebration({ key: Date.now(), code, rewardText });
+  };
 
   const handleSubmitCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,16 +286,18 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         setFeedback({ ok: false, text: 'Mã này đã được sử dụng!' });
         return;
       }
-      soundEngine.playSfx('buy');
       onUnlockAllCharacters?.('LInXJXcV1NMJlMnT');
       setCodeInput('');
-      setFeedback({ ok: true, text: 'Mở khóa toàn bộ nhân vật!' });
+      const msg = 'Mở khóa toàn bộ nhân vật!';
+      setFeedback({ ok: true, text: msg });
+      triggerCodeCelebration('LInXJXcV1NMJlMnT', msg);
     } else if (raw === 'minhdz') {
       soundEngine.unlock();
-      soundEngine.playSfx('buy');
       onAddCoins(10000);
       setCodeInput('');
-      setFeedback({ ok: true, text: '+10,000 Coins!' });
+      const msg = '+10,000 Coins!';
+      setFeedback({ ok: true, text: msg });
+      triggerCodeCelebration('minhdz', msg);
     } else if (upper === 'TAMBIETTITANVAMRBIT' || upper === 'UPDATE7VUIVE') {
       soundEngine.unlock();
       if (redeemedCodes.includes(upper)) {
@@ -217,10 +305,11 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         setFeedback({ ok: false, text: `Mã ${upper} đã được sử dụng!` });
         return;
       }
-      soundEngine.playSfx('buy');
       onRedeemCode(upper, 300);
       setCodeInput('');
-      setFeedback({ ok: true, text: `+300 Xu (${upper})!` });
+      const msg = `+300 Xu (${upper})!`;
+      setFeedback({ ok: true, text: msg });
+      triggerCodeCelebration(upper, '+300 Xu');
     } else if (upper === 'UDP6') {
       soundEngine.unlock();
       if (redeemedCodes.includes('UDP6')) {
@@ -228,10 +317,11 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         setFeedback({ ok: false, text: 'Mã UDP6 đã được sử dụng!' });
         return;
       }
-      soundEngine.playSfx('buy');
       onRedeemCode('UDP6', 300);
       setCodeInput('');
-      setFeedback({ ok: true, text: '+300 Xu (UDP6)!' });
+      const msg = '+300 Xu (UDP6)!';
+      setFeedback({ ok: true, text: msg });
+      triggerCodeCelebration('UDP6', '+300 Xu');
     } else {
       soundEngine.unlock();
       if (!CUSTOM_CODE_REGEX.test(upper)) {
@@ -248,7 +338,6 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
       const res = await socialClient.redeemGiftCode(upper);
       setSubmittingCode(false);
       if (res.ok && res.giftCode) {
-        soundEngine.playSfx('buy');
         onRedeemCustomGiftCode?.(res.giftCode);
         setCodeInput('');
         const parts: string[] = [];
@@ -263,10 +352,9 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         } else if (res.giftCode.unlockAccessories.length > 0) {
           parts.push(`Mở khóa ${res.giftCode.unlockAccessories.length} phụ kiện`);
         }
-        setFeedback({
-          ok: true,
-          text: parts.length > 0 ? `${parts.join(' · ')}!` : 'Nhận mã thành công!',
-        });
+        const rewardText = parts.length > 0 ? `${parts.join(' · ')}!` : 'Nhận mã thành công!';
+        setFeedback({ ok: true, text: rewardText });
+        triggerCodeCelebration(upper, rewardText);
       } else {
         soundEngine.playSfx('click');
         setFeedback({ ok: false, text: res.error || 'Mã không đúng!' });
@@ -399,6 +487,49 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
           )}
         </form>
       </div>
+
+      {celebration && (
+        <div
+          onClick={() => setCelebration(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <canvas
+            ref={confettiCanvasRef}
+            className="fixed inset-0 w-full h-full pointer-events-none"
+          />
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 w-full max-w-md rounded-2xl border-2 border-amber-400/80 bg-gradient-to-b from-[#1A2136] via-[#131826] to-[#0D101B] p-6 text-center shadow-2xl shadow-amber-500/30 animate-in zoom-in-90 duration-300"
+          >
+            <div className="mx-auto w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-400/60 flex items-center justify-center mb-4 animate-bounce">
+              <PartyPopper className="w-8 h-8 text-amber-300" />
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold uppercase tracking-wider mb-2">
+              <Sparkles className="w-3.5 h-3.5" />
+              Nhập Giftcode Thành Công
+            </div>
+            <h3 className="font-display text-3xl font-extrabold uppercase text-white tracking-wide">
+              Chúc Mừng!
+            </h3>
+            <p className="font-mono-num text-xs text-slate-400 mt-1">
+              Mã: <span className="text-amber-300 font-bold">{celebration.code}</span>
+            </p>
+            <div className="mt-4 rounded-xl bg-amber-500/10 border border-amber-400/40 px-4 py-3 text-base sm:text-lg font-extrabold text-amber-300 animate-pulse">
+              {celebration.rewardText}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSfx('click');
+                setCelebration(null);
+              }}
+              className="mt-5 w-full min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition-transform active:scale-95"
+            >
+              Tuyệt vời!
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

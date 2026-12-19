@@ -6,162 +6,198 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Găng Tay Đấu Sĩ',
     category: 'weapon',
     price: 220,
-    description: 'Tăng +8% Sát thương cho mọi đòn đánh và kỹ năng.',
+    description: 'Cường hóa lực đấm cực mạnh nhưng phải đánh đổi khả năng phòng ngự.',
+    strength: '+10% Sát thương mọi đòn đánh và kỹ năng',
+    weakness: '-5% Phòng thủ',
     color: '#EF4444',
-    bonuses: { damagePct: 0.08 },
+    bonuses: { damagePct: 0.10, defensePct: -0.05 },
   },
   {
     id: 'acc_boots',
     name: 'Giày Lướt Gió',
     category: 'boots',
     price: 180,
-    description: 'Tăng +10% Tốc độ di chuyển và độ linh hoạt.',
+    description: 'Siêu linh hoạt trên đấu trường nhưng cơ thể mỏng manh hơn.',
+    strength: '+12% Tốc độ di chuyển',
+    weakness: '-5% HP tối đa',
     color: '#38BDF8',
-    bonuses: { speedPct: 0.10 },
+    bonuses: { speedPct: 0.12, hpPct: -0.05 },
   },
   {
     id: 'acc_armor',
     name: 'Giáp Titan Nhẹ',
     category: 'armor',
     price: 240,
-    description: 'Tăng +10% Chỉ số Phòng thủ, giảm sát thương nhận vào.',
+    description: 'Giảm sát thương nhận vào đáng kể nhưng làm giảm độ cơ động.',
+    strength: '+12% Phòng thủ',
+    weakness: '-5% Tốc độ di chuyển',
     color: '#94A3B8',
-    bonuses: { defensePct: 0.10 },
+    bonuses: { defensePct: 0.12, speedPct: -0.05 },
   },
   {
     id: 'acc_ring',
     name: 'Nhẫn Sắc Bén',
     category: 'ring',
     price: 290,
-    description: 'Tăng +8% Tỷ lệ Chí mạng (Critical Rate).',
+    description: 'Đẩy cao tỷ lệ Chí mạng nhưng khiến đòn thường thiếu ổn định.',
+    strength: '+10% Tỷ lệ Chí mạng',
+    weakness: '-4% Sát thương cơ bản',
     color: '#FACC15',
-    bonuses: { critRatePct: 0.08 },
+    bonuses: { critRatePct: 0.10, damagePct: -0.04 },
   },
   {
     id: 'acc_charm',
     name: 'Bùa Thời Gian',
     category: 'charm',
     price: 320,
-    description: 'Giảm 10% Thời gian hồi chiêu của cả 3 kỹ năng.',
+    description: 'Tung kỹ năng liên tục hơn nhưng giảm nhẹ uy lực đòn đánh.',
+    strength: '-12% Thời gian hồi chiêu cả 3 kỹ năng',
+    weakness: '-5% Sát thương tổng thể',
     color: '#2DD4BF',
-    bonuses: { cooldownReductionPct: 0.10 },
+    bonuses: { cooldownReductionPct: 0.12, damagePct: -0.05 },
   },
   {
     id: 'acc_bloodgem',
     name: 'Huyết Ngọc Sinh Mệnh',
     category: 'relic',
     price: 230,
-    description: 'Tăng +8% HP tối đa khi vào trận.',
+    description: 'Tăng mạnh thanh máu tối đa nhưng khiến việc tích Nộ chậm hơn.',
+    strength: '+10% HP tối đa',
+    weakness: '-10% Tốc độ tích Nộ',
     color: '#F43F5E',
-    bonuses: { hpPct: 0.08 },
+    bonuses: { hpPct: 0.10, rageGainPct: -0.10 },
   },
   {
     id: 'acc_rageorb',
     name: 'Ngọc Cuồng Nộ',
     category: 'relic',
     price: 260,
-    description: 'Tăng +18% Tốc độ tích Nộ khi đánh hoặc nhận đòn.',
+    description: 'Bùng nổ Nộ cực nhanh nhưng dễ tổn thương khi chưa bật Nộ.',
+    strength: '+20% Tốc độ tích Nộ',
+    weakness: '-6% Phòng thủ',
     color: '#F97316',
-    bonuses: { rageGainPct: 0.18 },
+    bonuses: { rageGainPct: 0.20, defensePct: -0.06 },
   },
   {
     id: 'acc_scarf',
     name: 'Khăn Kháng Hiệu Ứng',
     category: 'armor',
     price: 190,
-    description: 'Giảm 20% thời gian bị choáng, trói và làm chậm.',
+    description: 'Thoát khống chế nhanh vượt trội nhưng giảm nhẹ tỷ lệ Chí mạng.',
+    strength: '-22% Thời gian bị choáng, trói và làm chậm',
+    weakness: '-4% Tỷ lệ Chí mạng',
     color: '#A855F7',
-    bonuses: { statusResistPct: 0.20 },
+    bonuses: { statusResistPct: 0.22, critRatePct: -0.04 },
   },
   {
     id: 'acc_vampiric_fang',
     name: 'Nanh Huyết Tộc',
     category: 'relic',
     price: 310,
-    description: 'Hút máu hồi phục HP theo % sát thương gây ra trên mọi đòn đánh và kỹ năng.',
+    description: 'Bền bỉ trong giao tranh kéo dài nhưng giảm máu tối đa.',
+    strength: '+8% Hút máu theo sát thương gây ra',
+    weakness: '-6% HP tối đa',
     color: '#E11D48',
-    bonuses: { lifestealPct: 0.07 },
+    bonuses: { lifestealPct: 0.08, hpPct: -0.06 },
   },
   {
     id: 'acc_feather',
     name: 'Lông Vũ Khinh Công',
     category: 'boots',
     price: 210,
-    description: 'Tăng lực bật nhảy trên không và giảm mạnh thời gian hồi chiêu Lướt (Dash).',
+    description: 'Làm chủ không chiến và Dash liên tục nhưng giảm giáp bảo vệ.',
+    strength: '+14% Lực nhảy & -20% CD Dash',
+    weakness: '-6% Phòng thủ',
     color: '#34D399',
-    bonuses: { jumpPct: 0.12, dashCdrPct: 0.18 },
+    bonuses: { jumpPct: 0.14, dashCdrPct: 0.20, defensePct: -0.06 },
   },
   {
     id: 'acc_thorn_cloak',
     name: 'Áo Choàng Gai',
     category: 'armor',
     price: 270,
-    description: 'Phản lại sát thương lên kẻ tấn công khi trúng đòn và tăng nhẹ HP tối đa.',
+    description: 'Trừng phạt kẻ áp sát nhưng bộ giáp nặng làm chậm bước chân.',
+    strength: 'Phản 12% sát thương & +5% HP tối đa',
+    weakness: '-6% Tốc độ di chuyển',
     color: '#10B981',
-    bonuses: { thornReflectPct: 0.10, hpPct: 0.04 },
+    bonuses: { thornReflectPct: 0.12, hpPct: 0.05, speedPct: -0.06 },
   },
   {
     id: 'acc_crit_crown',
     name: 'Vương Miện Phá Thiên',
     category: 'weapon',
     price: 340,
-    description: 'Gia tăng uy lực chí mạng, giúp các đòn Critical gây sát thương nổ lớn hơn.',
+    description: 'Cường hóa sát thương nổ Chí mạng nhưng giảm tốc độ hồi chiêu.',
+    strength: '+28% Sát thương Chí mạng',
+    weakness: '+6% Thời gian hồi chiêu',
     color: '#F59E0B',
-    bonuses: { critDamagePct: 0.25 },
+    bonuses: { critDamagePct: 0.28, cooldownReductionPct: -0.06 },
   },
   {
     id: 'acc_spirit_core',
     name: 'Lõi Sinh Khí',
     category: 'charm',
     price: 280,
-    description: 'Tự động tái tạo sinh lực liên tục mỗi giây trong suốt trận đấu.',
+    description: 'Tái tạo sinh lực bền bỉ mỗi giây nhưng giảm sát thương bộc phát.',
+    strength: '+7 HP/giây tự hồi phục',
+    weakness: '-5% Sát thương tổng thể',
     color: '#60A5FA',
-    bonuses: { hpRegenPerSec: 6 },
+    bonuses: { hpRegenPerSec: 7, damagePct: -0.05 },
   },
   {
     id: 'acc_cursed_seal',
     name: 'Ấn Đoạt Sinh',
     category: 'relic',
     price: 360,
-    description: 'Đòn đánh và kỹ năng gây Vết Thương Sâu trong 4 giây, giảm mạnh khả năng hồi máu và hút máu của đối thủ.',
+    description: 'Khắc chế mạnh các tướng hồi máu nhưng bị phản tác dụng lên giáp bản thân.',
+    strength: '-38% Hồi máu & Hút máu đối thủ (4s)',
+    weakness: '-6% HP tối đa',
     color: '#84CC16',
-    bonuses: { antiHealPct: 0.36 },
+    bonuses: { antiHealPct: 0.38, hpPct: -0.06 },
   },
   {
     id: 'acc_armor_breaker',
     name: 'Mũi Khoan Phá Giáp',
     category: 'weapon',
     price: 330,
-    description: 'Xuyên thủng một phần giáp phòng thủ của đối thủ và tăng nhẹ sát thương đầu ra.',
+    description: 'Xuyên giáp Tanker rất hiệu quả nhưng làm chậm Dash.',
+    strength: 'Xuyên 28% Giáp & +5% Sát thương',
+    weakness: '+12% CD Lướt (Dash)',
     color: '#F97316',
-    bonuses: { armorPiercePct: 0.25, damagePct: 0.04 },
+    bonuses: { armorPiercePct: 0.28, damagePct: 0.05, dashCdrPct: -0.12 },
   },
   {
     id: 'acc_assassin_dagger',
     name: 'Dao Găm Kết Liễu',
     category: 'weapon',
     price: 380,
-    description: 'Gây thêm sát thương kết liễu khi mục tiêu dưới 45% HP kèm tỷ lệ Chí mạng.',
+    description: 'Cực mạnh khi đối thủ thấp máu nhưng mất lợi thế phòng ngự.',
+    strength: '+16% ST Kết Liễu (<45% HP) & +6% Chí mạng',
+    weakness: '-7% Phòng thủ',
     color: '#FB7185',
-    bonuses: { executeDmgPct: 0.14, critRatePct: 0.05 },
+    bonuses: { executeDmgPct: 0.16, critRatePct: 0.06, defensePct: -0.07 },
   },
   {
     id: 'acc_arcane_orb',
     name: 'Ngọc Khuếch Đại',
     category: 'charm',
     price: 350,
-    description: 'Cường hóa sát thương của toàn bộ kỹ năng và giảm nhẹ thời gian hồi chiêu.',
+    description: 'Kỹ năng bùng nổ mạnh mẽ hơn nhưng khiến máu tối đa mỏng hơn.',
+    strength: '+12% ST Kỹ Năng & -6% Hồi chiêu',
+    weakness: '-7% HP tối đa',
     color: '#8B5CF6',
-    bonuses: { skillDmgPct: 0.10, cooldownReductionPct: 0.05 },
+    bonuses: { skillDmgPct: 0.12, cooldownReductionPct: 0.06, hpPct: -0.07 },
   },
   {
     id: 'acc_war_horn',
     name: 'Tù Và Khai Cuộc',
     category: 'ring',
     price: 300,
-    description: 'Khởi đầu mỗi Round với lượng Nộ tích sẵn và tăng tốc độ tích Nộ.',
+    description: 'Lợi thế đầu round với sẵn Nộ nhưng làm giảm khả năng chịu khống chế.',
+    strength: '+28 Nộ đầu Round & +12% Tích Nộ',
+    weakness: '+10% Thời gian bị khống chế',
     color: '#FBBF24',
-    bonuses: { startingRage: 25, rageGainPct: 0.10 },
+    bonuses: { startingRage: 28, rageGainPct: 0.12, statusResistPct: -0.10 },
   },
 ];
 
@@ -288,8 +324,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_exp_boss_no_hp',
     title: 'Kẻ Diệt Hắc Đế Hoàn Mỹ',
-    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu.',
-    reward: 420,
+    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu. Thưởng: 5.000 xu + 10 Vé Gacha Skin.',
+    reward: 5000,
+    ticketReward: 10,
     category: 'expert_perfect',
     titleRewardId: 'title_boss_slayer',
   },
@@ -326,6 +363,25 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
 ];
 
+export const DEFAULT_ACCESSORY_SLOTS = 2;
+export const MAX_ACCESSORY_SLOTS = 4;
+export const ACCESSORY_SLOT_UPGRADE_COSTS: Record<number, number> = {
+  2: 1000, // Upgrade slot 2 -> 3 costs 1,000 coins
+  3: 2000, // Upgrade slot 3 -> 4 costs 2,000 coins
+};
+
+export function sanitizeAccessorySlots(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return DEFAULT_ACCESSORY_SLOTS;
+  return Math.max(DEFAULT_ACCESSORY_SLOTS, Math.min(MAX_ACCESSORY_SLOTS, Math.floor(n)));
+}
+
+export function getAccessorySlotUpgradeCost(currentSlots: number): number | null {
+  const safe = sanitizeAccessorySlots(currentSlots);
+  if (safe >= MAX_ACCESSORY_SLOTS) return null;
+  return ACCESSORY_SLOT_UPGRADE_COSTS[safe] ?? null;
+}
+
 export const MAX_ACCESSORY_LEVEL = 10;
 
 export function getAccessoryUpgradeCost(acc: AccessoryDef, currentLevel: number): number {
@@ -341,39 +397,46 @@ export function getAccessoryBonusScale(level: number): number {
 
 export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string {
   const scale = getAccessoryBonusScale(level);
+  const eff = (v: number) => (v > 0 ? v * scale : v);
+  const signedPct = (v: number, label: string, invert = false) => {
+    const val = eff(v) * 100;
+    const shown = invert ? -val : val;
+    const sign = shown > 0 ? '+' : '';
+    return `${sign}${shown.toFixed(1)}% ${label}`;
+  };
   const parts: string[] = [];
-  if (acc.bonuses.damagePct) parts.push(`+${(acc.bonuses.damagePct * scale * 100).toFixed(1)}% Sát thương`);
-  if (acc.bonuses.speedPct) parts.push(`+${(acc.bonuses.speedPct * scale * 100).toFixed(1)}% Tốc độ`);
-  if (acc.bonuses.defensePct) parts.push(`+${(acc.bonuses.defensePct * scale * 100).toFixed(1)}% Phòng thủ`);
-  if (acc.bonuses.critRatePct) parts.push(`+${(acc.bonuses.critRatePct * scale * 100).toFixed(1)}% Chí mạng`);
-  if (acc.bonuses.cooldownReductionPct) parts.push(`-${(acc.bonuses.cooldownReductionPct * scale * 100).toFixed(1)}% Hồi chiêu`);
-  if (acc.bonuses.hpPct) parts.push(`+${(acc.bonuses.hpPct * scale * 100).toFixed(1)}% HP`);
-  if (acc.bonuses.rageGainPct) parts.push(`+${(acc.bonuses.rageGainPct * scale * 100).toFixed(1)}% Tích Nộ`);
-  if (acc.bonuses.statusResistPct) parts.push(`-${(acc.bonuses.statusResistPct * scale * 100).toFixed(1)}% Khống chế`);
-  if (acc.bonuses.lifestealPct) parts.push(`+${(acc.bonuses.lifestealPct * scale * 100).toFixed(1)}% Hút máu`);
-  if (acc.bonuses.jumpPct) parts.push(`+${(acc.bonuses.jumpPct * scale * 100).toFixed(1)}% Lực nhảy`);
-  if (acc.bonuses.dashCdrPct) parts.push(`-${(acc.bonuses.dashCdrPct * scale * 100).toFixed(1)}% CD Dash`);
-  if (acc.bonuses.thornReflectPct) parts.push(`Phản ${(acc.bonuses.thornReflectPct * scale * 100).toFixed(1)}% Sát thương`);
-  if (acc.bonuses.critDamagePct) parts.push(`+${(acc.bonuses.critDamagePct * scale * 100).toFixed(1)}% Sát thương Crit`);
-  if (acc.bonuses.hpRegenPerSec) parts.push(`+${(acc.bonuses.hpRegenPerSec * scale).toFixed(1)} HP/giây`);
+  if (acc.bonuses.damagePct) parts.push(signedPct(acc.bonuses.damagePct, 'Sát thương'));
+  if (acc.bonuses.speedPct) parts.push(signedPct(acc.bonuses.speedPct, 'Tốc độ'));
+  if (acc.bonuses.defensePct) parts.push(signedPct(acc.bonuses.defensePct, 'Phòng thủ'));
+  if (acc.bonuses.critRatePct) parts.push(signedPct(acc.bonuses.critRatePct, 'Chí mạng'));
+  if (acc.bonuses.cooldownReductionPct) parts.push(signedPct(acc.bonuses.cooldownReductionPct, 'Hồi chiêu', true));
+  if (acc.bonuses.hpPct) parts.push(signedPct(acc.bonuses.hpPct, 'HP'));
+  if (acc.bonuses.rageGainPct) parts.push(signedPct(acc.bonuses.rageGainPct, 'Tích Nộ'));
+  if (acc.bonuses.statusResistPct) parts.push(signedPct(acc.bonuses.statusResistPct, 'Khống chế', true));
+  if (acc.bonuses.lifestealPct) parts.push(signedPct(acc.bonuses.lifestealPct, 'Hút máu'));
+  if (acc.bonuses.jumpPct) parts.push(signedPct(acc.bonuses.jumpPct, 'Lực nhảy'));
+  if (acc.bonuses.dashCdrPct) parts.push(signedPct(acc.bonuses.dashCdrPct, 'CD Dash', true));
+  if (acc.bonuses.thornReflectPct) parts.push(`Phản ${(eff(acc.bonuses.thornReflectPct) * 100).toFixed(1)}% Sát thương`);
+  if (acc.bonuses.critDamagePct) parts.push(signedPct(acc.bonuses.critDamagePct, 'Sát thương Crit'));
+  if (acc.bonuses.hpRegenPerSec) parts.push(`+${(eff(acc.bonuses.hpRegenPerSec)).toFixed(1)} HP/giây`);
   if (acc.bonuses.antiHealPct) {
-    const val = Math.min(0.85, acc.bonuses.antiHealPct * scale);
+    const val = Math.min(0.85, eff(acc.bonuses.antiHealPct));
     parts.push(`-${(val * 100).toFixed(1)}% Hồi máu & Hút máu địch (4s)`);
   }
   if (acc.bonuses.armorPiercePct) {
-    const val = Math.min(0.75, acc.bonuses.armorPiercePct * scale);
+    const val = Math.min(0.75, eff(acc.bonuses.armorPiercePct));
     parts.push(`Xuyên ${(val * 100).toFixed(1)}% Giáp`);
   }
   if (acc.bonuses.executeDmgPct) {
-    const val = Math.min(0.45, acc.bonuses.executeDmgPct * scale);
+    const val = Math.min(0.45, eff(acc.bonuses.executeDmgPct));
     parts.push(`+${(val * 100).toFixed(1)}% ST Kết Liễu (<45% HP)`);
   }
   if (acc.bonuses.skillDmgPct) {
-    const val = Math.min(0.35, acc.bonuses.skillDmgPct * scale);
+    const val = Math.min(0.35, eff(acc.bonuses.skillDmgPct));
     parts.push(`+${(val * 100).toFixed(1)}% ST Kỹ Năng`);
   }
   if (acc.bonuses.startingRage) {
-    const val = Math.min(85, Math.round(acc.bonuses.startingRage * scale));
+    const val = Math.min(85, Math.round(eff(acc.bonuses.startingRage)));
     parts.push(`+${val} Nộ đầu Round`);
   }
   return parts.join(' · ');
@@ -814,6 +877,22 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       title: 'Khỉ Đột Hủy Diệt',
       objectives: [
         { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  ryu: {
+    lv2: {
+      title: 'Thực Khách Khó Tính',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 30 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Đệ Nhất Đại Pháo Sendai',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 8 },
         { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
       ],
     },

@@ -94,7 +94,8 @@ export interface Projectile {
     | 'chou_crescent'
     | 'chou_mini_moon'
     | 'goku_kameha'
-    | 'goku_platform';
+    | 'goku_platform'
+    | 'ryu_granite_beam';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -109,6 +110,9 @@ export interface Projectile {
   postFreezeSlowDuration?: number;
   sleepDuration?: number;
   sleepNoHeal?: boolean;
+  antiHealDuration?: number;
+  antiHealFactor?: number;
+  bossWeakenDuration?: number;
   pullToOwner?: boolean;
   grabThrow?: boolean;
   homing?: boolean;
@@ -149,7 +153,8 @@ export interface GroundZone {
     | 'jacob_ladder'
     | 'hana_heal_aura'
     | 'lightning_bolt_strike'
-    | 'uraume_frost_mist';
+    | 'uraume_frost_mist'
+    | 'boss_blessing_orb';
   x: number;
   y: number;
   radius: number;
@@ -363,7 +368,29 @@ export class ParticlePool {
       this.onEvent({ kind: 'burst', x, y, count, color, speedMin, speedMax, sizeMin, sizeMax, life, shape, gravity });
     }
     if (quality === 'potato') return;
-    const mult = quality === 'low' ? 0.35 : quality === 'medium' ? 0.65 : 1;
+    if (quality === 'low') {
+      const totalLow = Math.min(2, Math.max(1, Math.round(count * 0.12)));
+      for (let i = 0; i < totalLow; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = speedMin + Math.random() * (speedMax - speedMin);
+        const sz = sizeMin + Math.random() * (sizeMax - sizeMin);
+        this.spawnParticle(
+          x,
+          y,
+          Math.cos(a) * spd,
+          Math.sin(a) * spd,
+          sz,
+          color,
+          life * 0.6,
+          shape === 'smoke' ? 'circle' : shape,
+          gravity,
+          a,
+          0
+        );
+      }
+      return;
+    }
+    const mult = quality === 'medium' ? 0.5 : 1;
     const loadThrottle = this.activeParticleCount > this.maxParticles * 0.72 ? 0.45 : 1;
     const total = Math.max(1, Math.round(count * mult * loadThrottle));
     for (let i = 0; i < total; i++) {
@@ -391,6 +418,11 @@ export class ParticlePool {
       this.onEvent({ kind: 'hit', x, y, color, isCrit });
     }
     if (quality === 'potato') return;
+    if (quality === 'low') {
+      // Minimal single spark on hit for Low quality
+      this.spawnBurst(x, y, isCrit ? 6 : 3, color, 120, isCrit ? 320 : 220, 2.5, 4.5, 0.2, quality, 'spark', 140, false);
+      return;
+    }
     // Expanding shock ring
     this.spawnParticle(x, y, 0, 0, isCrit ? 62 : 40, color, 0.24, 'ring', 0, 0, 0);
     // Impact sparks
@@ -442,10 +474,10 @@ export class ParticlePool {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'blood', x, y, dirX, intensity, isFatal, groundY });
     }
-    if (quality === 'potato') return;
-    const mult = quality === 'low' ? 0.4 : quality === 'medium' ? 0.72 : 1.0;
+    if (quality === 'potato' || quality === 'low') return;
+    const mult = quality === 'medium' ? 0.5 : 1.0;
     const baseCount = isFatal ? 26 : Math.round(12 * intensity);
-    const total = Math.max(4, Math.round(baseCount * mult));
+    const total = Math.max(3, Math.round(baseCount * mult));
     const shades = ['#DC2626', '#B91C1C', '#991B1B', '#EF4444', '#7F1D1D'];
     const dir = dirX >= 0 ? 1 : -1;
 
@@ -472,8 +504,8 @@ export class ParticlePool {
       );
     }
 
-    // Fine blood mist burst
-    if (quality !== 'low') {
+    // Fine blood mist burst (High only)
+    if (quality === 'high') {
       this.spawnParticle(x, y, 0, 0, isFatal ? 46 : 26 * intensity, 'rgba(220, 38, 38, 0.75)', 0.22, 'ring', 0, 0, 0);
     }
 
@@ -482,7 +514,7 @@ export class ParticlePool {
       const rx = (isFatal ? 30 : 14 + Math.random() * 10) * Math.min(1.35, intensity);
       const ry = Math.max(3.5, rx * 0.26);
       this.spawnBloodStain(x + dir * (10 + Math.random() * 24), groundY + 1, rx, ry, isFatal ? 6.5 : 4.5);
-      if (isFatal) {
+      if (isFatal && quality === 'high') {
         this.spawnBloodStain(x - dir * 18, groundY + 2, rx * 0.75, ry * 0.8, 6.5);
       }
     }
@@ -494,9 +526,12 @@ export class ParticlePool {
     }
     if (quality === 'potato') return;
     this.spawnParticle(x, y, 0, 0, radius * 1.15, color, 0.34, 'ring', 0, 0, 0);
+    if (quality === 'low') return;
     this.spawnBurst(x, y, 24, color, 160, 560, 5, 13, 0.48, quality, 'circle', 120, false);
     this.spawnBurst(x, y, 14, '#FEF08A', 200, 620, 3, 8, 0.35, quality, 'spark', 80, false);
-    this.spawnBurst(x, y, 10, '#475569', 40, 180, 12, 24, 0.65, quality, 'smoke', -60, false);
+    if (quality === 'high') {
+      this.spawnBurst(x, y, 10, '#475569', 40, 180, 12, 24, 0.65, quality, 'smoke', -60, false);
+    }
   }
 
   public spawnSlashTrail(
@@ -511,7 +546,7 @@ export class ParticlePool {
     if (emitNet && this.onEvent) {
       this.onEvent({ kind: 'slash', x, y, angle, size, color });
     }
-    if (quality === 'potato') return;
+    if (quality === 'potato' || quality === 'low') return;
     this.spawnParticle(x, y, 0, 0, size, color, 0.22, 'slash', 0, angle, 0);
   }
 
@@ -559,6 +594,9 @@ export class ParticlePool {
         pr.postFreezeSlowDuration = undefined;
         pr.sleepDuration = undefined;
         pr.sleepNoHeal = false;
+        pr.antiHealDuration = undefined;
+        pr.antiHealFactor = undefined;
+        pr.bossWeakenDuration = undefined;
         pr.pullToOwner = false;
         pr.grabThrow = false;
         pr.homing = false;

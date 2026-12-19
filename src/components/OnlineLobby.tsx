@@ -14,7 +14,9 @@ import {
   Radio,
   RefreshCw,
   Send,
+  ShieldAlert,
   Shuffle,
+  Star,
   Swords,
   UserCheck,
   Users,
@@ -25,7 +27,7 @@ import {
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS } from '../game/maps';
 import { RAID_BALANCE, RAID_BOSS_DEF } from '../game/raidBoss';
-import { ACCESSORIES } from '../game/shopData';
+import { ACCESSORIES, DEFAULT_ACCESSORY_SLOTS, sanitizeAccessorySlots } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -53,9 +55,14 @@ interface OnlineLobbyProps {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedSkins: Record<string, string>;
   settings: GameSettings;
+  bossAttemptsLeft?: number;
+  bossAttemptsLimit?: number;
+  favoriteCharacters?: string[];
+  onToggleFavorite?: (charId: string) => void;
   initialJoinCode?: string | null;
   onClearInitialJoinCode?: () => void;
   onOpenProfile?: (target: { userId?: string; username: string }) => void;
@@ -81,9 +88,14 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   characterLevels,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots: accessorySlotsProp = DEFAULT_ACCESSORY_SLOTS,
   equippedP1,
   equippedSkins,
   settings,
+  bossAttemptsLeft = 3,
+  bossAttemptsLimit = 3,
+  favoriteCharacters = [],
+  onToggleFavorite,
   initialJoinCode,
   onClearInitialJoinCode,
   onOpenProfile,
@@ -119,7 +131,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     if (meExisting && unlockedCharacters.includes(meExisting.characterId)) {
       return meExisting.characterId;
     }
-    return unlockedCharacters[0] || 'doraemon';
+    const favMatch = favoriteCharacters.find((id) => unlockedCharacters.includes(id));
+    return favMatch || unlockedCharacters[0] || 'doraemon';
   });
   const [selectedAccessories, setSelectedAccessories] = useState<string[]>(() => {
     const existing = onlineClient.getState();
@@ -129,8 +142,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         : existing.room.members.find((m) => m.id === existing.memberId) ||
           (existing.role === 'host' ? existing.room.host : existing.room.guest)
       : null;
-    return meExisting ? meExisting.accessories : equippedP1;
+    return (meExisting ? meExisting.accessories : equippedP1).slice(0, sanitizeAccessorySlots(accessorySlotsProp));
   });
+  const maxAccSlots = sanitizeAccessorySlots(accessorySlotsProp);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'warn'; text: string } | null>(null);
@@ -171,6 +185,12 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       setNotice({ type: 'error', text: c.message });
     });
 
+    const unsubRoomErr = onlineClient.onEvent<{ message?: string }>('room:error', (err) => {
+      if (err?.message) {
+        setNotice({ type: 'error', text: err.message });
+      }
+    });
+
     return () => {
       unsubState();
       unsubSocial();
@@ -178,6 +198,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       unsubPeerReconn();
       unsubPeerLeft();
       unsubClosed();
+      unsubRoomErr();
     };
   }, []);
 
@@ -224,6 +245,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const handleCreateRoom = async () => {
     soundEngine.unlock();
     soundEngine.playSfx('click');
+    if (createVariant === 'raid_boss' && bossAttemptsLeft <= 0) {
+      setNotice({
+        type: 'error',
+        text: `Bạn đã hết ${bossAttemptsLimit} lượt đánh Boss hôm nay. Hãy quay lại vào ngày mai!`,
+      });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     const effectiveTeamSize: OnlineTeamSize = createVariant === 'raid_boss' ? 4 : teamSize;
@@ -297,8 +325,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     soundEngine.playSfx('click');
     const next = selectedAccessories.includes(accId)
       ? selectedAccessories.filter((id) => id !== accId)
-      : selectedAccessories.length >= 2
-        ? [selectedAccessories[1], accId]
+      : selectedAccessories.length >= maxAccSlots
+        ? [...selectedAccessories.slice(selectedAccessories.length - maxAccSlots + 1), accId]
         : [...selectedAccessories, accId];
     setSelectedAccessories(next);
     onlineClient.updateSelection({ accessories: next, accessoryLevels });
@@ -579,6 +607,24 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 </div>
               </div>
 
+              {createVariant === 'raid_boss' && (
+                <div
+                  className={`p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
+                    bossAttemptsLeft > 0
+                      ? 'bg-purple-950/35 border-purple-500/40 text-purple-200'
+                      : 'bg-rose-950/45 border-rose-500/50 text-rose-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    Giới hạn Boss hôm nay:
+                  </span>
+                  <span className="font-mono-num font-bold">
+                    {bossAttemptsLeft}/{bossAttemptsLimit} lượt
+                  </span>
+                </div>
+              )}
+
               <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
                 <input
                   type="checkbox"
@@ -590,12 +636,16 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </div>
 
             <button
-              disabled={!conn.connected || busy}
+              disabled={!conn.connected || busy || (createVariant === 'raid_boss' && bossAttemptsLeft <= 0)}
               onClick={handleCreateRoom}
               className="w-full py-3.5 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2 shadow-lg shadow-red-600/20"
             >
               <Plus className="w-5 h-5" />
-              {visibility === 'public' ? 'Tạo Phòng Công Khai' : 'Tạo Phòng Riêng Tư'}
+              {createVariant === 'raid_boss' && bossAttemptsLeft <= 0
+                ? 'Hết Lượt Boss Hôm Nay'
+                : visibility === 'public'
+                  ? 'Tạo Phòng Công Khai'
+                  : 'Tạo Phòng Riêng Tư'}
             </button>
           </div>
 
@@ -661,6 +711,12 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                             </span>
                             <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">
                               #{r.code}
+                            </span>
+                            <span
+                              className={`font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded border ${pingToneClass(r.hostPingMs)}`}
+                              title="Ping của Host tới máy chủ"
+                            >
+                              Host {r.hostPingMs !== null && r.hostPingMs !== undefined ? `${r.hostPingMs}ms` : '--ms'}
                             </span>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
@@ -756,17 +812,32 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const hostChar = getCharacterById(room.host.characterId);
   const guestChar = room.guest ? getCharacterById(room.guest.characterId) : null;
   const totalInRoom = 1 + room.members.length;
+  const allRoomMembers = [room.host, ...room.members];
+  const hasDuplicateNamesInRoom = (() => {
+    const seen = new Set<string>();
+    for (const m of allRoomMembers) {
+      const k = m.name.trim().toLowerCase();
+      if (!k) continue;
+      if (seen.has(k)) return true;
+      seen.add(k);
+    }
+    return false;
+  })();
   const inviteUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}?room=${room.code}`
       : `?room=${room.code}`;
+  const raidBossOutOfAttempts = isRaidBossRoom && bossAttemptsLeft <= 0 && me?.team === 0;
   const canStart = isRaidBossRoom
     ? isHost &&
+      !hasDuplicateNamesInRoom &&
+      bossAttemptsLeft > 0 &&
       teamRed.length >= 2 &&
       teamRed.length <= 4 &&
       teamRed.every((p) => p.connected && (p.id === room.host.id || p.ready)) &&
       (room.status === 'waiting' || room.status === 'ended')
     : isHost &&
+      !hasDuplicateNamesInRoom &&
       teamRed.length >= 1 &&
       teamBlue.length >= 1 &&
       seatedPlayers.every((p) => p.connected && (p.id === room.host.id || p.ready)) &&
@@ -850,18 +921,30 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             {copiedType === 'link' ? 'Đã sao chép Link!' : 'Link mời'}
           </button>
 
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
-              conn.connected
-                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                : 'bg-red-950/60 border-red-500/40 text-red-300'
-            }`}
-          >
-            {conn.connected ? <Radio className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-            {conn.connected
-              ? `Ổn định${conn.pingMs ? ` · ${conn.pingMs}ms` : ''}`
-              : 'Đang kết nối lại...'}
-          </div>
+          {(() => {
+            const hostPing = isHost
+              ? conn.pingMs ?? conn.peerPings[room.host.id] ?? room.host.pingMs
+              : conn.peerPings[room.host.id] ?? room.host.pingMs;
+            const e2ePing =
+              !isHost && conn.pingMs != null && hostPing != null ? conn.pingMs + hostPing : null;
+            return (
+              <div
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                  conn.connected
+                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                    : 'bg-red-950/60 border-red-500/40 text-red-300'
+                }`}
+                title="Ping của bạn và độ trễ ước tính tới Host"
+              >
+                {conn.connected ? <Radio className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                {conn.connected
+                  ? `Bạn ${conn.pingMs ?? '--'}ms${conn.jitterMs ? ` ±${conn.jitterMs}` : ''}${
+                      e2ePing !== null ? ` · Host↔Bạn ~${e2ePing}ms` : ''
+                    }`
+                  : 'Đang kết nối lại...'}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="flex items-center gap-2">
@@ -940,6 +1023,24 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         </div>
       )}
 
+      {hasDuplicateNamesInRoom && (
+        <div className="p-3 rounded-xl border border-rose-500/50 bg-rose-950/45 text-rose-200 text-xs sm:text-sm flex items-center gap-2.5">
+          <ShieldAlert className="w-4 h-4 shrink-0 text-rose-300" />
+          <span>
+            Phát hiện trùng tên người chơi trong phòng — không thể bắt đầu trận đấu cho tới khi không còn tên trùng!
+          </span>
+        </div>
+      )}
+
+      {isRaidBossRoom && bossAttemptsLeft <= 0 && (
+        <div className="p-3 rounded-xl border border-rose-500/50 bg-rose-950/45 text-rose-200 text-xs sm:text-sm flex items-center gap-2.5">
+          <ShieldAlert className="w-4 h-4 shrink-0 text-rose-300" />
+          <span>
+            Bạn đã dùng hết <strong>{bossAttemptsLimit} lượt</strong> đánh Boss trong ngày hôm nay! Chỉ có thể xuống Khán giả hoặc đợi sang ngày mai.
+          </span>
+        </div>
+      )}
+
       {/* Teams Roster Cards: Team Red vs Team Blue */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Đội Đỏ (Team Red) */}
@@ -954,10 +1055,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             {me && me.team !== 0 && teamRed.length < teamCap && (room.status === 'waiting' || room.status === 'ended') && (
               <button
                 type="button"
+                disabled={isRaidBossRoom && bossAttemptsLeft <= 0}
                 onClick={() => handleSwitchTeam(0)}
-                className="px-3 py-1 rounded-lg bg-red-600/25 hover:bg-red-600/40 border border-red-500/50 text-red-200 text-xs font-bold"
+                className="px-3 py-1 rounded-lg bg-red-600/25 hover:bg-red-600/40 disabled:opacity-40 disabled:cursor-not-allowed border border-red-500/50 text-red-200 text-xs font-bold"
               >
-                Vào Đội Đỏ
+                {isRaidBossRoom && bossAttemptsLeft <= 0 ? 'Hết lượt Boss' : 'Vào Đội Đỏ'}
               </button>
             )}
           </div>
@@ -994,12 +1096,22 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                             p.id === conn.memberId
                               ? conn.pingMs ?? conn.peerPings[p.id] ?? p.pingMs
                               : conn.peerPings[p.id] ?? p.pingMs;
+                          const jitterVal =
+                            p.id === conn.memberId
+                              ? conn.jitterMs ?? conn.peerJitters[p.id] ?? p.jitterMs
+                              : conn.peerJitters[p.id] ?? p.jitterMs;
                           return p.connected ? (
                             <span
                               className={`text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded border ${pingToneClass(pingVal)}`}
-                              title="Độ trễ mạng (Ping)"
+                              title={
+                                jitterVal !== null && jitterVal !== undefined
+                                  ? `Ping ${pingVal ?? '--'}ms · Dao động ±${jitterVal}ms`
+                                  : 'Độ trễ mạng (Ping)'
+                              }
                             >
-                              {pingVal !== null && pingVal !== undefined ? `${pingVal}ms` : '--ms'}
+                              {pingVal !== null && pingVal !== undefined
+                                ? `${pingVal}ms${jitterVal && jitterVal >= 15 ? ` ±${jitterVal}` : ''}`
+                                : '--ms'}
                             </span>
                           ) : null;
                         })()}
@@ -1142,9 +1254,20 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                     RAID BOSS · HẮC ĐẾ HƯ KHÔNG
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-bold">
-                  2–4 NGƯỜI HỢP LỰC
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className={`px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold ${
+                      bossAttemptsLeft > 0
+                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                        : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                    }`}
+                  >
+                    Lượt hôm nay: {bossAttemptsLeft}/{bossAttemptsLimit}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-bold">
+                    2–4 NGƯỜI HỢP LỰC
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-4">
                 <div className="w-24 h-28 rounded-xl bg-[#0B0D14] border border-purple-500/40 flex items-center justify-center shrink-0">
@@ -1442,9 +1565,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       const pingVal = isSelf
                         ? conn.pingMs ?? conn.peerPings[m.id] ?? m.pingMs
                         : conn.peerPings[m.id] ?? m.pingMs;
+                      const jitterVal = isSelf
+                        ? conn.jitterMs ?? conn.peerJitters[m.id] ?? m.jitterMs
+                        : conn.peerJitters[m.id] ?? m.jitterMs;
                       return (
-                        <span className={`text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded border ${pingToneClass(pingVal)}`}>
-                          {pingVal !== null && pingVal !== undefined ? `${pingVal}ms` : '--ms'}
+                        <span
+                          className={`text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded border ${pingToneClass(pingVal)}`}
+                          title={
+                            jitterVal !== null && jitterVal !== undefined
+                              ? `Ping ${pingVal ?? '--'}ms · Dao động ±${jitterVal}ms`
+                              : 'Độ trễ mạng (Ping)'
+                          }
+                        >
+                          {pingVal !== null && pingVal !== undefined
+                            ? `${pingVal}ms${jitterVal && jitterVal >= 15 ? ` ±${jitterVal}` : ''}`
+                            : '--ms'}
                         </span>
                       );
                     })()}
@@ -1625,31 +1760,52 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             {CHARACTERS.map((ch) => {
               const unlocked = unlockedCharacters.includes(ch.id);
               const selected = selectedCharId === ch.id;
+              const isFav = favoriteCharacters.includes(ch.id);
               return (
-                <button
-                  key={ch.id}
-                  disabled={!unlocked}
-                  onClick={() => handleSelectChar(ch.id)}
-                  className={`p-2.5 rounded-lg border text-left transition-all ${
-                    selected
-                      ? 'bg-[#1D2438] border-amber-400'
-                      : unlocked
-                        ? 'bg-[#0F131F] border-slate-800 hover:border-slate-600'
-                        : 'bg-[#0C0F18] border-slate-900 opacity-45 cursor-not-allowed'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-white truncate">{ch.name}</span>
-                    {unlocked ? (
-                      <span className="font-mono-num text-[10px] font-bold text-amber-300 shrink-0">
-                        Lv.{Math.max(1, characterLevels[ch.id] || 1)}
-                      </span>
-                    ) : (
-                      <Lock className="w-3 h-3 text-slate-500 shrink-0" />
-                    )}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">{ch.archetype}</div>
-                </button>
+                <div key={ch.id} className="relative">
+                  <button
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => handleSelectChar(ch.id)}
+                    className={`w-full p-2.5 pr-7 rounded-lg border text-left transition-all ${
+                      selected
+                        ? 'bg-[#1D2438] border-amber-400'
+                        : unlocked
+                          ? 'bg-[#0F131F] border-slate-800 hover:border-slate-600'
+                          : 'bg-[#0C0F18] border-slate-900 opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-white truncate">{ch.name}</span>
+                      {unlocked ? (
+                        <span className="font-mono-num text-[10px] font-bold text-amber-300 shrink-0">
+                          Lv.{Math.max(1, characterLevels[ch.id] || 1)}
+                        </span>
+                      ) : (
+                        <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">{ch.archetype}</div>
+                  </button>
+                  {unlocked && onToggleFavorite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        onToggleFavorite(ch.id);
+                      }}
+                      title={isFav ? 'Bỏ yêu thích' : 'Đặt làm tướng yêu thích'}
+                      aria-label={isFav ? 'Bỏ yêu thích' : 'Đặt làm tướng yêu thích'}
+                      className={`absolute top-1.5 right-1.5 p-0.5 rounded transition-colors ${
+                        isFav
+                          ? 'text-amber-400 hover:text-amber-300'
+                          : 'text-slate-600 hover:text-amber-300'
+                      }`}
+                    >
+                      <Star className={`w-3.5 h-3.5 ${isFav ? 'fill-amber-400' : ''}`} />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -1657,7 +1813,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           {unlockedAccessories.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
               <div className="text-xs font-semibold text-slate-400">
-                Trang bị phụ kiện (Tối đa 2)
+                Trang bị phụ kiện ({selectedAccessories.length}/{maxAccSlots} slot)
               </div>
               <div className="flex flex-wrap gap-2">
                 {ACCESSORIES.filter((a) => unlockedAccessories.includes(a.id)).map((acc) => {
@@ -1716,20 +1872,31 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <div>
               <div className="text-slate-400 mb-1.5 font-semibold">Thể loại</div>
               <div className="grid grid-cols-2 gap-1.5">
-                {VARIANT_LABELS.map((v) => (
-                  <button
-                    key={v.id}
-                    disabled={!isHost}
-                    onClick={() => updateRule({ variant: v.id, ...(v.id === 'raid_boss' ? { teamSize: 4, roundTime: 0, totalRounds: 1 } : {}) })}
-                    className={`py-2 px-2.5 rounded-lg border font-semibold ${
-                      room.rules.variant === v.id
-                        ? 'bg-red-600/25 border-red-500 text-white'
-                        : 'bg-[#0F131F] border-slate-800 text-slate-400'
-                    } disabled:cursor-default`}
-                  >
-                    {v.name}
-                  </button>
-                ))}
+                {VARIANT_LABELS.map((v) => {
+                  const lockedByBossLimit =
+                    v.id === 'raid_boss' &&
+                    bossAttemptsLeft <= 0 &&
+                    room.rules.variant !== 'raid_boss';
+                  return (
+                    <button
+                      key={v.id}
+                      disabled={!isHost || lockedByBossLimit}
+                      onClick={() =>
+                        updateRule({
+                          variant: v.id,
+                          ...(v.id === 'raid_boss' ? { teamSize: 4, roundTime: 0, totalRounds: 1 } : {}),
+                        })
+                      }
+                      className={`py-2 px-2.5 rounded-lg border font-semibold ${
+                        room.rules.variant === v.id
+                          ? 'bg-red-600/25 border-red-500 text-white'
+                          : 'bg-[#0F131F] border-slate-800 text-slate-400'
+                      } disabled:opacity-45 disabled:cursor-default`}
+                    >
+                      {v.name}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1916,18 +2083,19 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto sm:ml-auto">
           {isGuest && me && (
             <button
+              disabled={raidBossOutOfAttempts || hasDuplicateNamesInRoom}
               onClick={() => {
                 soundEngine.playSfx('click');
                 onlineClient.setReady(!me.ready);
               }}
-              className={`w-full sm:w-auto px-6 min-h-[48px] rounded-lg font-display text-xl font-bold uppercase flex items-center justify-center gap-2 transition-all active:scale-95 ${
+              className={`w-full sm:w-auto px-6 min-h-[48px] rounded-lg font-display text-xl font-bold uppercase flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed ${
                 me.ready
                   ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
               }`}
             >
               <CheckCircle2 className="w-5 h-5" />
-              {me.ready ? 'Hủy Sẵn Sàng' : 'Sẵn Sàng'}
+              {raidBossOutOfAttempts ? 'Hết Lượt Boss' : me.ready ? 'Hủy Sẵn Sàng' : 'Sẵn Sàng'}
             </button>
           )}
 

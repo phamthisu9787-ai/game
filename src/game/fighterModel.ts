@@ -141,6 +141,8 @@ export interface FighterEntity {
   timeStopTimer: number;
   antiHealTimer: number;
   antiHealFactor: number;
+  bossWeakenTimer: number;
+  bossSlayerTimer: number;
 
   // Character-Specific Mechanics
   tankerTimer: number; // BảoC V
@@ -252,6 +254,27 @@ export interface FighterEntity {
   gokuSlamTimer: number;
   gokuSlamTriggered: boolean;
   gokuSlamCastId: number;
+
+  // Pure Cosmetic Model Swap (zero stat impact)
+  modelSwapId?: string | null;
+
+  // Ryu (Jujutsu Kaisen) Overheat & Skill State
+  ryuHeat: number;
+  ryuOverheated: boolean;
+  ryuCombTimer: number;
+  ryuNicePoseTimer: number;
+  ryuGraniteHoldTimer: number;
+  ryuGraniteCharging: boolean;
+  ryuGraniteHeld: boolean;
+  ryuUnsatisfiedTimer: number;
+  ryuUnsatisfiedTick: number;
+  ryuUnsatisfiedStep: number;
+  ryuUnsatisfiedCastId: number;
+  ryuAppetizerRemaining: number;
+  ryuAppetizerTimer: number;
+  ryuAppetizerCastId: number;
+  ryuRageBeamTimer: number;
+  ryuPendingCombAfterRage: boolean;
 
   // Match Stats
   roundsWon: number;

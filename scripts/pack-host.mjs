@@ -29,10 +29,11 @@ const hostPkg = {
 };
 delete hostPkg.dependencies.socket;
 
-fs.rmSync(hostDir, { recursive: true, force: true });
 fs.mkdirSync(hostDir, { recursive: true });
-fs.cpSync(distDir, path.join(hostDir, 'dist'), { recursive: true });
+const hostDistDir = path.join(hostDir, 'dist');
+fs.rmSync(hostDistDir, { recursive: true, force: true });
+fs.cpSync(distDir, hostDistDir, { recursive: true });
 fs.copyFileSync(serverBundle, path.join(hostDir, 'server.js'));
 fs.writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify(hostPkg, null, 2) + '\n', 'utf8');
 
-console.log('Packed host/ successfully: dist/, server.js, package.json');
+console.log('Packed host/ successfully (preserved host/data, host/.env, host/node_modules): dist/, server.js, package.json');
