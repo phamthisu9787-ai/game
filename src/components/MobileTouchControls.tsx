@@ -46,6 +46,7 @@ const CONTROL_LABELS: Record<TouchControlId, string> = {
   block: 'Đỡ đòn',
   dash: 'Lướt / Né',
   rage: 'Kích hoạt Nộ',
+  burst: 'Burst (Choáng 3s · 100 DMG)',
 };
 
 export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
@@ -143,6 +144,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       onVirtualInput('block', false);
       onVirtualInput('dash', false);
       onVirtualInput('rage', false);
+      onVirtualInput('burst', false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, touchSettings.moveMode]);
@@ -169,8 +171,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const getScale = (id: TouchControlId): number => {
     const base = id === 'move' ? touchSettings.joystickScale : touchSettings.buttonScale;
     const indiv = touchSettings.individualScales[id] ?? 1;
-    const portraitFit = isPortraitNarrow ? 0.92 : 1;
-    return Math.max(0.58, Math.min(1.5, base * indiv * portraitFit));
+    const isShortLandscape = viewport.h < 460 && viewport.w > viewport.h;
+    const fit = isPortraitNarrow ? 0.8 : isShortLandscape ? 0.84 : 0.94;
+    return Math.max(0.54, Math.min(1.42, base * indiv * fit));
   };
 
   // Play-mode button pointer handlers
@@ -312,6 +315,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const blockSize = Math.max(42, Math.round(46 * getScale('block')));
   const dashSize = Math.max(42, Math.round(46 * getScale('dash')));
   const rageSize = Math.max(42, Math.round(46 * getScale('rage')));
+  const burstSize = Math.max(42, Math.round(46 * getScale('burst')));
   const arrowBtnSize = Math.max(40, Math.round(42 * moveScale));
 
   const renderSkillButton = (slot: 0 | 1 | 2) => {
@@ -584,6 +588,36 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 : activeTouchHud.rage >= 100
                   ? 'NỘ'
                   : `${activeTouchHud.rage}%`}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Burst Button (customizable position & scale like other mobile controls) */}
+      {(rageEnabled || editing) && (
+        <div
+          style={wrapControlStyle('burst')}
+          onPointerDown={(e) => beginDragControl('burst', e)}
+          onPointerMove={(e) => moveDragControl('burst', e)}
+          onPointerUp={(e) => endDragControl('burst', e)}
+          onPointerCancel={(e) => endDragControl('burst', e)}
+          className={`pointer-events-auto fixed z-20 touch-none select-none rounded-full ${editHighlightClass('burst')}`}
+        >
+          <button
+            type="button"
+            {...bindPlayButton('burst')}
+            style={{ width: burstSize, height: burstSize }}
+            className={`rounded-full border flex flex-col items-center justify-center shadow-lg active:scale-90 transition-all duration-75 touch-none ${
+              pressedKeys.burst ? 'scale-90 brightness-125 ring-2 ring-white/80 shadow-inner' : ''
+            } ${
+              activeTouchHud.canBurst
+                ? 'bg-sky-500 border-sky-200 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.6)]'
+                : 'bg-[#141824]/80 border-slate-700 text-slate-400'
+            }`}
+          >
+            <Zap className="w-4 h-4" />
+            <span className="font-mono-num text-[7.5px] font-extrabold leading-none mt-0.5">
+              BURST
             </span>
           </button>
         </div>

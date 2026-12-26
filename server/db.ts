@@ -2,10 +2,25 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { sanitizeBossDaily } from '../src/game/bossDaily';
+import { sanitizeTowerDaily } from '../src/game/towerDaily';
 import { CHARACTERS } from '../src/game/characters';
 import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from '../src/game/cosmetics';
 import { createInitialMissionState, syncMissionPeriods } from '../src/game/missions';
-import { getTitleById, RANK_BALANCE } from '../src/game/ranks';
+import {
+  applyRankThresholds,
+  DEFAULT_RANK_THRESHOLDS,
+  getRankThresholds,
+  getTitleById,
+  RANK_BALANCE,
+  sanitizeRankThresholds,
+} from '../src/game/ranks';
+import type { RankThresholdsConfig } from '../src/game/ranks';
+import { getDailyPeriodKey } from '../src/game/missions';
+import {
+  getCurrentWeeklyChallenge,
+  WEEKLY_CHALLENGE_MAX_CLEAR_MS,
+  WEEKLY_CHALLENGE_MIN_CLEAR_MS,
+} from '../src/game/weeklyChallenge';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from '../src/game/skins';
 import {
   ACCESSORIES,
@@ -17,10 +32,15 @@ import {
 } from '../src/game/shopData';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
+  ActiveBoostsState,
   CharacterMatchSummary,
   CharacterUpgradeProgress,
   ComboHighlightClip,
   BossDailyState,
+  TowerDailyState,
+  DailyShopItemId,
+  DailyShopItemState,
+  DailyShopState,
   DailyWheelHistoryEntry,
   DailyWheelState,
   LeaderboardCategory,
@@ -28,10 +48,13 @@ import type {
   LeaderboardPeriod,
   MissionState,
   PlayerStats,
+  ProfileVisibility,
   PublicPlayerProfile,
   RecentMatchSummary,
   WhatsNewGiftCodeEntry,
   WhatsNewPayload,
+  WeeklyChallengeEntry,
+  WeeklyChallengePublicState,
 } from '../src/game/types';
 
 export interface DbPeriodBucket {
@@ -61,6 +84,11 @@ export interface DbUser {
   coins: number;
   rankPoints: number;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
+  isBanned?: boolean;
+  banReason?: string;
+  bannedAt?: number;
+  activeBoosts?: ActiveBoostsState;
   equippedTitle: string;
   unlockedTitles: string[];
   ownedSkins: string[];
@@ -83,6 +111,7 @@ export interface DbUser {
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
   equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
   equippedVictoryEffect?: string | null;
   equippedModelSwap?: string | null;
   favoriteCharacters: string[];
@@ -92,9 +121,23 @@ export interface DbUser {
   redeemedCodes: string[];
   dailyWheel: DailyWheelState;
   bossDaily: BossDailyState;
+  towerDaily?: TowerDailyState;
   charStats: Record<string, CharacterMatchSummary>;
   recentMatches: RecentMatchSummary[];
   periodStats: DbUserPeriodStats;
+  pendingGachaBrags?: PendingGachaBrag[];
+  bountyCoins?: number;
+}
+
+export interface PendingGachaBrag {
+  id: string;
+  fromUserId: string;
+  fromUsername: string;
+  skinId: string;
+  skinName: string;
+  charId: string;
+  rarity: 'legendary' | 'mythical';
+  timestamp: number;
 }
 
 export interface DbSession {
@@ -137,6 +180,20 @@ interface DbFile {
   directMessages?: Record<string, DbDirectMessage[]>;
   whatsNew?: WhatsNewPayload;
   customWhatsNewEnabled?: boolean;
+  adminUserId?: string | null;
+  rankThresholds?: RankThresholdsConfig;
+  dailyShop?: DailyShopState;
+  weeklyChallenges?: Record<
+    string,
+    {
+      entries: Array<{
+        userId: string;
+        clearTimeMs: number;
+        achievedAt: number;
+      }>;
+      rewardedUserIds: string[];
+    }
+  >;
 }
 
 export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
@@ -145,45 +202,48 @@ export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
 ];
 
 export const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 9',
-  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
+  version: 'UPDATE 12',
+  subtitle: 'Jungle Boy • Burst Thoát Combo • Leo Tháp 10 Tầng • Truy Nã Online • Buff Ace & Nerf Kashimo',
   updatedAt: 0,
   sections: [
     {
-      badge: 'NHÂN VẬT MỚI',
-      badgeColor: 'rose',
-      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
-      items: [
-        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
-        'Chiêu 1 (Granite Blast): Tap 25 sát thương / Hold 50 sát thương (tích lực 1.1s), hồi 0.5s, gây choáng, phá block (+20% nhiệt).',
-        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 200 sát thương, choáng full, phá block, hồi 10s).',
-        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (26 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
-      ],
-    },
-    {
-      badge: 'COSMETIC · 0% PVP',
-      badgeColor: 'sky',
-      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
-      items: [
-        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
-        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
-      ],
-    },
-    {
-      badge: 'SLOT PHỤ KIỆN',
+      badge: 'TƯỚNG MỚI',
       badgeColor: 'emerald',
-      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      title: 'Jungle Boy — Chiến Binh Rừng Xanh (850 Xu)',
       items: [
-        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
-        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+        'Nội tại: Tăng +10% toàn bộ chỉ số khi thi đấu ở map Rừng Ma Thuật và Đỉnh Tuyết Vĩnh Cửu.',
+        'C1: Lao tới chém 2 nhát cắt chéo gây choáng (block được). C2: Biến ra sau quật liên tục gây choáng 1s và chảy máu 2s sau khi kết thúc. C3: Ném dây rừng kéo đối thủ gây choáng 2s (block được).',
+        'Nộ C1: Gầm rừng xanh gây choáng AoE 3s. Nộ C2: Cổ thụ từ lưng lao tới quật đối thủ vào tường (1.4s). Nộ C3: Thế Phản Đòn (Counter) phá block & choáng ngược.',
       ],
     },
     {
-      badge: 'CÂN BẰNG SKIN',
-      badgeColor: 'amber',
-      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      badge: 'COMBO & CÂN BẰNG',
+      badgeColor: 'sky',
+      title: 'Burst (Single & Online) • Ace • Kashimo',
       items: [
-        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
+        'Rework Burst: kích hoạt BẤT KỲ LÚC NÀO (không cần bị combo ≥5 hit), tốn 50% Nộ mỗi hiệp 1 lần, gây 100 sát thương + choáng 3 giây (không đẩy lùi).',
+        'Tùy chỉnh phím Burst riêng cho Player 1 ([B]) & Player 2 ([M]) trong Cài đặt, cùng nút Burst riêng tùy chỉnh vị trí/kích cỡ trên Mobile.',
+        'Ace C2 (Thổi Lửa): tăng tầm rộng x2 và thổi tan chiêu Sương Tịnh cùng đạn băng. Kashimo: hồi chiêu x1.2. Đổi tên "Boss 4 Pha" thành "Boss".',
+      ],
+    },
+    {
+      badge: 'CHẾ ĐỘ MỚI',
+      badgeColor: 'amber',
+      title: 'Leo Tháp 10 Tầng (Single & Online 2–4P)',
+      items: [
+        'Bản đồ mỗi tầng bắt buộc RANDOM. Chọn 4 độ khó nhân hệ số thưởng. Tầng thường spawn dần 10–20 tướng ngẫu nhiên (trong 28 nhân vật, 1/2 HP & chỉ số, kỹ năng như Bot thật).',
+        'Leo Tháp Online nằm ngay trong mục chọn Thể loại phòng đấu và yêu cầu ít nhất 2 người chơi Đội Đỏ cùng hợp lực.',
+        'Sau mỗi tầng hồi +30% HP và chọn 1 trong 3 phụ kiện ngẫu nhiên MAX Lv.10. Tầng 5 & 10 là Boss Hắc Đế Hư Không (Easy).',
+      ],
+    },
+    {
+      badge: 'TRUY NÃ ONLINE',
+      badgeColor: 'rose',
+      title: 'Hệ Thống Truy Nã (Bounty) Online PvP',
+      items: [
+        'Người chơi đạt chuỗi thắng Online ≥3 trận tự động bị treo thưởng Truy Nã.',
+        'Bạn có thể dùng Xu để treo thêm tiền thưởng lên người chơi khác trong Bảng Truy Nã (tại Sảnh Online / BXH).',
+        'Hạ gục mục tiêu đang bị truy nã trong trận Online để hốt trọn toàn bộ tiền thưởng!',
       ],
     },
   ],
@@ -208,6 +268,7 @@ let dbState: DbFile = {
   directMessages: {},
   whatsNew: DEFAULT_WHATS_NEW,
   customWhatsNewEnabled: false,
+  adminUserId: null,
 };
 
 const usersById = new Map<string, DbUser>();
@@ -332,6 +393,10 @@ function serializeGlobalPart(): string {
       directMessages: dbState.directMessages ?? {},
       whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+      adminUserId: dbState.adminUserId || null,
+      rankThresholds: dbState.rankThresholds ?? getRankThresholds(),
+      dailyShop: dbState.dailyShop ?? ensureDailyShopFresh(undefined),
+      weeklyChallenges: dbState.weeklyChallenges ?? {},
     },
     null,
     2
@@ -512,6 +577,10 @@ export function sanitizeUserStats(
     expertWinsByChar,
     expertWins: safeNum(rawStats?.expertWins, 0),
     bossExpertWins: safeNum(rawStats?.bossExpertWins, 0),
+    onlineMatchesPlayed: safeNum(rawStats?.onlineMatchesPlayed, 0),
+    onlineWins: safeNum(rawStats?.onlineWins, 0),
+    onlineWinStreak: safeNum(rawStats?.onlineWinStreak, 0),
+    onlineBestWinStreak: safeNum(rawStats?.onlineBestWinStreak, 0),
     characterUpgradeProgress,
   };
 }
@@ -695,7 +764,24 @@ function rebuildIndexes(): void {
         : [],
       coins: Number.isFinite(rawUser.coins) ? Math.max(0, Math.floor(rawUser.coins)) : 120,
       rankPoints: Number.isFinite(rawUser.rankPoints) ? Math.max(0, Math.floor(rawUser.rankPoints)) : RANK_BALANCE.INITIAL_POINTS,
-      profileHidden: Boolean(rawUser.profileHidden),
+      profileHidden: Boolean(rawUser.profileHidden || rawUser.profileVisibility === 'private'),
+      profileVisibility:
+        rawUser.profileVisibility === 'public' ||
+        rawUser.profileVisibility === 'friends' ||
+        rawUser.profileVisibility === 'private'
+          ? rawUser.profileVisibility
+          : rawUser.profileHidden
+            ? 'private'
+            : 'public',
+      isBanned: Boolean(rawUser.isBanned),
+      banReason: typeof rawUser.banReason === 'string' ? rawUser.banReason.slice(0, 200) : '',
+      bannedAt: Number.isFinite(rawUser.bannedAt) ? Number(rawUser.bannedAt) : undefined,
+      activeBoosts: {
+        luckUntil: Number.isFinite(rawUser.activeBoosts?.luckUntil) ? Math.max(0, Number(rawUser.activeBoosts?.luckUntil)) : 0,
+        coinUntil: Number.isFinite(rawUser.activeBoosts?.coinUntil) ? Math.max(0, Number(rawUser.activeBoosts?.coinUntil)) : 0,
+        damageUntil: Number.isFinite(rawUser.activeBoosts?.damageUntil) ? Math.max(0, Number(rawUser.activeBoosts?.damageUntil)) : 0,
+        regenUntil: Number.isFinite(rawUser.activeBoosts?.regenUntil) ? Math.max(0, Number(rawUser.activeBoosts?.regenUntil)) : 0,
+      },
       equippedTitle,
       unlockedTitles,
       ownedSkins,
@@ -722,16 +808,17 @@ function rebuildIndexes(): void {
         ownedCosmetics,
         'profile_frame'
       ),
+      equippedNameplate: sanitizeEquippedCosmetic(
+        rawUser.equippedNameplate,
+        ownedCosmetics,
+        'nameplate'
+      ),
       equippedVictoryEffect: sanitizeEquippedCosmetic(
         rawUser.equippedVictoryEffect,
         ownedCosmetics,
         'victory_effect'
       ),
-      equippedModelSwap: sanitizeEquippedCosmetic(
-        rawUser.equippedModelSwap,
-        ownedCosmetics,
-        'model_swap'
-      ),
+      equippedModelSwap: null,
       favoriteCharacters: Array.isArray(rawUser.favoriteCharacters)
         ? Array.from(
             new Set(
@@ -749,6 +836,7 @@ function rebuildIndexes(): void {
         : [],
       dailyWheel: sanitizeDailyWheel(rawUser.dailyWheel),
       bossDaily: sanitizeBossDaily(rawUser.bossDaily),
+      towerDaily: sanitizeTowerDaily(rawUser.towerDaily),
       charStats: cleanCharStats,
       recentMatches: cleanRecentMatches,
       periodStats: {
@@ -757,6 +845,26 @@ function rebuildIndexes(): void {
         seasonKey: typeof rawUser.periodStats?.seasonKey === 'string' ? rawUser.periodStats.seasonKey : getCurrentSeasonKey(now),
         season: sanitizePeriodBucket(rawUser.periodStats?.season),
       },
+      pendingGachaBrags: Array.isArray(rawUser.pendingGachaBrags)
+        ? rawUser.pendingGachaBrags
+            .filter(
+              (b): b is PendingGachaBrag =>
+                Boolean(
+                  b &&
+                    typeof b === 'object' &&
+                    typeof b.id === 'string' &&
+                    typeof b.fromUserId === 'string' &&
+                    typeof b.fromUsername === 'string' &&
+                    typeof b.skinId === 'string' &&
+                    typeof b.skinName === 'string' &&
+                    typeof b.charId === 'string' &&
+                    (b.rarity === 'legendary' || b.rarity === 'mythical') &&
+                    Number.isFinite(Number(b.timestamp)) &&
+                    now - Number(b.timestamp) <= 14 * 24 * 60 * 60 * 1000
+                )
+            )
+            .slice(-20)
+        : [],
     };
     ensureUserPeriodKeys(user, now);
     cleanUsers.push(user);
@@ -929,6 +1037,16 @@ function rebuildIndexes(): void {
     directMessages: cleanDirectMessages,
     whatsNew: cleanWhatsNew,
     customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+    adminUserId:
+      typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
+        ? dbState.adminUserId.trim()
+        : null,
+    rankThresholds: applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS),
+    dailyShop: ensureDailyShopFresh(dbState.dailyShop),
+    weeklyChallenges:
+      dbState.weeklyChallenges && typeof dbState.weeklyChallenges === 'object'
+        ? dbState.weeklyChallenges
+        : {},
   };
 }
 
@@ -988,6 +1106,16 @@ function parseDbPayload(raw: string): DbFile | null {
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId:
+      typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
+        ? parsed.adminUserId.trim()
+        : null,
+    rankThresholds: sanitizeRankThresholds(parsed.rankThresholds),
+    dailyShop: parsed.dailyShop && typeof parsed.dailyShop === 'object' ? parsed.dailyShop : undefined,
+    weeklyChallenges:
+      parsed.weeklyChallenges && typeof parsed.weeklyChallenges === 'object'
+        ? parsed.weeklyChallenges
+        : {},
   };
 }
 
@@ -1031,6 +1159,7 @@ function loadFromSplitFiles(): DbFile | null {
           directMessages: bk.directMessages,
           whatsNew: bk.whatsNew,
           customWhatsNewEnabled: bk.customWhatsNewEnabled,
+          adminUserId: bk.adminUserId || null,
         }
       : {};
   }
@@ -1074,6 +1203,16 @@ function loadFromSplitFiles(): DbFile | null {
       g.directMessages && typeof g.directMessages === 'object' ? g.directMessages : {},
     whatsNew: g.whatsNew && typeof g.whatsNew === 'object' ? g.whatsNew : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled),
+    adminUserId:
+      typeof g.adminUserId === 'string' && g.adminUserId.trim()
+        ? g.adminUserId.trim()
+        : null,
+    rankThresholds: sanitizeRankThresholds(g.rankThresholds),
+    dailyShop: g.dailyShop && typeof g.dailyShop === 'object' ? g.dailyShop : undefined,
+    weeklyChallenges:
+      g.weeklyChallenges && typeof g.weeklyChallenges === 'object'
+        ? g.weeklyChallenges
+        : {},
   };
 }
 
@@ -1127,10 +1266,23 @@ export function loadDb(): void {
       directMessages: {},
       whatsNew: DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: false,
+      adminUserId: null,
     };
     dirty = true;
   }
 
+  // Dedicated permanent admin.json is always authoritative across restarts and DB migrations.
+  const permAdmin = readPermanentAdminId();
+  if (permAdmin !== undefined) {
+    if (dbState.adminUserId !== permAdmin) {
+      dbState.adminUserId = permAdmin;
+      dirty = true;
+    }
+  } else if (typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()) {
+    writePermanentAdminId(dbState.adminUserId.trim());
+  }
+
+  dbState.rankThresholds = applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS);
   rebuildIndexes();
   if (migratedLegacy) dirty = true;
   if (dirty) {
@@ -1229,6 +1381,15 @@ export function restoreDbSnapshotFromJson(rawJson: string):
     writeSnapshotBackup('pre-restore');
   }
 
+  const permAdmin = readPermanentAdminId();
+  const resolvedAdminId =
+    permAdmin !== undefined
+      ? permAdmin
+      : getAdminUserId() ??
+        (typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
+          ? parsed.adminUserId.trim()
+          : null);
+
   dbState = {
     version: 1,
     users: parsed.users,
@@ -1247,7 +1408,11 @@ export function restoreDbSnapshotFromJson(rawJson: string):
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId: resolvedAdminId,
   };
+  if (resolvedAdminId !== null) {
+    writePermanentAdminId(resolvedAdminId);
+  }
 
   rebuildIndexes();
   dirty = true;
@@ -1331,6 +1496,10 @@ export async function createUser(username: string, password: string): Promise<Db
     coins: 120,
     rankPoints: RANK_BALANCE.INITIAL_POINTS,
     profileHidden: false,
+    profileVisibility: 'public',
+    isBanned: false,
+    banReason: '',
+    activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
     equippedTitle: 'title_rookie',
     unlockedTitles: ['title_rookie'],
     ownedSkins: [],
@@ -1353,6 +1522,7 @@ export async function createUser(username: string, password: string): Promise<Db
     equippedP2Accessories: [],
     ownedCosmetics: [],
     equippedProfileFrame: null,
+    equippedNameplate: null,
     equippedVictoryEffect: null,
     equippedModelSwap: null,
     favoriteCharacters: [],
@@ -1375,6 +1545,7 @@ export async function createUser(username: string, password: string): Promise<Db
     redeemedCodes: [],
     dailyWheel: { lastSpinDate: '', totalSpins: 0, history: [] },
     bossDaily: { date: '', count: 0 },
+    towerDaily: { date: '', count: 0 },
     charStats: {},
     recentMatches: [],
     periodStats: {
@@ -1383,6 +1554,7 @@ export async function createUser(username: string, password: string): Promise<Db
       seasonKey: getCurrentSeasonKey(now),
       season: emptyPeriodBucket(),
     },
+    pendingGachaBrags: [],
   };
   dbState.users.push(user);
   usersById.set(user.id, user);
@@ -1479,6 +1651,71 @@ export function setX2CoinBoost(enabled: boolean): DbEventsState {
   };
   scheduleSave();
   return { ...dbState.events };
+}
+
+const ADMIN_PERSIST_FILE = 'admin.json';
+
+function getAdminPersistPath(): string {
+  return path.join(getDataDir(), ADMIN_PERSIST_FILE);
+}
+
+function readPermanentAdminId(): string | null | undefined {
+  try {
+    const filePath = getAdminPersistPath();
+    if (!fs.existsSync(filePath)) return undefined;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as { adminUserId?: unknown };
+    if (typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()) {
+      return parsed.adminUserId.trim().slice(0, 80);
+    }
+    return null;
+  } catch (err) {
+    console.error('Failed to read permanent admin.json:', err);
+    return undefined;
+  }
+}
+
+function writePermanentAdminId(adminUserId: string | null): void {
+  try {
+    const dir = getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = getAdminPersistPath();
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    const payload = JSON.stringify({ adminUserId, updatedAt: Date.now() }, null, 2);
+    fs.writeFileSync(tmpPath, payload, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    console.error('Failed to persist permanent admin.json:', err);
+  }
+}
+
+export function getAdminUserId(): string | null {
+  const perm = readPermanentAdminId();
+  if (perm !== undefined) {
+    dbState.adminUserId = perm;
+    return perm;
+  }
+  return typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
+    ? dbState.adminUserId.trim()
+    : null;
+}
+
+export function isSoleAdminLocked(): boolean {
+  return getAdminUserId() !== null;
+}
+
+export function setAdminUserId(userId: string | null): string | null {
+  const existing = getAdminUserId();
+  if (existing) {
+    return existing;
+  }
+  const clean = typeof userId === 'string' && userId.trim() ? userId.trim().slice(0, 80) : null;
+  if (!clean) return null;
+  dbState.adminUserId = clean;
+  writePermanentAdminId(clean);
+  dirty = true;
+  flushDbSync(false);
+  return clean;
 }
 
 export function getAllGiftCodes(): DbGiftCode[] {
@@ -1748,6 +1985,200 @@ export function consumeMatchVerificationToken(token: string, userId?: string): b
   return true;
 }
 
+const DAILY_BOOST_DURATION_MS = 3 * 60 * 1000;
+const DAILY_SHOP_PRICE = 1000;
+
+const DAILY_SHOP_CATALOG: Omit<DailyShopItemState, 'stock' | 'initialStock'>[] = [
+  {
+    id: 'boost_luck_10m',
+    name: 'Boost May Mắn (+10%)',
+    description: 'Tăng +10% tỷ lệ ra Rare/Legend/Mythical khi quay Gacha trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 10,
+  },
+  {
+    id: 'boost_coin_10m',
+    name: 'Boost Coin (+25%)',
+    description: 'Tăng +25% xu nhận được từ mọi nguồn trận đấu trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25,
+  },
+  {
+    id: 'boost_damage_3m',
+    name: 'Bình Tăng Damage (+25%)',
+    description: 'Tăng +25% sát thương gây ra trong trận đấu (Bot, Boss, Raid, Online) trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25,
+  },
+  {
+    id: 'boost_regen_3m',
+    name: 'Bình Hồi Máu/s (+25%)',
+    description: 'Tăng +25% lượng hồi máu mỗi giây trong trận đấu (Bot, Boss, Raid, Online) trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25,
+  },
+];
+
+function randomDailyStock(): number {
+  return 5 + Math.floor(Math.random() * 6); // 5..10
+}
+
+function ensureDailyShopFresh(existing?: DailyShopState): DailyShopState {
+  const today = getDailyPeriodKey();
+  const isSameDay = existing && existing.date === today && Array.isArray(existing.items);
+  if (isSameDay) {
+    const existingById = new Map<string, DailyShopItemState>();
+    for (const item of existing.items) {
+      if (item && typeof item.id === 'string') {
+        existingById.set(item.id, item);
+      }
+    }
+    const alreadySynced =
+      existing.items.length === DAILY_SHOP_CATALOG.length &&
+      DAILY_SHOP_CATALOG.every((def) => {
+        const cur = existingById.get(def.id);
+        return (
+          cur &&
+          cur.price === def.price &&
+          cur.durationMs === def.durationMs &&
+          cur.name === def.name &&
+          cur.description === def.description &&
+          cur.bonusPct === def.bonusPct
+        );
+      });
+    if (alreadySynced) {
+      return existing;
+    }
+    return {
+      date: today,
+      items: DAILY_SHOP_CATALOG.map((def) => {
+        const prev = existingById.get(def.id);
+        if (prev && Number.isFinite(prev.stock) && Number.isFinite(prev.initialStock)) {
+          return {
+            ...def,
+            stock: Math.max(0, Math.floor(prev.stock)),
+            initialStock: Math.max(1, Math.floor(prev.initialStock)),
+          };
+        }
+        const stock = randomDailyStock();
+        return {
+          ...def,
+          stock,
+          initialStock: stock,
+        };
+      }),
+    };
+  }
+  return {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = randomDailyStock();
+      return {
+        ...def,
+        stock,
+        initialStock: stock,
+      };
+    }),
+  };
+}
+
+export function getDailyShopState(): DailyShopState {
+  const fresh = ensureDailyShopFresh(dbState.dailyShop);
+  if (fresh !== dbState.dailyShop) {
+    dbState.dailyShop = fresh;
+    scheduleSave();
+  }
+  return {
+    date: fresh.date,
+    items: fresh.items.map((item) => ({ ...item })),
+  };
+}
+
+export function restockDailyShop(): DailyShopState {
+  const today = getDailyPeriodKey();
+  const next: DailyShopState = {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = 5 + Math.floor(Math.random() * 6);
+      return {
+        ...def,
+        stock,
+        initialStock: stock,
+      };
+    }),
+  };
+  dbState.dailyShop = next;
+  scheduleSave();
+  return {
+    date: next.date,
+    items: next.items.map((item) => ({ ...item })),
+  };
+}
+
+export function buyDailyShopItem(
+  user: DbUser,
+  itemId: DailyShopItemId
+): { ok: true; shop: DailyShopState; item: DailyShopItemState } | { ok: false; error: string } {
+  const shop = ensureDailyShopFresh(dbState.dailyShop);
+  dbState.dailyShop = shop;
+  const item = shop.items.find((i) => i.id === itemId);
+  if (!item) {
+    return { ok: false, error: 'Sản phẩm không tồn tại trong Shop ngày.' };
+  }
+  if (item.stock <= 0) {
+    return { ok: false, error: `${item.name} đã hết hàng hôm nay!` };
+  }
+  if (user.coins < item.price) {
+    return {
+      ok: false,
+      error: `Không đủ xu (cần ${item.price.toLocaleString()} xu, hiện có ${user.coins.toLocaleString()} xu).`,
+    };
+  }
+  user.coins -= item.price;
+  item.stock = Math.max(0, item.stock - 1);
+  const now = Date.now();
+  const prevBoosts = user.activeBoosts || {
+    luckUntil: 0,
+    coinUntil: 0,
+    damageUntil: 0,
+    regenUntil: 0,
+  };
+  if (item.id === 'boost_luck_10m') {
+    const base = Math.max(now, prevBoosts.luckUntil || 0);
+    user.activeBoosts = { ...prevBoosts, luckUntil: base + item.durationMs };
+  } else if (item.id === 'boost_coin_10m') {
+    const base = Math.max(now, prevBoosts.coinUntil || 0);
+    user.activeBoosts = { ...prevBoosts, coinUntil: base + item.durationMs };
+  } else if (item.id === 'boost_damage_3m') {
+    const base = Math.max(now, prevBoosts.damageUntil || 0);
+    user.activeBoosts = { ...prevBoosts, damageUntil: base + item.durationMs };
+  } else if (item.id === 'boost_regen_3m') {
+    const base = Math.max(now, prevBoosts.regenUntil || 0);
+    user.activeBoosts = { ...prevBoosts, regenUntil: base + item.durationMs };
+  }
+  scheduleSave();
+  return {
+    ok: true,
+    shop: getDailyShopState(),
+    item: { ...item },
+  };
+}
+
+export function getRankThresholdsState(): RankThresholdsConfig {
+  return getRankThresholds();
+}
+
+export function setRankThresholdsState(raw: Partial<Record<string, unknown>>): RankThresholdsConfig {
+  const next = applyRankThresholds(raw);
+  dbState.rankThresholds = next;
+  scheduleSave();
+  return next;
+}
+
 export function getFavoriteCharFromStats(charStats: Record<string, CharacterMatchSummary>): {
   charId: string;
   matches: number;
@@ -1769,14 +2200,31 @@ export function getFavoriteCharFromStats(charStats: Record<string, CharacterMatc
   return best;
 }
 
-export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlayerProfile {
+export function toPublicPlayerProfile(
+  user: DbUser,
+  isSelf = false,
+  isFriend = false
+): PublicPlayerProfile {
   const total = user.wins + user.losses;
   const winrate = total > 0 ? Math.round((user.wins / total) * 100) : 0;
-  if (user.profileHidden && !isSelf) {
+  const visibility: ProfileVisibility =
+    user.profileVisibility === 'public' ||
+    user.profileVisibility === 'friends' ||
+    user.profileVisibility === 'private'
+      ? user.profileVisibility
+      : user.profileHidden
+        ? 'private'
+        : 'public';
+  const isBlockedPrivate = visibility === 'private' && !isSelf;
+  const isBlockedFriends = visibility === 'friends' && !isSelf && !isFriend;
+
+  if (isBlockedPrivate || isBlockedFriends) {
     return {
       userId: user.id,
       username: user.username,
       profileHidden: true,
+      profileVisibility: visibility,
+      friendsOnlyBlocked: isBlockedFriends,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
       wins: 0,
@@ -1789,6 +2237,7 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
       unlockedTitles: [],
       showcaseSkins: [],
       equippedProfileFrame: user.equippedProfileFrame ?? null,
+      equippedNameplate: user.equippedNameplate ?? null,
       equippedVictoryEffect: user.equippedVictoryEffect ?? null,
       recentMatches: [],
     };
@@ -1810,7 +2259,8 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
   return {
     userId: user.id,
     username: user.username,
-    profileHidden: user.profileHidden,
+    profileHidden: visibility !== 'public',
+    profileVisibility: visibility,
     rankPoints: user.rankPoints,
     equippedTitle: user.equippedTitle,
     wins: user.wins,
@@ -1823,6 +2273,7 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
     unlockedTitles: [...user.unlockedTitles],
     showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
     equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedNameplate: user.equippedNameplate ?? null,
     equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     recentMatches: [...user.recentMatches],
   };
@@ -1874,6 +2325,7 @@ export function getLeaderboardEntries(
       username: user.username,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
+      equippedNameplate: user.equippedNameplate ?? null,
       score,
       scoreLabel,
       wins: user.wins,
@@ -1956,6 +2408,7 @@ function compactComboClip(raw: unknown, matchId: string): ComboHighlightClip | n
     duration,
     peakRelativeTime,
     frames: validFrames,
+    clipKind: c.clipKind === 'near_ko' ? 'near_ko' : 'best_combo',
   };
   return clean;
 }
@@ -2000,9 +2453,16 @@ export function saveMatchComboClip(
   const existing = getMatchComboClip(safeId);
   const clip = compactComboClip(rawClip, safeId);
   if (!clip) return { ok: false, peakHits: 0, totalDamage: 0 };
-  // Keep higher-score clip if both players upload for the same online match
-  if (existing && existing.score >= clip.score) {
-    return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+  // Prefer near-K.O. clips over legacy best-combo clips, otherwise keep higher score
+  if (existing) {
+    const existingIsKo = existing.clipKind === 'near_ko';
+    const nextIsKo = clip.clipKind === 'near_ko';
+    if (existingIsKo && !nextIsKo) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
+    if (existingIsKo === nextIsKo && existing.score >= clip.score) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
   }
   let serialized = '';
   try {
@@ -2076,6 +2536,299 @@ export function userHasRecentMatch(user: DbUser, matchId: string): boolean {
   if (!safeId) return false;
   return user.recentMatches.some((m) => m.id === safeId);
 }
+
+// =========================================================================
+// Truy Nã (Bounty System) & Leo Tháp (Tower Rewards)
+// =========================================================================
+
+export interface BountyListEntry {
+  userId: string;
+  username: string;
+  bountyCoins: number;
+  onlineWinStreak: number;
+  rankPoints: number;
+}
+
+export function getBountyEntries(): BountyListEntry[] {
+  return dbState.users
+    .filter((u) => !u.isBanned)
+    .map((u) => ({
+      userId: u.id,
+      username: u.username,
+      bountyCoins: Math.max(0, Math.floor(Number(u.bountyCoins) || 0)),
+      onlineWinStreak: Math.max(0, Math.floor(Number(u.stats?.onlineWinStreak) || 0)),
+      rankPoints: Math.max(0, Math.floor(Number(u.rankPoints) || 0)),
+    }))
+    .sort((a, b) => b.bountyCoins - a.bountyCoins || b.onlineWinStreak - a.onlineWinStreak || b.rankPoints - a.rankPoints)
+    .slice(0, 60);
+}
+
+export function placeBountyOnUser(
+  fromUser: DbUser,
+  targetUserId: string,
+  amountRaw: number
+): { ok: boolean; error?: string; coins?: number; targetBounty?: number; targetUsername?: string } {
+  const amount = Math.floor(Number(amountRaw) || 0);
+  if (amount < 50 || amount > 50000) {
+    return { ok: false, error: 'Số Xu treo thưởng phải từ 50 đến 50,000.' };
+  }
+  if (fromUser.id === targetUserId) {
+    return { ok: false, error: 'Không thể tự treo thưởng bản thân.' };
+  }
+  const target = usersById.get(targetUserId);
+  if (!target || target.isBanned) {
+    return { ok: false, error: 'Không tìm thấy mục tiêu.' };
+  }
+  if ((fromUser.coins || 0) < amount) {
+    return { ok: false, error: 'Bạn không đủ Xu để treo thưởng.' };
+  }
+  fromUser.coins = Math.max(0, Math.floor((fromUser.coins || 0) - amount));
+  target.bountyCoins = Math.max(0, Math.floor((target.bountyCoins || 0) + amount));
+  scheduleSave();
+  return {
+    ok: true,
+    coins: fromUser.coins,
+    targetBounty: target.bountyCoins,
+    targetUsername: target.username,
+  };
+}
+
+export function resolveOnlineBountyAfterMatch(
+  winner: DbUser | null | undefined,
+  loser: DbUser | null | undefined
+): { claimedBounty: number; winnerAutoBounty: number } {
+  let claimedBounty = 0;
+  let winnerAutoBounty = 0;
+  let changed = false;
+
+  if (loser && (loser.bountyCoins || 0) > 0 && winner && winner.id !== loser.id) {
+    claimedBounty = Math.floor(loser.bountyCoins || 0);
+    winner.coins = Math.floor((winner.coins || 0) + claimedBounty);
+    loser.bountyCoins = 0;
+    changed = true;
+  }
+
+  if (winner) {
+    const streak = Math.max(0, Math.floor(Number(winner.stats?.onlineWinStreak) || 0));
+    if (streak >= 3) {
+      const autoAmount = streak * 150;
+      if ((winner.bountyCoins || 0) < autoAmount) {
+        winner.bountyCoins = autoAmount;
+        winnerAutoBounty = autoAmount;
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) scheduleSave();
+  return { claimedBounty, winnerAutoBounty };
+}
+
+export function chargeTowerEntryFee(
+  user: DbUser,
+  fee = 1999
+): { ok: boolean; coins: number } {
+  const safeFee = Math.max(0, Math.floor(fee));
+  const currentCoins = Math.floor(Number(user.coins) || 0);
+  if (currentCoins < safeFee) {
+    return { ok: false, coins: currentCoins };
+  }
+  user.coins = currentCoins - safeFee;
+  if (safeFee > 0) scheduleSave();
+  return { ok: true, coins: user.coins };
+}
+
+export function grantTowerClearedReward(
+  user: DbUser,
+  highestClearedFloor: number,
+  difficulty: 'easy' | 'normal' | 'hard' | 'expert' = 'normal'
+): { coins: number; skinTickets: number; rankPoints: number } {
+  const maxFloor = Math.max(0, Math.min(10, Math.floor(Number(highestClearedFloor) || 0)));
+  const mult =
+    difficulty === 'easy'
+      ? 0.85
+      : difficulty === 'hard'
+        ? 1.35
+        : difficulty === 'expert'
+          ? 1.8
+          : 1.0;
+  let coins = 0;
+  let skinTickets = 0;
+  let rankPoints = 0;
+  const TOWER_COIN_MULT = 1.5;
+  for (let f = 1; f <= maxFloor; f++) {
+    skinTickets += f;
+    if (f === 10) {
+      coins += Math.round(1200 * TOWER_COIN_MULT * mult);
+      rankPoints += Math.round(60 * mult);
+    } else if (f === 5) {
+      coins += Math.round(500 * TOWER_COIN_MULT * mult);
+      rankPoints += Math.round(25 * mult);
+    } else {
+      coins += Math.round((90 + f * 35) * TOWER_COIN_MULT * mult);
+      rankPoints += Math.round((6 + f * 2) * mult);
+    }
+  }
+  if (coins > 0) user.coins = Math.floor((user.coins || 0) + coins);
+  if (skinTickets > 0) user.skinTickets = Math.floor((user.skinTickets || 0) + skinTickets);
+  if (rankPoints > 0) user.rankPoints = Math.floor((user.rankPoints || 0) + rankPoints);
+  if (coins > 0 || skinTickets > 0 || rankPoints > 0) {
+    scheduleSave();
+  }
+  return { coins, skinTickets, rankPoints };
+}
+
+function getOrCreateWeeklyBucket(weekKey: string) {
+  if (!dbState.weeklyChallenges || typeof dbState.weeklyChallenges !== 'object') {
+    dbState.weeklyChallenges = {};
+  }
+  const safeKey = /^\d{4}-W\d{2}$/.test(weekKey) ? weekKey : getCurrentWeeklyChallenge().weekKey;
+  if (!Object.prototype.hasOwnProperty.call(dbState.weeklyChallenges, safeKey)) {
+    dbState.weeklyChallenges[safeKey] = { entries: [], rewardedUserIds: [] };
+    // Prune oldest weeks so DB stays compact (keep latest 12 weeks)
+    const keys = Object.keys(dbState.weeklyChallenges).sort();
+    while (keys.length > 12) {
+      const oldest = keys.shift();
+      if (oldest) delete dbState.weeklyChallenges[oldest];
+    }
+  }
+  const bucket = dbState.weeklyChallenges[safeKey];
+  if (!Array.isArray(bucket.entries)) bucket.entries = [];
+  if (!Array.isArray(bucket.rewardedUserIds)) bucket.rewardedUserIds = [];
+  return { safeKey, bucket };
+}
+
+export function getWeeklyChallengeState(requesterUserId?: string): WeeklyChallengePublicState {
+  const { weekKey } = getCurrentWeeklyChallenge();
+  const { bucket } = getOrCreateWeeklyBucket(weekKey);
+  const sorted = [...bucket.entries]
+    .filter(
+      (e) =>
+        e &&
+        typeof e.userId === 'string' &&
+        typeof e.clearTimeMs === 'number' &&
+        Number.isFinite(e.clearTimeMs) &&
+        e.clearTimeMs >= WEEKLY_CHALLENGE_MIN_CLEAR_MS
+    )
+    .sort((a, b) => a.clearTimeMs - b.clearTimeMs || a.achievedAt - b.achievedAt);
+
+  const entries: WeeklyChallengeEntry[] = [];
+  let myBestMs: number | null = null;
+  let myRank: number | null = null;
+
+  for (let i = 0; i < sorted.length; i++) {
+    const raw = sorted[i];
+    const user = getUserById(raw.userId);
+    if (!user || user.isBanned) continue;
+    const rank = entries.length + 1;
+    if (requesterUserId && user.id === requesterUserId) {
+      myBestMs = Math.floor(raw.clearTimeMs);
+      myRank = rank;
+    }
+    if (entries.length < 50) {
+      entries.push({
+        userId: user.id,
+        username: user.username,
+        clearTimeMs: Math.floor(raw.clearTimeMs),
+        achievedAt: raw.achievedAt,
+        rankPoints: Math.floor(Number(user.rankPoints) || 0),
+        equippedProfileFrame: user.equippedProfileFrame ?? null,
+        equippedNameplate: user.equippedNameplate ?? null,
+        equippedTitle: user.equippedTitle || 'tan_binh',
+      });
+    }
+  }
+
+  return {
+    weekKey,
+    entries,
+    myBestMs,
+    myRank,
+    rewardClaimed: Boolean(requesterUserId && bucket.rewardedUserIds.includes(requesterUserId)),
+  };
+}
+
+export function submitWeeklyChallengeRun(
+  user: DbUser,
+  payload: {
+    weekKey: string;
+    challengeId: string;
+    charId: string;
+    mapId: string;
+    clearTimeMs: number;
+  }
+):
+  | {
+      ok: true;
+      state: WeeklyChallengePublicState;
+      isNewBest: boolean;
+      isNewTop1: boolean;
+      rewardGranted: boolean;
+      reward: { coins: number; skinTickets: number };
+    }
+  | { ok: false; error: string } {
+  const { weekKey: activeWeekKey, challenge } = getCurrentWeeklyChallenge();
+  if (payload.weekKey !== activeWeekKey || payload.challengeId !== challenge.id) {
+    return { ok: false, error: 'Đề Thử thách tuần đã đổi mới! Hãy tải lại bảng thử thách.' };
+  }
+  if (payload.charId !== challenge.playerCharId || payload.mapId !== challenge.mapId) {
+    return { ok: false, error: 'Tướng hoặc bản đồ không khớp với luật Thử thách tuần.' };
+  }
+  const clearMs = Math.floor(Number(payload.clearTimeMs));
+  if (
+    !Number.isFinite(clearMs) ||
+    clearMs < WEEKLY_CHALLENGE_MIN_CLEAR_MS ||
+    clearMs > WEEKLY_CHALLENGE_MAX_CLEAR_MS
+  ) {
+    return { ok: false, error: 'Thời gian hoàn thành không hợp lệ.' };
+  }
+
+  const { bucket } = getOrCreateWeeklyBucket(activeWeekKey);
+  const prevTop = [...bucket.entries].sort(
+    (a, b) => a.clearTimeMs - b.clearTimeMs || a.achievedAt - b.achievedAt
+  )[0];
+  const existing = bucket.entries.find((e) => e.userId === user.id);
+  let isNewBest = false;
+  if (!existing) {
+    bucket.entries.push({
+      userId: user.id,
+      clearTimeMs: clearMs,
+      achievedAt: Date.now(),
+    });
+    isNewBest = true;
+  } else if (clearMs < existing.clearTimeMs) {
+    existing.clearTimeMs = clearMs;
+    existing.achievedAt = Date.now();
+    isNewBest = true;
+  }
+
+  let rewardGranted = false;
+  const reward = { coins: 0, skinTickets: 0 };
+  if (!bucket.rewardedUserIds.includes(user.id)) {
+    bucket.rewardedUserIds.push(user.id);
+    reward.coins = challenge.rewardCoins;
+    reward.skinTickets = challenge.rewardTickets;
+    user.coins = Math.floor((Number(user.coins) || 0) + reward.coins);
+    user.skinTickets = Math.floor((Number(user.skinTickets) || 0) + reward.skinTickets);
+    user.stats.totalCoinsEarned = Math.floor((Number(user.stats.totalCoinsEarned) || 0) + reward.coins);
+    rewardGranted = true;
+  }
+
+  if (isNewBest || rewardGranted) {
+    scheduleSave();
+  }
+
+  const isNewTop1 = Boolean(isNewBest && (!prevTop || clearMs < prevTop.clearTimeMs));
+  return {
+    ok: true,
+    state: getWeeklyChallengeState(user.id),
+    isNewBest,
+    isNewTop1,
+    rewardGranted,
+    reward,
+  };
+}
+
 
 
 

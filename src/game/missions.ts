@@ -20,7 +20,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'ninja', name: 'Ninja', title: 'Ảnh Sát Nhẫn Giả' },
   { id: 'bo_chien_binh', name: 'Bò Chiến Binh', title: 'Cơn Thịnh Nộ Đồng Cỏ' },
   { id: 'mahoraga', name: 'Mahoraga', title: 'Bánh Xe Thích Nghi' },
-  { id: 'pyra', name: 'Pyra', title: 'Ngọn Lửa Phượng Hoàng' },
+  { id: 'pyra', name: 'Ace', title: 'Hỏa Quyền Bất Diệt' },
   { id: 'glacius', name: 'Uraume', title: 'Tinh Tú Băng Ngưng · JJK' },
   { id: 'volt', name: 'Kashimo', title: 'Thần Sấm Thời Chiến · JJK' },
   { id: 'seraphina', name: 'Hana', title: 'Thiên Sứ · Nấc Thang Jacob' },
@@ -39,6 +39,10 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'binh_tubi', name: 'Bình Tubi', title: 'Kẻ Thích Nghi Công Nghệ' },
   { id: 'chou', name: 'Chou', title: 'Nguyệt Quỷ Thượng Huyền' },
   { id: 'goku', name: 'Son Goku', title: 'Chiến Binh Saiyan' },
+  { id: 'hakari', name: 'Hakari', title: 'Sòng Bạc Tử Thần' },
+  { id: 'luffy', name: 'Luffy', title: 'Vua Hải Tặc' },
+  { id: 'jungle_boy', name: 'Jungle Boy', title: 'Chiến Binh Rừng Xanh' },
+  { id: 'spiderman', name: 'Spider Man', title: 'Người Nhện Thân Thiện' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
@@ -444,9 +448,144 @@ const CHAR_SLAYER_TEMPLATES: MissionTemplate[] = CHAR_MASTERY_DEFS.map((c, idx) 
   evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.p2CharId === c.id ? 1 : 0),
 }));
 
-// Exactly 30 + 14 + 16 + 20 + 20 = 100 distinct mission types!
+// 50 nhiệm vụ tuần chuyên cày (3-4 ngày): Thời gian chơi (~3h), Block sát thương (100-300),
+// Sát thương gây ra (30k-50k), Đánh Boss, Kill Bot, Đấu Online
+const WEEKLY_GRIND_TEMPLATES: MissionTemplate[] = [
+  // Thời gian chơi (8 nhiệm vụ: từ 45 phút đến 3 tiếng = 10800s)
+  ...[
+    { min: 45, reward: 220, tickets: 2 },
+    { min: 60, reward: 260, tickets: 2 },
+    { min: 90, reward: 320, tickets: 3 },
+    { min: 105, reward: 350, tickets: 3 },
+    { min: 120, reward: 390, tickets: 3 },
+    { min: 150, reward: 450, tickets: 4 },
+    { min: 165, reward: 480, tickets: 4 },
+    { min: 180, reward: 540, tickets: 5 },
+  ].map((entry, idx) => ({
+    typeId: `wk_playtime_${entry.min}m`,
+    title: `Bền Bỉ Sa Trường #${idx + 1}`,
+    dailyTarget: Math.max(10, Math.round(entry.min / 4)),
+    weeklyTarget: entry.min * 60,
+    dailyReward: 55,
+    weeklyReward: entry.reward,
+    dailyTickets: 1,
+    weeklyTickets: entry.tickets,
+    mode: 'add' as const,
+    weeklyOnly: true,
+    buildDescription: (t: number) =>
+      `Tích lũy thời gian thi đấu ${Math.round(t / 60)} phút (≈ ${(t / 3600).toFixed(1)} giờ) trong tuần.`,
+    evaluate: (r: MatchResult) => Math.max(1, Math.round(r.durationSeconds || 0)),
+  })),
+  // Block sát thương (9 nhiệm vụ: 100 - 300 lượt đỡ đòn / sát thương chặn)
+  ...[100, 125, 150, 175, 200, 225, 250, 275, 300].map((target, idx) => ({
+    typeId: `wk_block_dmg_${target}`,
+    title: `Bức Tường Bất Khả #${idx + 1}`,
+    dailyTarget: Math.max(8, Math.round(target / 10)),
+    weeklyTarget: target,
+    dailyReward: 50,
+    weeklyReward: 210 + idx * 28,
+    dailyTickets: 1,
+    weeklyTickets: target >= 225 ? 4 : target >= 150 ? 3 : 2,
+    mode: 'add' as const,
+    weeklyOnly: true,
+    buildDescription: (t: number) => `Đỡ đòn / Block thành công ${t} lần sát thương trong các trận đấu.`,
+    evaluate: (r: MatchResult) => r.p1Stats.blocksLanded || 0,
+  })),
+  // Damage gây ra (9 nhiệm vụ: 30k - 50k)
+  ...[30000, 32500, 35000, 37500, 40000, 42500, 45000, 47500, 50000].map((target, idx) => ({
+    typeId: `wk_damage_${target}`,
+    title: `Cơn Bão Sát Thương #${idx + 1}`,
+    dailyTarget: Math.round(target / 8),
+    weeklyTarget: target,
+    dailyReward: 65,
+    weeklyReward: 240 + idx * 30,
+    dailyTickets: 1,
+    weeklyTickets: target >= 42500 ? 4 : target >= 35000 ? 3 : 2,
+    mode: 'add' as const,
+    weeklyOnly: true,
+    buildDescription: (t: number) => `Gây tổng cộng ${t.toLocaleString()} sát thương lên đối thủ trong tuần.`,
+    evaluate: (r: MatchResult) => Math.max(0, Math.round(r.p1Stats.damageDealt || 0)),
+  })),
+  // Đánh Boss (8 nhiệm vụ)
+  ...[
+    { t: 2, desc: 'Tham gia đánh Boss 2 lần (Solo hoặc Co-op Raid).', winOnly: false, rew: 230, tk: 2 },
+    { t: 4, desc: 'Tham gia đánh Boss 4 lần (Solo hoặc Co-op Raid).', winOnly: false, rew: 310, tk: 3 },
+    { t: 6, desc: 'Tham gia đánh Boss 6 lần (Solo hoặc Co-op Raid).', winOnly: false, rew: 390, tk: 4 },
+    { t: 8, desc: 'Tham gia đánh Boss 8 lần trong tuần.', winOnly: false, rew: 460, tk: 4 },
+    { t: 1, desc: 'Hạ gục Boss Hắc Đế Hư Không 1 lần.', winOnly: true, rew: 250, tk: 2 },
+    { t: 2, desc: 'Hạ gục Boss Hắc Đế Hư Không 2 lần.', winOnly: true, rew: 340, tk: 3 },
+    { t: 3, desc: 'Hạ gục Boss Hắc Đế Hư Không 3 lần.', winOnly: true, rew: 420, tk: 4 },
+    { t: 5, desc: 'Hạ gục Boss Hắc Đế Hư Không 5 lần.', winOnly: true, rew: 520, tk: 5 },
+  ].map((entry, idx) => ({
+    typeId: `wk_boss_${entry.winOnly ? 'win' : 'play'}_${entry.t}`,
+    title: `Chiến Dịch Săn Boss #${idx + 1}`,
+    dailyTarget: 1,
+    weeklyTarget: entry.t,
+    dailyReward: 80,
+    weeklyReward: entry.rew,
+    dailyTickets: 1,
+    weeklyTickets: entry.tk,
+    mode: 'add' as const,
+    weeklyOnly: true,
+    buildDescription: () => entry.desc,
+    evaluate: (r: MatchResult, isWin: boolean) => {
+      const isBoss = r.mode === 'boss' || r.onlineVariant === 'raid_boss';
+      if (!isBoss) return 0;
+      return entry.winOnly ? (isWin ? 1 : 0) : 1;
+    },
+  })),
+  // Kill Bot (8 nhiệm vụ)
+  ...[20, 30, 40, 55, 70, 85, 100, 120].map((target, idx) => ({
+    typeId: `wk_kill_bot_${target}`,
+    title: `Cỗ Máy Diệt Bot #${idx + 1}`,
+    dailyTarget: Math.max(4, Math.round(target / 6)),
+    weeklyTarget: target,
+    dailyReward: 50,
+    weeklyReward: 200 + idx * 32,
+    dailyTickets: 1,
+    weeklyTickets: target >= 85 ? 4 : target >= 40 ? 3 : 2,
+    mode: 'add' as const,
+    weeklyOnly: true,
+    buildDescription: (t: number) => `Hạ gục (Kill) Bot tổng cộng ${t} lần (Normal trở lên).`,
+    evaluate: (r: MatchResult) => (r.mode === 'vs_bot' ? r.p1Stats.kills || 0 : 0),
+  })),
+  // Đấu Online (8 nhiệm vụ)
+  ...[
+    { t: 3, winOnly: false, desc: 'Hoàn thành 3 trận đấu Online bất kỳ.', rew: 220, tk: 2 },
+    { t: 6, winOnly: false, desc: 'Hoàn thành 6 trận đấu Online bất kỳ.', rew: 300, tk: 3 },
+    { t: 10, winOnly: false, desc: 'Hoàn thành 10 trận đấu Online bất kỳ.', rew: 380, tk: 4 },
+    { t: 15, winOnly: false, desc: 'Hoàn thành 15 trận đấu Online bất kỳ.', rew: 470, tk: 5 },
+    { t: 2, winOnly: true, desc: 'Giành chiến thắng 2 trận Online (PvP hoặc Raid).', rew: 270, tk: 3 },
+    { t: 4, winOnly: true, desc: 'Giành chiến thắng 4 trận Online (PvP hoặc Raid).', rew: 350, tk: 3 },
+    { t: 6, winOnly: true, desc: 'Giành chiến thắng 6 trận Online (PvP hoặc Raid).', rew: 430, tk: 4 },
+    { t: 10, winOnly: true, desc: 'Giành chiến thắng 10 trận Online (PvP hoặc Raid).', rew: 540, tk: 5 },
+  ].map((entry, idx) => ({
+    typeId: `wk_online_${entry.winOnly ? 'win' : 'play'}_${entry.t}`,
+    title: `Chinh Phục Đấu Trường Mạng #${idx + 1}`,
+    dailyTarget: 1,
+    weeklyTarget: entry.t,
+    dailyReward: 70,
+    weeklyReward: entry.rew,
+    dailyTickets: 1,
+    weeklyTickets: entry.tk,
+    mode: 'add' as const,
+    weeklyOnly: true,
+    buildDescription: () => entry.desc,
+    evaluate: (r: MatchResult, isWin: boolean) => {
+      const isOnline =
+        r.mode === 'online_host' ||
+        r.mode === 'online_guest' ||
+        r.mode === 'online_server' ||
+        r.onlineVariant === 'raid_boss';
+      if (!isOnline) return 0;
+      return entry.winOnly ? (isWin ? 1 : 0) : 1;
+    },
+  })),
+];
+
 export const MISSION_TYPE_POOL: MissionTemplate[] = [
   ...CORE_TEMPLATES,
+  ...WEEKLY_GRIND_TEMPLATES,
   ...MAP_TEMPLATES,
   ...WEATHER_TEMPLATES,
   ...CHAR_MASTERY_TEMPLATES,
@@ -486,45 +625,89 @@ export const HARD_MISSION_TYPES = new Set<string>([
   'raid_coop_clear',
 ]);
 
+const WEEKLY_REWARD_MULTIPLIER = 1.3;
+
 function clampReward(reward: number, frequency: MissionFrequency, typeId?: string): number {
+  if (frequency === 'weekly') {
+    const boosted = Math.round(reward * WEEKLY_REWARD_MULTIPLIER);
+    if (typeId && HARD_MISSION_TYPES.has(typeId)) {
+      return Math.max(260, Math.min(800, boosted));
+    }
+    return Math.max(130, Math.min(780, boosted));
+  }
   if (typeId && HARD_MISSION_TYPES.has(typeId)) {
     return Math.max(200, Math.min(500, Math.round(reward)));
   }
-  if (frequency === 'weekly') {
-    return Math.max(100, Math.min(450, Math.round(reward)));
-  }
   return Math.max(25, Math.min(120, Math.round(reward)));
+}
+
+function isTemplateOwnedEligible(tpl: MissionTemplate, unlockedChars?: Set<string>): boolean {
+  if (!unlockedChars) return true;
+  if (tpl.typeId.startsWith('char_use_')) {
+    const charId = tpl.typeId.slice('char_use_'.length);
+    return unlockedChars.has(charId);
+  }
+  return true;
 }
 
 function selectMissionsForPeriod(
   frequency: MissionFrequency,
   periodKey: string,
-  count: number
+  count: number,
+  unlockedCharacters?: string[]
 ): MissionDef[] {
+  const ownedSet = Array.isArray(unlockedCharacters) && unlockedCharacters.length > 0
+    ? new Set(unlockedCharacters)
+    : undefined;
   const rng = mulberry32(hashSeed(`${frequency}:${periodKey}`));
-  const pool = [...MISSION_TYPE_POOL];
 
-  // Prioritize first core general mission so players always have approachable progress
-  const coreSlice = pool.slice(0, CORE_TEMPLATES.length);
-  const restSlice = pool.slice(CORE_TEMPLATES.length);
+  const isWeeklyGrind = (tpl: MissionTemplate) => tpl.typeId.startsWith('wk_');
+  const coreSlice = CORE_TEMPLATES.filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const grindSlice = WEEKLY_GRIND_TEMPLATES.filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const restSlice = [
+    ...MAP_TEMPLATES,
+    ...WEATHER_TEMPLATES,
+    ...CHAR_MASTERY_TEMPLATES,
+    ...CHAR_SLAYER_TEMPLATES,
+  ].filter((t) => isTemplateOwnedEligible(t, ownedSet));
 
-  for (let i = coreSlice.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [coreSlice[i], coreSlice[j]] = [coreSlice[j], coreSlice[i]];
+  const shuffle = <T,>(arr: T[]): T[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  const sCore = shuffle(coreSlice);
+  const sGrind = shuffle(grindSlice);
+  const sRest = shuffle(restSlice);
+
+  let mixed: MissionTemplate[];
+  if (frequency === 'weekly') {
+    // Weekly: 10 nhiệm vụ cày tuần chuyên biệt (3-4 ngày) + 5 core + 5 bản đồ/thời tiết/nhân vật đã sở hữu
+    const pickGrind = sGrind.slice(0, Math.min(10, sGrind.length));
+    const pickCore = sCore.slice(0, Math.min(5, sCore.length));
+    const remain = Math.max(0, count - pickGrind.length - pickCore.length);
+    const pickRest = sRest.slice(0, remain);
+    mixed = shuffle([...pickGrind, ...pickCore, ...pickRest]);
+  } else {
+    // Daily: 10 nhiệm vụ gồm core + nhiệm vụ đã sở hữu (không chọn nhiệm vụ wk_* 3-4 ngày)
+    const coreQuota = Math.max(1, Math.round(count * 0.4));
+    const restQuota = Math.max(0, count - coreQuota);
+    mixed = shuffle([...sCore.slice(0, coreQuota), ...sRest.filter((t) => !isWeeklyGrind(t)).slice(0, restQuota)]);
   }
-  for (let i = restSlice.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [restSlice[i], restSlice[j]] = [restSlice[j], restSlice[i]];
-  }
 
-  const coreQuota = Math.max(1, Math.round(count * 0.4));
-  const restQuota = Math.max(0, count - coreQuota);
-  const mixed = [...coreSlice.slice(0, coreQuota), ...restSlice.slice(0, restQuota)];
-
-  // Final deterministic shuffle of chosen slice
-  for (let i = mixed.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  // Fallback fill if filtered pool was too small
+  if (mixed.length < count) {
+    const usedIds = new Set(mixed.map((m) => m.typeId));
+    for (const candidate of shuffle([...sCore, ...sRest, ...(frequency === 'weekly' ? sGrind : [])])) {
+      if (usedIds.has(candidate.typeId)) continue;
+      mixed.push(candidate);
+      usedIds.add(candidate.typeId);
+      if (mixed.length >= count) break;
+    }
   }
 
   const selected = mixed.slice(0, count);
@@ -537,10 +720,14 @@ function selectMissionsForPeriod(
       frequency,
       tpl.typeId
     );
-    const ticketReward =
+    const baseTickets =
       frequency === 'daily'
         ? tpl.dailyTickets ?? 1
-        : tpl.weeklyTickets ?? (reward >= 280 ? 3 : 2);
+        : tpl.weeklyTickets ?? (tpl.weeklyReward >= 280 ? 3 : 2);
+    const ticketReward =
+      frequency === 'weekly'
+        ? Math.max(1, Math.round(baseTickets * WEEKLY_REWARD_MULTIPLIER))
+        : baseTickets;
     return {
       id: `${prefix}_${tpl.typeId}`,
       frequency,
@@ -574,12 +761,18 @@ export function getWeeklyPeriodKey(date = new Date()): string {
   return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
-export function getDailyMissions(periodKey = getDailyPeriodKey()): MissionDef[] {
-  return selectMissionsForPeriod('daily', periodKey, 4);
+export function getDailyMissions(
+  periodKey = getDailyPeriodKey(),
+  unlockedCharacters?: string[]
+): MissionDef[] {
+  return selectMissionsForPeriod('daily', periodKey, 10, unlockedCharacters);
 }
 
-export function getWeeklyMissions(periodKey = getWeeklyPeriodKey()): MissionDef[] {
-  return selectMissionsForPeriod('weekly', periodKey, 10);
+export function getWeeklyMissions(
+  periodKey = getWeeklyPeriodKey(),
+  unlockedCharacters?: string[]
+): MissionDef[] {
+  return selectMissionsForPeriod('weekly', periodKey, 20, unlockedCharacters);
 }
 
 export const DAILY_MISSIONS: MissionDef[] = getDailyMissions();
@@ -614,26 +807,32 @@ export function syncMissionPeriods(state?: Partial<MissionState>, date = new Dat
   };
 }
 
-export function applyMatchToMissions(prevState: MissionState, result: MatchResult): MissionState {
+export function applyMatchToMissions(
+  prevState: MissionState,
+  result: MatchResult,
+  unlockedCharacters?: string[]
+): MissionState {
   const synced = syncMissionPeriods(prevState);
 
   const isRaidCoop = result.onlineVariant === 'raid_boss';
+  const isOnline =
+    result.mode === 'online_host' ||
+    result.mode === 'online_guest' ||
+    result.mode === 'online_server' ||
+    isRaidCoop;
 
-  // Anti-exploit: Only AI-vs-Player modes (Normal+) and Online Co-op Raid Boss count toward missions!
+  // Anti-exploit: practice/local_1v1/easy bots don't count; Online PvP counts for wk_online_*, playtime, damage, block missions!
   if (
-    !isRaidCoop &&
-    (result.mode === 'practice' ||
-      result.mode === 'local_1v1' ||
-      result.mode === 'online_host' ||
-      result.mode === 'online_guest' ||
-      result.mode === 'online_spectator' ||
-      result.botDifficulty === 'easy')
+    result.mode === 'practice' ||
+    result.mode === 'local_1v1' ||
+    result.mode === 'online_spectator' ||
+    (!isOnline && result.botDifficulty === 'easy')
   ) {
     return synced;
   }
 
-  const dailyList = getDailyMissions(synced.dailyPeriodKey);
-  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
+  const dailyList = getDailyMissions(synced.dailyPeriodKey, unlockedCharacters);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey, unlockedCharacters);
 
   const updateSet = (
     list: MissionDef[],
@@ -644,6 +843,17 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
     for (const mission of list) {
       const tpl = TEMPLATE_BY_TYPE.get(mission.metric);
       if (!tpl) continue;
+      // Only online-safe grind metrics accept standard online PvP matches
+      if (
+        isOnline &&
+        !isRaidCoop &&
+        !mission.metric.startsWith('wk_online_') &&
+        !mission.metric.startsWith('wk_playtime_') &&
+        !mission.metric.startsWith('wk_block_dmg_') &&
+        !mission.metric.startsWith('wk_damage_')
+      ) {
+        continue;
+      }
       const curr = next[mission.id] || 0;
       const val = tpl.evaluate(result, isWin);
       const updated = tpl.mode === 'max' ? Math.max(curr, val) : curr + val;
@@ -659,10 +869,13 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
   };
 }
 
-export function countClaimableMissions(state: MissionState): number {
+export function countClaimableMissions(
+  state: MissionState,
+  unlockedCharacters?: string[]
+): number {
   const synced = syncMissionPeriods(state);
-  const dailyList = getDailyMissions(synced.dailyPeriodKey);
-  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
+  const dailyList = getDailyMissions(synced.dailyPeriodKey, unlockedCharacters);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey, unlockedCharacters);
   let count = 0;
   for (const m of dailyList) {
     if ((synced.dailyProgress[m.id] || 0) >= m.target && !synced.dailyClaimed.includes(m.id)) {

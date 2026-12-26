@@ -12,6 +12,7 @@ export interface PlayerInputState {
   block: boolean;
   dash: boolean;
   rage: boolean;
+  burst: boolean;
   justPressed: Record<ControlAction, boolean>;
   justReleased: Record<ControlAction, boolean>;
   holdDuration: Record<ControlAction, number>;
@@ -30,6 +31,7 @@ const ACTIONS: ControlAction[] = [
   'block',
   'dash',
   'rage',
+  'burst',
 ];
 
 function createEmptyState(): PlayerInputState {
@@ -53,6 +55,7 @@ function createEmptyState(): PlayerInputState {
     block: false,
     dash: false,
     rage: false,
+    burst: false,
     justPressed,
     justReleased,
     holdDuration,

@@ -13,6 +13,7 @@ interface MissionsScreenProps {
   coins: number;
   skinTickets: number;
   missions: MissionState;
+  unlockedCharacters?: string[];
   x2CoinBoost?: boolean;
   onClaimMission: (missionId: string, frequency: MissionFrequency) => void;
   onClaimAll: (frequency: MissionFrequency) => void;
@@ -21,10 +22,19 @@ interface MissionsScreenProps {
 
 type MissionFilter = 'all' | 'claimable' | 'active' | 'claimed';
 
+function formatMissionProgressValue(missionId: string, val: number): string {
+  if (missionId.startsWith('wk_playtime_')) {
+    const mins = Math.floor(val / 60);
+    return `${mins} phút`;
+  }
+  return val.toLocaleString();
+}
+
 export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   coins,
   skinTickets,
   missions,
+  unlockedCharacters,
   x2CoinBoost = false,
   onClaimMission,
   onClaimAll,
@@ -35,8 +45,8 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   const [filter, setFilter] = useState<MissionFilter>('all');
   const synced = syncMissionPeriods(missions);
 
-  const dailyList = getDailyMissions(synced.dailyPeriodKey);
-  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey);
+  const dailyList = getDailyMissions(synced.dailyPeriodKey, unlockedCharacters);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey, unlockedCharacters);
 
   const list = tab === 'daily' ? dailyList : weeklyList;
   const progressMap = tab === 'daily' ? synced.dailyProgress : synced.weeklyProgress;
@@ -96,7 +106,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               Missions ({dailyList.length + weeklyList.length})
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-              Xoay vòng từ {MISSION_TYPE_POOL.length} nhiệm vụ · Ngày 28–95 Xu · Tuần 115–400 Xu (Bot Normal+)
+              Xoay vòng thông minh từ {MISSION_TYPE_POOL.length} nhiệm vụ · Thưởng tuần x1.3 Xu & Vé Gacha
             </p>
           </div>
         </div>
@@ -266,7 +276,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                     <div className="flex justify-between text-[11px] font-mono-num">
                       <span className="text-slate-400">Tiến độ</span>
                       <span className={isCompleted ? 'text-emerald-400 font-bold' : 'text-slate-200'}>
-                        {current.toLocaleString()} / {mission.target.toLocaleString()} ({pct}%)
+                        {formatMissionProgressValue(mission.id, current)} / {formatMissionProgressValue(mission.id, mission.target)} ({pct}%)
                       </span>
                     </div>
                     <div className="h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">

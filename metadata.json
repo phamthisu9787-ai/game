@@ -1,6 +1,6 @@
 {
-  "name": "CHAOS ARENA",
-  "description": "Fast-paced 2D HTML5 Canvas fighting game featuring 16 unique fighters, Rage Mode, dynamic weather interactions, smart Bot AI, local 1v1, and an unlockable shop.",
+  "name": "Frx Battlegrounds",
+  "description": "Made by minh.taybe",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

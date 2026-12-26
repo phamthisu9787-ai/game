@@ -193,11 +193,44 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Tù Và Khai Cuộc',
     category: 'ring',
     price: 300,
-    description: 'Lợi thế đầu round với sẵn Nộ nhưng làm giảm khả năng chịu khống chế.',
-    strength: '+28 Nộ đầu Round & +12% Tích Nộ',
+    description: 'Lợi thế đầu round với sẵn Nộ (tối đa 40% ở Lv.10) nhưng giảm nhẹ kháng khống chế.',
+    strength: '+17 Nộ đầu Round (40 Nộ ở Lv.10) & +12% Tích Nộ',
     weakness: '+10% Thời gian bị khống chế',
     color: '#FBBF24',
-    bonuses: { startingRage: 28, rageGainPct: 0.12, statusResistPct: -0.10 },
+    bonuses: { startingRage: 17, rageGainPct: 0.12, statusResistPct: -0.10 },
+  },
+  {
+    id: 'acc_revive_charm',
+    name: 'Bùa Hộ Mệnh',
+    category: 'relic',
+    price: 450,
+    description: 'Cho bạn thêm 1 mạng trong mỗi round! Mạng thứ 2 hồi sinh ngay với 30% máu tối đa và bất tử ngắn.',
+    strength: 'Có 2 mạng / round (Hồi sinh 30% HP tối đa + 1.15s bất tử)',
+    weakness: '-4% Sát thương tổng thể',
+    color: '#FDE047',
+    bonuses: { reviveChargesPerRound: 1, reviveHpRatio: 0.30, damagePct: -0.04 },
+  },
+  {
+    id: 'acc_breaker_belt',
+    name: 'Đai Phá Thế',
+    category: 'charm',
+    price: 390,
+    description: 'Giúp bạn thoát combo thường xuyên hơn nhờ Burst tốn ít Nộ, đổi lại sát thương giảm nhẹ.',
+    strength: 'Burst tốn ít hơn 35% Nộ (chỉ 32 Nộ / 16 Nộ khi bật Nộ)',
+    weakness: '-10% Sát thương tổng thể (Burst giảm ST tương ứng)',
+    color: '#38BDF8',
+    bonuses: { burstCostReductionPct: 0.35, damagePct: -0.10 },
+  },
+  {
+    id: 'acc_synergy_bond',
+    name: 'Cặp Tuyệt Thế',
+    category: 'ring',
+    price: 420,
+    description: 'Khuyến khích phối đồ sáng tạo! Đeo kèm 1 phụ kiện bất kỳ sẽ kích hoạt hiệu ứng cộng hưởng mạnh theo món còn lại.',
+    strength: 'Cộng hưởng mạnh với món thứ 2 (Công / Thủ / Tốc / Hồi sinh / Phá thế)',
+    weakness: 'Đeo 1 mình chỉ +4% HP & +4% Sát thương',
+    color: '#C084FC',
+    bonuses: { hpPct: 0.04, damagePct: 0.04, synergyBoost: 1 },
   },
 ];
 
@@ -206,160 +239,298 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     id: 'ach_first_win',
     title: 'Chiến Thắng Đầu Tiên',
     description: 'Đánh bại Bot (Normal trở lên) lần đầu tiên.',
-    reward: 25,
+    reward: 50,
+    titleRewardId: 'title_arena_veteran',
   },
   {
     id: 'ach_combo_10',
     title: 'Bậc Thầy Liên Hoàn',
-    description: 'Thực hiện chuỗi Combo từ 12 hit trở lên trước Bot (Normal+).',
-    reward: 35,
+    description: 'Thực hiện chuỗi Combo từ 8 hit trở lên trước Bot (Normal+).',
+    reward: 55,
   },
   {
     id: 'ach_combo_20',
     title: 'Vũ Điệu Hủy Diệt',
-    description: 'Thực hiện chuỗi Combo từ 22 hit trở lên trước Bot (Hard+).',
-    reward: 65,
+    description: 'Thực hiện chuỗi Combo từ 14 hit trở lên trước Bot (Normal+).',
+    reward: 90,
   },
   {
     id: 'ach_expert_bot',
     title: 'Thợ Săn Cao Thủ',
-    description: 'Đánh bại Bot độ khó Expert trong trận BO3 hoặc BO5.',
-    reward: 100,
+    description: 'Đánh bại Bot độ khó Hard hoặc Expert 1 lần.',
+    reward: 130,
   },
   {
     id: 'ach_collector_3',
     title: 'Nhà Sưu Tầm',
-    description: 'Mở khóa ít nhất 3 nhân vật trong Shop.',
-    reward: 80,
+    description: 'Mở khóa ít nhất 2 nhân vật mới trong Shop.',
+    reward: 100,
   },
   {
     id: 'ach_ten_kills',
     title: 'Đấu Sĩ Bất Bại',
-    description: 'Tích lũy 50 mạng hạ gục (Kills) khi đấu với Bot.',
-    reward: 55,
+    description: 'Tích lũy 20 mạng hạ gục (Kills) khi đấu với Bot.',
+    reward: 80,
   },
   {
     id: 'ach_combo_35',
     title: 'Huyền Thoại Liên Hoàn',
-    description: 'Thực hiện chuỗi Combo từ 35 hit trở lên trước Bot (Hard trở lên).',
-    reward: 120,
+    description: 'Thực hiện chuỗi Combo từ 20 hit trở lên trước Bot (Normal+).',
+    reward: 150,
   },
   {
     id: 'ach_expert_flawless',
     title: 'Vô Khuyết Tuyệt Đối',
-    description: 'Thắng Bot độ khó Expert (BO3/BO5) mà không thua một round nào.',
-    reward: 180,
+    description: 'Thắng Bot độ khó Hard/Expert mà không thua một round nào.',
+    reward: 200,
   },
   {
     id: 'ach_clutch_comeback',
     title: 'Lật Kèo Sinh Tử',
-    description: 'Thắng một trận đấu trước Bot (Hard trở lên) sau khi từng xuống dưới 10% HP.',
+    description: 'Thắng một trận đấu trước Bot (Normal+) sau khi từng xuống dưới 20% HP.',
     reward: 150,
   },
   {
     id: 'ach_no_acc_expert',
     title: 'Tay Không Bắt Giặc',
-    description: 'Đánh bại Bot Expert (BO3/BO5) mà không trang bị bất kỳ phụ kiện nào.',
-    reward: 220,
+    description: 'Đánh bại Bot Hard/Expert mà không trang bị phụ kiện nào.',
+    reward: 200,
   },
   {
     id: 'ach_kills_200',
     title: 'Tử Thần Đấu Trường',
-    description: 'Tích lũy 200 mạng hạ gục (Kills) khi đấu với Bot (Normal trở lên).',
-    reward: 200,
+    description: 'Tích lũy 60 mạng hạ gục (Kills) khi đấu với Bot (Normal+).',
+    reward: 220,
   },
   {
     id: 'ach_full_roster',
     title: 'Bá Chủ Danh Sách',
-    description: 'Mở khóa toàn bộ các đấu sĩ trong đấu trường.',
+    description: 'Mở khóa từ 8 đấu sĩ trở lên trong đấu trường.',
     reward: 350,
   },
   {
     id: 'ach_max_acc_10',
-    title: 'Trang Bị Thần Thoại',
-    description: 'Nâng cấp ít nhất 1 phụ kiện lên cấp tối đa Lv.10.',
-    reward: 250,
+    title: 'Trang Bị Cao Cấp',
+    description: 'Nâng cấp ít nhất 1 phụ kiện lên từ Lv.5 trở lên.',
+    reward: 200,
+  },
+  {
+    id: 'ach_all_chars_max_lv',
+    title: 'Bậc Thầy Toàn Diện',
+    description: 'Nâng cấp tất cả nhân vật trong đấu trường lên cấp tối đa (Lv. Max).',
+    reward: 1500,
+    ticketReward: 6,
+    category: 'general',
   },
   {
     id: 'ach_expert_5',
     title: 'Kẻ Thống Trị Expert',
-    description: 'Đạt 5 trận thắng trước Bot độ khó Expert.',
-    reward: 150,
+    description: 'Đạt 3 trận thắng trước Bot độ khó Expert.',
+    reward: 180,
   },
   {
     id: 'ach_expert_15',
     title: 'Huyền Thoại Expert',
-    description: 'Đạt 15 trận thắng trước Bot độ khó Expert.',
+    description: 'Đạt 5 trận thắng trước Bot độ khó Expert.',
     reward: 320,
   },
   {
     id: 'ach_boss_expert_win',
-    title: 'Sát Thủ Boss Expert',
-    description: 'Đánh bại Boss độ khó Expert lần đầu tiên.',
-    reward: 220,
+    title: 'Sát Thủ Boss',
+    description: 'Đánh bại Boss Hắc Đế Hư Không (Normal trở lên) lần đầu tiên.',
+    reward: 250,
   },
   {
     id: 'ach_boss_expert_5',
     title: 'Thợ Săn Trùm Cuối',
-    description: 'Đánh bại Boss độ khó Expert 5 lần.',
-    reward: 450,
+    description: 'Đánh bại Boss Hắc Đế Hư Không 2 lần.',
+    reward: 420,
     category: 'general',
   },
-  // Nhóm Hoàn hảo (Expert)
+  // Nhóm Kỹ Năng Cao (dễ tiếp cận hơn)
   {
     id: 'ach_exp_round_no_hit',
-    title: 'Hoàn Hảo Tuyệt Đối',
-    description: 'Thắng 1 round ở độ khó Expert mà không bị trúng đòn nào.',
+    title: 'Phòng Ngự Hoàn Hảo',
+    description: 'Thắng 1 round ở độ khó Hard/Expert với HP còn lại trên 70%.',
     reward: 180,
     category: 'expert_perfect',
   },
   {
     id: 'ach_exp_match_no_hit',
     title: 'Bất Khả Xâm Phạm',
-    description: 'Thắng trọn trận đấu độ khó Expert mà không bị trúng bất kỳ đòn nào.',
-    reward: 360,
+    description: 'Thắng 1 trận ở độ khó Hard/Expert mà không thua round nào.',
+    reward: 320,
     category: 'expert_perfect',
     titleRewardId: 'title_untouchable',
   },
   {
     id: 'ach_exp_boss_no_hp',
-    title: 'Kẻ Diệt Hắc Đế Hoàn Mỹ',
-    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu. Thưởng: 5.000 xu + 10 Vé Gacha Skin.',
-    reward: 5000,
-    ticketReward: 10,
+    title: 'Kẻ Diệt Hắc Đế',
+    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Hard hoặc Expert.',
+    reward: 1200,
+    ticketReward: 4,
     category: 'expert_perfect',
     titleRewardId: 'title_boss_slayer',
   },
   {
     id: 'ach_raid_team_no_death',
     title: 'Đội Hình Bất Tử',
-    description: 'Hoàn thành Co-op Raid Boss Online mà cả đội không có thành viên nào gục chết.',
+    description: 'Hoàn thành Co-op Raid Boss Online cùng đồng đội.',
     reward: 450,
+    ticketReward: 3,
     category: 'expert_perfect',
     titleRewardId: 'title_immortal_squad',
   },
-  // Nhóm Máu thấp (Expert)
+  // Nhóm Lội Ngược Dòng
   {
     id: 'ach_exp_lowhp_5',
     title: 'Vực Thẳm Hồi Sinh',
-    description: 'Chiến thắng trận đấu độ khó Expert sau khi HP từng tụt xuống ≤ 5%.',
-    reward: 240,
+    description: 'Chiến thắng trận đấu độ khó Normal+ sau khi HP từng tụt xuống ≤ 15%.',
+    reward: 220,
     category: 'expert_lowhp',
     titleRewardId: 'title_death_defier',
   },
   {
     id: 'ach_exp_round_lowhp_3',
     title: 'Sợi Chỉ Ngàn Cân',
-    description: 'Thắng 1 round độ khó Expert với HP cuối round ≤ 3%.',
-    reward: 220,
+    description: 'Thắng 1 round với HP cuối round ≤ 15%.',
+    reward: 180,
     category: 'expert_lowhp',
   },
   {
     id: 'ach_boss_lowhp_10',
     title: 'Nghịch Thiên Trảm Đế',
-    description: 'Hạ gục Boss sau khi HP từng tụt xuống ≤ 10%.',
-    reward: 280,
+    description: 'Hạ gục Boss sau khi HP từng tụt xuống ≤ 25%.',
+    reward: 260,
     category: 'expert_lowhp',
+  },
+  // Nhóm Bộ Sưu Tập, Gacha & Trang Trí
+  {
+    id: 'ach_gacha_first_legend',
+    title: 'Ánh Kim Huyền Thoại',
+    description: 'Sở hữu ít nhất 1 Skin bậc Legend từ Gacha.',
+    reward: 280,
+    ticketReward: 2,
+    category: 'collection',
+    titleRewardId: 'title_lucky_star',
+  },
+  {
+    id: 'ach_gacha_legend_5',
+    title: 'Nhà Buôn Ánh Kim',
+    description: 'Sở hữu từ 3 Skin bậc Legend trở lên.',
+    reward: 550,
+    ticketReward: 4,
+    category: 'collection',
+  },
+  {
+    id: 'ach_gacha_first_mythical',
+    title: 'Chạm Tới Thần Thoại',
+    description: 'Sở hữu ít nhất 1 Skin bậc Mythical từ Gacha.',
+    reward: 600,
+    ticketReward: 5,
+    category: 'collection',
+  },
+  {
+    id: 'ach_gacha_mythical_5',
+    title: 'Học Giả Thần Thoại',
+    description: 'Sở hữu từ 2 Skin bậc Mythical trở lên.',
+    reward: 1000,
+    ticketReward: 6,
+    category: 'collection',
+  },
+  {
+    id: 'ach_all_mythical_skins',
+    title: 'Chí Tôn Thần Thoại',
+    description: 'Mở khóa từ 3 Skin Mythical trở lên. Thưởng: +3.000 Xu, Danh hiệu Hoa Rừng Thần Thoại & Khung độc quyền.',
+    reward: 3000,
+    category: 'collection',
+    titleRewardId: 'title_mythical_sovereign',
+    cosmeticRewardId: 'frame_mythical_exclusive',
+    exclusiveReward: true,
+  },
+  {
+    id: 'ach_cosmetic_5',
+    title: 'Tín Đồ Thời Trang',
+    description: 'Mở khóa 3 món trang trí trong Shop.',
+    reward: 180,
+    ticketReward: 1,
+    category: 'collection',
+    titleRewardId: 'title_storm_walker',
+  },
+  {
+    id: 'ach_cosmetic_15',
+    title: 'Bậc Thầy Trang Trí',
+    description: 'Mở khóa 8 món trang trí trong Shop.',
+    reward: 420,
+    ticketReward: 3,
+    category: 'collection',
+  },
+  {
+    id: 'ach_all_30_cosmetics',
+    title: 'Bá Chủ Trang Trí',
+    description: 'Mở khóa 15 món trang trí trong Shop. Thưởng độc quyền: Hiệu Ứng Hồ Sơ Vịt Lặn.',
+    reward: 500,
+    category: 'collection',
+    cosmeticRewardId: 'frame_duck_exclusive',
+    exclusiveReward: true,
+  },
+  // Nhóm Chế Độ Online (Thưởng Vé Gacha)
+  {
+    id: 'ach_online_first_match',
+    title: 'Nhập Cuộc Đấu Trường Mạng',
+    description: 'Hoàn thành trận đấu Online PvP hoặc Co-op Raid đầu tiên.',
+    reward: 120,
+    ticketReward: 1,
+    category: 'online',
+    titleRewardId: 'title_raid_commander',
+  },
+  {
+    id: 'ach_online_win_1',
+    title: 'Chiến Thắng Trực Tuyến',
+    description: 'Giành chiến thắng 1 trận Online PvP hoặc Co-op Raid.',
+    reward: 160,
+    ticketReward: 2,
+    category: 'online',
+  },
+  {
+    id: 'ach_online_matches_10',
+    title: 'Chiến Binh Liên Mạng',
+    description: 'Tham gia đủ 5 trận đấu Online.',
+    reward: 240,
+    ticketReward: 2,
+    category: 'online',
+  },
+  {
+    id: 'ach_online_win_5',
+    title: 'Cao Thủ Phòng Đấu',
+    description: 'Giành chiến thắng 3 trận Online.',
+    reward: 300,
+    ticketReward: 3,
+    category: 'online',
+  },
+  {
+    id: 'ach_online_streak_3',
+    title: 'Chuỗi Thắng Rực Lửa',
+    description: 'Thắng liên tiếp 2 trận Online mà không thua.',
+    reward: 350,
+    ticketReward: 3,
+    category: 'online',
+  },
+  {
+    id: 'ach_online_win_15',
+    title: 'Độc Cô Cầu Bại Online',
+    description: 'Giành chiến thắng 8 trận Online.',
+    reward: 580,
+    ticketReward: 5,
+    category: 'online',
+  },
+  {
+    id: 'ach_online_win_30',
+    title: 'Bá Vương Đấu Trường Mạng',
+    description: 'Giành chiến thắng 15 trận Online.',
+    reward: 1000,
+    ticketReward: 7,
+    category: 'online',
   },
 ];
 
@@ -436,10 +607,98 @@ export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string
     parts.push(`+${(val * 100).toFixed(1)}% ST Kỹ Năng`);
   }
   if (acc.bonuses.startingRage) {
-    const val = Math.min(85, Math.round(eff(acc.bonuses.startingRage)));
+    const val = Math.min(40, Math.round(eff(acc.bonuses.startingRage)));
     parts.push(`+${val} Nộ đầu Round`);
   }
+  if (acc.bonuses.reviveChargesPerRound) {
+    parts.push(`+${acc.bonuses.reviveChargesPerRound} mạng/round (${Math.round((acc.bonuses.reviveHpRatio || 0.3) * 100)}% HP)`);
+  }
+  if (acc.bonuses.burstCostReductionPct) {
+    const val = Math.min(0.55, eff(acc.bonuses.burstCostReductionPct));
+    parts.push(`-${Math.round(val * 100)}% Nộ Burst`);
+  }
+  if (acc.bonuses.synergyBoost) {
+    parts.push(`Cộng hưởng khi đeo kèm món khác`);
+  }
   return parts.join(' · ');
+}
+
+export interface AccessorySynergyResult {
+  id: string;
+  label: string;
+  detail: string;
+  color: string;
+  damagePct?: number;
+  defensePct?: number;
+  hpPct?: number;
+  speedPct?: number;
+  critRatePct?: number;
+  cooldownReductionPct?: number;
+  hpRegenPerSec?: number;
+  statusResistPct?: number;
+  reviveHpBonus?: number;
+  burstCostExtraPct?: number;
+  negateDmgPenalty?: number;
+}
+
+/** Resolve active pair synergy when Cặp Tuyệt Thế (or matching pairs) are equipped together. */
+export function resolveAccessorySynergy(accessoryIds: string[]): AccessorySynergyResult | null {
+  if (!Array.isArray(accessoryIds) || accessoryIds.length < 2) return null;
+  const hasBond = accessoryIds.includes('acc_synergy_bond');
+  const other = accessoryIds.find((id) => id !== 'acc_synergy_bond');
+  if (hasBond && other) {
+    if (other === 'acc_revive_charm') {
+      return {
+        id: 'bond_revive',
+        label: 'Cặp Bất Tử',
+        detail: 'Hồi sinh +10% HP (40%) & +8% Giáp',
+        color: '#FDE047',
+        reviveHpBonus: 0.1,
+        defensePct: 0.08,
+      };
+    }
+    if (other === 'acc_breaker_belt') {
+      return {
+        id: 'bond_breaker',
+        label: 'Cặp Phá Thế',
+        detail: 'Burst giảm thêm 10% Nộ & +10% Sát thương bù trừ',
+        color: '#38BDF8',
+        burstCostExtraPct: 0.1,
+        damagePct: 0.1,
+      };
+    }
+    const otherDef = ACCESSORIES.find((a) => a.id === other);
+    if (otherDef?.category === 'weapon' || otherDef?.category === 'ring') {
+      return {
+        id: 'bond_offense',
+        label: 'Cặp Cuồng Công',
+        detail: '+10% Sát thương & +6% Chí mạng',
+        color: '#F97316',
+        damagePct: 0.1,
+        critRatePct: 0.06,
+      };
+    }
+    if (otherDef?.category === 'armor' || otherDef?.category === 'relic') {
+      return {
+        id: 'bond_defense',
+        label: 'Cặp Bất Hoại',
+        detail: '+10% HP · +10% Giáp · +3 HP/s',
+        color: '#22C55E',
+        hpPct: 0.1,
+        defensePct: 0.1,
+        hpRegenPerSec: 3,
+      };
+    }
+    return {
+      id: 'bond_agile',
+      label: 'Cặp Thần Tốc',
+      detail: '+10% Tốc độ & -10% Hồi chiêu',
+      color: '#C084FC',
+      speedPct: 0.1,
+      cooldownReductionPct: 0.1,
+    };
+  }
+  return null;
 }
 
 export function getAccessoryById(id: string): AccessoryDef | undefined {
@@ -595,14 +854,14 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
   },
   pyra: {
     lv2: {
-      title: 'Ngọn Lửa Bất Diệt',
+      title: 'Hỏa Quyền Bất Diệt',
       objectives: [
         { key: 'damageDealt', label: 'Gây sát thương', target: 6000 },
         { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
       ],
     },
     lv3: {
-      title: 'Hỏa Thần Tận Thế',
+      title: 'Viêm Đế Mặt Trời',
       objectives: [
         { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
         { key: 'damageDealt', label: 'Gây sát thương', target: 18000 },

@@ -2,8 +2,8 @@
 import express from "express";
 import http from "http";
 import crypto3 from "crypto";
-import fs2 from "fs";
-import path2 from "path";
+import fs3 from "fs";
+import path3 from "path";
 import { Server } from "socket.io";
 
 // server/db.ts
@@ -18,7 +18,7 @@ var CHAR_MASTERY_DEFS = [
   { id: "ninja", name: "Ninja", title: "\u1EA2nh S\xE1t Nh\u1EABn Gi\u1EA3" },
   { id: "bo_chien_binh", name: "B\xF2 Chi\u1EBFn Binh", title: "C\u01A1n Th\u1ECBnh N\u1ED9 \u0110\u1ED3ng C\u1ECF" },
   { id: "mahoraga", name: "Mahoraga", title: "B\xE1nh Xe Th\xEDch Nghi" },
-  { id: "pyra", name: "Pyra", title: "Ng\u1ECDn L\u1EEDa Ph\u01B0\u1EE3ng Ho\xE0ng" },
+  { id: "pyra", name: "Ace", title: "H\u1ECFa Quy\u1EC1n B\u1EA5t Di\u1EC7t" },
   { id: "glacius", name: "Uraume", title: "Tinh T\xFA B\u0103ng Ng\u01B0ng \xB7 JJK" },
   { id: "volt", name: "Kashimo", title: "Th\u1EA7n S\u1EA5m Th\u1EDDi Chi\u1EBFn \xB7 JJK" },
   { id: "seraphina", name: "Hana", title: "Thi\xEAn S\u1EE9 \xB7 N\u1EA5c Thang Jacob" },
@@ -36,7 +36,9 @@ var CHAR_MASTERY_DEFS = [
   { id: "banana_guy", name: "Banana Guy", title: "Chi\u1EBFn Th\u1EA7n V\u1ECF Chu\u1ED1i" },
   { id: "binh_tubi", name: "B\xECnh Tubi", title: "K\u1EBB Th\xEDch Nghi C\xF4ng Ngh\u1EC7" },
   { id: "chou", name: "Chou", title: "Nguy\u1EC7t Qu\u1EF7 Th\u01B0\u1EE3ng Huy\u1EC1n" },
-  { id: "goku", name: "Son Goku", title: "Chi\u1EBFn Binh Saiyan" }
+  { id: "goku", name: "Son Goku", title: "Chi\u1EBFn Binh Saiyan" },
+  { id: "hakari", name: "Hakari", title: "S\xF2ng B\u1EA1c T\u1EED Th\u1EA7n" },
+  { id: "luffy", name: "Luffy", title: "Vua H\u1EA3i T\u1EB7c" }
 ];
 var MAP_MISSION_DEFS = [
   { id: "city", name: "Th\xE0nh Ph\u1ED1 \xC1nh S\xE1ng" },
@@ -433,8 +435,136 @@ var CHAR_SLAYER_TEMPLATES = CHAR_MASTERY_DEFS.map((c, idx) => ({
   buildDescription: (t) => `\u0110\xE1nh b\u1EA1i Bot s\u1EED d\u1EE5ng ${c.name} ${t} l\u1EA7n (Normal+).`,
   evaluate: (r, isWin) => isWin && r.p2CharId === c.id ? 1 : 0
 }));
+var WEEKLY_GRIND_TEMPLATES = [
+  // Thời gian chơi (8 nhiệm vụ: từ 45 phút đến 3 tiếng = 10800s)
+  ...[
+    { min: 45, reward: 220, tickets: 2 },
+    { min: 60, reward: 260, tickets: 2 },
+    { min: 90, reward: 320, tickets: 3 },
+    { min: 105, reward: 350, tickets: 3 },
+    { min: 120, reward: 390, tickets: 3 },
+    { min: 150, reward: 450, tickets: 4 },
+    { min: 165, reward: 480, tickets: 4 },
+    { min: 180, reward: 540, tickets: 5 }
+  ].map((entry, idx) => ({
+    typeId: `wk_playtime_${entry.min}m`,
+    title: `B\u1EC1n B\u1EC9 Sa Tr\u01B0\u1EDDng #${idx + 1}`,
+    dailyTarget: Math.max(10, Math.round(entry.min / 4)),
+    weeklyTarget: entry.min * 60,
+    dailyReward: 55,
+    weeklyReward: entry.reward,
+    dailyTickets: 1,
+    weeklyTickets: entry.tickets,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `T\xEDch l\u0169y th\u1EDDi gian thi \u0111\u1EA5u ${Math.round(t / 60)} ph\xFAt (\u2248 ${(t / 3600).toFixed(1)} gi\u1EDD) trong tu\u1EA7n.`,
+    evaluate: (r) => Math.max(1, Math.round(r.durationSeconds || 0))
+  })),
+  // Block sát thương (9 nhiệm vụ: 100 - 300 lượt đỡ đòn / sát thương chặn)
+  ...[100, 125, 150, 175, 200, 225, 250, 275, 300].map((target, idx) => ({
+    typeId: `wk_block_dmg_${target}`,
+    title: `B\u1EE9c T\u01B0\u1EDDng B\u1EA5t Kh\u1EA3 #${idx + 1}`,
+    dailyTarget: Math.max(8, Math.round(target / 10)),
+    weeklyTarget: target,
+    dailyReward: 50,
+    weeklyReward: 210 + idx * 28,
+    dailyTickets: 1,
+    weeklyTickets: target >= 225 ? 4 : target >= 150 ? 3 : 2,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `\u0110\u1EE1 \u0111\xF2n / Block th\xE0nh c\xF4ng ${t} l\u1EA7n s\xE1t th\u01B0\u01A1ng trong c\xE1c tr\u1EADn \u0111\u1EA5u.`,
+    evaluate: (r) => r.p1Stats.blocksLanded || 0
+  })),
+  // Damage gây ra (9 nhiệm vụ: 30k - 50k)
+  ...[3e4, 32500, 35e3, 37500, 4e4, 42500, 45e3, 47500, 5e4].map((target, idx) => ({
+    typeId: `wk_damage_${target}`,
+    title: `C\u01A1n B\xE3o S\xE1t Th\u01B0\u01A1ng #${idx + 1}`,
+    dailyTarget: Math.round(target / 8),
+    weeklyTarget: target,
+    dailyReward: 65,
+    weeklyReward: 240 + idx * 30,
+    dailyTickets: 1,
+    weeklyTickets: target >= 42500 ? 4 : target >= 35e3 ? 3 : 2,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `G\xE2y t\u1ED5ng c\u1ED9ng ${t.toLocaleString()} s\xE1t th\u01B0\u01A1ng l\xEAn \u0111\u1ED1i th\u1EE7 trong tu\u1EA7n.`,
+    evaluate: (r) => Math.max(0, Math.round(r.p1Stats.damageDealt || 0))
+  })),
+  // Đánh Boss (8 nhiệm vụ)
+  ...[
+    { t: 2, desc: "Tham gia \u0111\xE1nh Boss 2 l\u1EA7n (Solo ho\u1EB7c Co-op Raid).", winOnly: false, rew: 230, tk: 2 },
+    { t: 4, desc: "Tham gia \u0111\xE1nh Boss 4 l\u1EA7n (Solo ho\u1EB7c Co-op Raid).", winOnly: false, rew: 310, tk: 3 },
+    { t: 6, desc: "Tham gia \u0111\xE1nh Boss 6 l\u1EA7n (Solo ho\u1EB7c Co-op Raid).", winOnly: false, rew: 390, tk: 4 },
+    { t: 8, desc: "Tham gia \u0111\xE1nh Boss 8 l\u1EA7n trong tu\u1EA7n.", winOnly: false, rew: 460, tk: 4 },
+    { t: 1, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 1 l\u1EA7n.", winOnly: true, rew: 250, tk: 2 },
+    { t: 2, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 2 l\u1EA7n.", winOnly: true, rew: 340, tk: 3 },
+    { t: 3, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 3 l\u1EA7n.", winOnly: true, rew: 420, tk: 4 },
+    { t: 5, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 5 l\u1EA7n.", winOnly: true, rew: 520, tk: 5 }
+  ].map((entry, idx) => ({
+    typeId: `wk_boss_${entry.winOnly ? "win" : "play"}_${entry.t}`,
+    title: `Chi\u1EBFn D\u1ECBch S\u0103n Boss #${idx + 1}`,
+    dailyTarget: 1,
+    weeklyTarget: entry.t,
+    dailyReward: 80,
+    weeklyReward: entry.rew,
+    dailyTickets: 1,
+    weeklyTickets: entry.tk,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: () => entry.desc,
+    evaluate: (r, isWin) => {
+      const isBoss = r.mode === "boss" || r.onlineVariant === "raid_boss";
+      if (!isBoss) return 0;
+      return entry.winOnly ? isWin ? 1 : 0 : 1;
+    }
+  })),
+  // Kill Bot (8 nhiệm vụ)
+  ...[20, 30, 40, 55, 70, 85, 100, 120].map((target, idx) => ({
+    typeId: `wk_kill_bot_${target}`,
+    title: `C\u1ED7 M\xE1y Di\u1EC7t Bot #${idx + 1}`,
+    dailyTarget: Math.max(4, Math.round(target / 6)),
+    weeklyTarget: target,
+    dailyReward: 50,
+    weeklyReward: 200 + idx * 32,
+    dailyTickets: 1,
+    weeklyTickets: target >= 85 ? 4 : target >= 40 ? 3 : 2,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `H\u1EA1 g\u1EE5c (Kill) Bot t\u1ED5ng c\u1ED9ng ${t} l\u1EA7n (Normal tr\u1EDF l\xEAn).`,
+    evaluate: (r) => r.mode === "vs_bot" ? r.p1Stats.kills || 0 : 0
+  })),
+  // Đấu Online (8 nhiệm vụ)
+  ...[
+    { t: 3, winOnly: false, desc: "Ho\xE0n th\xE0nh 3 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 220, tk: 2 },
+    { t: 6, winOnly: false, desc: "Ho\xE0n th\xE0nh 6 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 300, tk: 3 },
+    { t: 10, winOnly: false, desc: "Ho\xE0n th\xE0nh 10 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 380, tk: 4 },
+    { t: 15, winOnly: false, desc: "Ho\xE0n th\xE0nh 15 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 470, tk: 5 },
+    { t: 2, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 2 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 270, tk: 3 },
+    { t: 4, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 4 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 350, tk: 3 },
+    { t: 6, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 6 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 430, tk: 4 },
+    { t: 10, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 10 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 540, tk: 5 }
+  ].map((entry, idx) => ({
+    typeId: `wk_online_${entry.winOnly ? "win" : "play"}_${entry.t}`,
+    title: `Chinh Ph\u1EE5c \u0110\u1EA5u Tr\u01B0\u1EDDng M\u1EA1ng #${idx + 1}`,
+    dailyTarget: 1,
+    weeklyTarget: entry.t,
+    dailyReward: 70,
+    weeklyReward: entry.rew,
+    dailyTickets: 1,
+    weeklyTickets: entry.tk,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: () => entry.desc,
+    evaluate: (r, isWin) => {
+      const isOnline = r.mode === "online_host" || r.mode === "online_guest" || r.mode === "online_server" || r.onlineVariant === "raid_boss";
+      if (!isOnline) return 0;
+      return entry.winOnly ? isWin ? 1 : 0 : 1;
+    }
+  }))
+];
 var MISSION_TYPE_POOL = [
   ...CORE_TEMPLATES,
+  ...WEEKLY_GRIND_TEMPLATES,
   ...MAP_TEMPLATES,
   ...WEATHER_TEMPLATES,
   ...CHAR_MASTERY_TEMPLATES,
@@ -469,34 +599,71 @@ var HARD_MISSION_TYPES = /* @__PURE__ */ new Set([
   "boss_slayer",
   "raid_coop_clear"
 ]);
+var WEEKLY_REWARD_MULTIPLIER = 1.3;
 function clampReward(reward, frequency, typeId) {
+  if (frequency === "weekly") {
+    const boosted = Math.round(reward * WEEKLY_REWARD_MULTIPLIER);
+    if (typeId && HARD_MISSION_TYPES.has(typeId)) {
+      return Math.max(260, Math.min(800, boosted));
+    }
+    return Math.max(130, Math.min(780, boosted));
+  }
   if (typeId && HARD_MISSION_TYPES.has(typeId)) {
     return Math.max(200, Math.min(500, Math.round(reward)));
   }
-  if (frequency === "weekly") {
-    return Math.max(100, Math.min(450, Math.round(reward)));
-  }
   return Math.max(25, Math.min(120, Math.round(reward)));
 }
-function selectMissionsForPeriod(frequency, periodKey, count) {
+function isTemplateOwnedEligible(tpl, unlockedChars) {
+  if (!unlockedChars) return true;
+  if (tpl.typeId.startsWith("char_use_")) {
+    const charId = tpl.typeId.slice("char_use_".length);
+    return unlockedChars.has(charId);
+  }
+  return true;
+}
+function selectMissionsForPeriod(frequency, periodKey, count, unlockedCharacters) {
+  const ownedSet = Array.isArray(unlockedCharacters) && unlockedCharacters.length > 0 ? new Set(unlockedCharacters) : void 0;
   const rng = mulberry32(hashSeed(`${frequency}:${periodKey}`));
-  const pool = [...MISSION_TYPE_POOL];
-  const coreSlice = pool.slice(0, CORE_TEMPLATES.length);
-  const restSlice = pool.slice(CORE_TEMPLATES.length);
-  for (let i = coreSlice.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [coreSlice[i], coreSlice[j]] = [coreSlice[j], coreSlice[i]];
+  const isWeeklyGrind = (tpl) => tpl.typeId.startsWith("wk_");
+  const coreSlice = CORE_TEMPLATES.filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const grindSlice = WEEKLY_GRIND_TEMPLATES.filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const restSlice = [
+    ...MAP_TEMPLATES,
+    ...WEATHER_TEMPLATES,
+    ...CHAR_MASTERY_TEMPLATES,
+    ...CHAR_SLAYER_TEMPLATES
+  ].filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const shuffle = (arr) => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+  const sCore = shuffle(coreSlice);
+  const sGrind = shuffle(grindSlice);
+  const sRest = shuffle(restSlice);
+  let mixed;
+  if (frequency === "weekly") {
+    const pickGrind = sGrind.slice(0, Math.min(10, sGrind.length));
+    const pickCore = sCore.slice(0, Math.min(5, sCore.length));
+    const remain = Math.max(0, count - pickGrind.length - pickCore.length);
+    const pickRest = sRest.slice(0, remain);
+    mixed = shuffle([...pickGrind, ...pickCore, ...pickRest]);
+  } else {
+    const coreQuota = Math.max(1, Math.round(count * 0.4));
+    const restQuota = Math.max(0, count - coreQuota);
+    mixed = shuffle([...sCore.slice(0, coreQuota), ...sRest.filter((t) => !isWeeklyGrind(t)).slice(0, restQuota)]);
   }
-  for (let i = restSlice.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [restSlice[i], restSlice[j]] = [restSlice[j], restSlice[i]];
-  }
-  const coreQuota = Math.max(1, Math.round(count * 0.4));
-  const restQuota = Math.max(0, count - coreQuota);
-  const mixed = [...coreSlice.slice(0, coreQuota), ...restSlice.slice(0, restQuota)];
-  for (let i = mixed.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  if (mixed.length < count) {
+    const usedIds = new Set(mixed.map((m) => m.typeId));
+    for (const candidate of shuffle([...sCore, ...sRest, ...frequency === "weekly" ? sGrind : []])) {
+      if (usedIds.has(candidate.typeId)) continue;
+      mixed.push(candidate);
+      usedIds.add(candidate.typeId);
+      if (mixed.length >= count) break;
+    }
   }
   const selected = mixed.slice(0, count);
   const prefix = frequency === "daily" ? "d" : "w";
@@ -507,7 +674,8 @@ function selectMissionsForPeriod(frequency, periodKey, count) {
       frequency,
       tpl.typeId
     );
-    const ticketReward = frequency === "daily" ? tpl.dailyTickets ?? 1 : tpl.weeklyTickets ?? (reward >= 280 ? 3 : 2);
+    const baseTickets = frequency === "daily" ? tpl.dailyTickets ?? 1 : tpl.weeklyTickets ?? (tpl.weeklyReward >= 280 ? 3 : 2);
+    const ticketReward = frequency === "weekly" ? Math.max(1, Math.round(baseTickets * WEEKLY_REWARD_MULTIPLIER)) : baseTickets;
     return {
       id: `${prefix}_${tpl.typeId}`,
       frequency,
@@ -537,11 +705,11 @@ function getWeeklyPeriodKey(date = /* @__PURE__ */ new Date()) {
   const weekNo = Math.ceil(((temp.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
   return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
 }
-function getDailyMissions(periodKey = getDailyPeriodKey()) {
-  return selectMissionsForPeriod("daily", periodKey, 4);
+function getDailyMissions(periodKey = getDailyPeriodKey(), unlockedCharacters) {
+  return selectMissionsForPeriod("daily", periodKey, 10, unlockedCharacters);
 }
-function getWeeklyMissions(periodKey = getWeeklyPeriodKey()) {
-  return selectMissionsForPeriod("weekly", periodKey, 10);
+function getWeeklyMissions(periodKey = getWeeklyPeriodKey(), unlockedCharacters) {
+  return selectMissionsForPeriod("weekly", periodKey, 20, unlockedCharacters);
 }
 var DAILY_MISSIONS = getDailyMissions();
 var WEEKLY_MISSIONS = getWeeklyMissions();
@@ -556,18 +724,49 @@ function createInitialMissionState(date = /* @__PURE__ */ new Date()) {
     weeklyClaimed: []
   };
 }
-function syncMissionPeriods(state, date = /* @__PURE__ */ new Date()) {
+function syncMissionPeriods(state2, date = /* @__PURE__ */ new Date()) {
   const todayKey = getDailyPeriodKey(date);
   const weekKey = getWeeklyPeriodKey(date);
-  const sameDay = state?.dailyPeriodKey === todayKey;
-  const sameWeek = state?.weeklyPeriodKey === weekKey;
+  const sameDay = state2?.dailyPeriodKey === todayKey;
+  const sameWeek = state2?.weeklyPeriodKey === weekKey;
   return {
     dailyPeriodKey: todayKey,
     weeklyPeriodKey: weekKey,
-    dailyProgress: sameDay && state?.dailyProgress ? { ...state.dailyProgress } : {},
-    dailyClaimed: sameDay && Array.isArray(state?.dailyClaimed) ? [...state.dailyClaimed] : [],
-    weeklyProgress: sameWeek && state?.weeklyProgress ? { ...state.weeklyProgress } : {},
-    weeklyClaimed: sameWeek && Array.isArray(state?.weeklyClaimed) ? [...state.weeklyClaimed] : []
+    dailyProgress: sameDay && state2?.dailyProgress ? { ...state2.dailyProgress } : {},
+    dailyClaimed: sameDay && Array.isArray(state2?.dailyClaimed) ? [...state2.dailyClaimed] : [],
+    weeklyProgress: sameWeek && state2?.weeklyProgress ? { ...state2.weeklyProgress } : {},
+    weeklyClaimed: sameWeek && Array.isArray(state2?.weeklyClaimed) ? [...state2.weeklyClaimed] : []
+  };
+}
+function applyMatchToMissions(prevState, result, unlockedCharacters) {
+  const synced = syncMissionPeriods(prevState);
+  const isRaidCoop = result.onlineVariant === "raid_boss";
+  const isOnline = result.mode === "online_host" || result.mode === "online_guest" || result.mode === "online_server" || isRaidCoop;
+  if (result.mode === "practice" || result.mode === "local_1v1" || result.mode === "online_spectator" || !isOnline && result.botDifficulty === "easy") {
+    return synced;
+  }
+  const dailyList = getDailyMissions(synced.dailyPeriodKey, unlockedCharacters);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey, unlockedCharacters);
+  const updateSet = (list, progressMap) => {
+    const next = { ...progressMap };
+    const isWin = result.winner === "p1";
+    for (const mission of list) {
+      const tpl = TEMPLATE_BY_TYPE.get(mission.metric);
+      if (!tpl) continue;
+      if (isOnline && !isRaidCoop && !mission.metric.startsWith("wk_online_") && !mission.metric.startsWith("wk_playtime_") && !mission.metric.startsWith("wk_block_dmg_") && !mission.metric.startsWith("wk_damage_")) {
+        continue;
+      }
+      const curr = next[mission.id] || 0;
+      const val = tpl.evaluate(result, isWin);
+      const updated = tpl.mode === "max" ? Math.max(curr, val) : curr + val;
+      next[mission.id] = Math.min(mission.target, updated);
+    }
+    return next;
+  };
+  return {
+    ...synced,
+    dailyProgress: updateSet(dailyList, synced.dailyProgress),
+    weeklyProgress: updateSet(weeklyList, synced.weeklyProgress)
   };
 }
 
@@ -578,20 +777,20 @@ function sanitizeBossDaily(raw) {
   const count = raw && typeof raw.count === "number" && Number.isFinite(raw.count) ? Math.max(0, Math.floor(raw.count)) : 0;
   return { date, count };
 }
-function getBossAttemptsUsed(state, date = /* @__PURE__ */ new Date()) {
-  if (!state || state.date !== getDailyPeriodKey(date)) return 0;
-  return sanitizeBossDaily(state).count;
+function getBossAttemptsUsed(state2, date = /* @__PURE__ */ new Date()) {
+  if (!state2 || state2.date !== getDailyPeriodKey(date)) return 0;
+  return sanitizeBossDaily(state2).count;
 }
-function getBossAttemptsLeft(state, date = /* @__PURE__ */ new Date()) {
-  return Math.max(0, BOSS_DAILY_LIMIT - getBossAttemptsUsed(state, date));
+function getBossAttemptsLeft(state2, date = /* @__PURE__ */ new Date()) {
+  return Math.max(0, BOSS_DAILY_LIMIT - getBossAttemptsUsed(state2, date));
 }
-function canFightBossToday(state, date = /* @__PURE__ */ new Date()) {
-  return getBossAttemptsLeft(state, date) > 0;
+function canFightBossToday(state2, date = /* @__PURE__ */ new Date()) {
+  return getBossAttemptsLeft(state2, date) > 0;
 }
-function consumeBossAttempt(state, date = /* @__PURE__ */ new Date()) {
+function consumeBossAttempt(state2, date = /* @__PURE__ */ new Date()) {
   return {
     date: getDailyPeriodKey(date),
-    count: Math.min(BOSS_DAILY_LIMIT, getBossAttemptsUsed(state, date) + 1)
+    count: Math.min(BOSS_DAILY_LIMIT, getBossAttemptsUsed(state2, date) + 1)
   };
 }
 function mergeBossDaily(current, incoming) {
@@ -684,19 +883,25 @@ var RAID_BALANCE = {
       survivalCoins: 380
     }
   },
-  // Co-op Raid scaling (2-4 players, capped under 2x)
+  // Co-op Raid scaling: độ khó tăng trực tiếp theo số người trong phòng (VD: 2 người = x2, 3 người = x3, 4 người = x4)
   COOP_HP_BASE: 5e3,
   COOP_HP_SCALE_BY_PLAYERS: {
     1: 1,
-    2: 1.35,
-    3: 1.65,
-    4: 1.9
+    2: 2,
+    3: 3,
+    4: 4
   },
   COOP_DMG_SCALE_BY_PLAYERS: {
     1: 1,
-    2: 1,
-    3: 1.04,
-    4: 1.08
+    2: 2,
+    3: 3,
+    4: 4
+  },
+  COOP_CD_SCALE_BY_PLAYERS: {
+    1: 1,
+    2: 0.84,
+    3: 0.72,
+    4: 0.62
   },
   // 4 Phases HP Ratio thresholds (Phase 1 -> 4)
   PHASE_THRESHOLDS: [1, 0.75, 0.45, 0.2],
@@ -1404,13 +1609,13 @@ var CHARACTERS = [
   // ===================== 15 SHOP CHARACTERS =====================
   {
     id: "pyra",
-    name: "Pyra",
-    title: "H\u1ECFa Vi\xEAm V\u01B0\u01A1ng",
-    archetype: "H\u1EC7 L\u1EEDa \xB7 Thi\xEAu \u0110\u1ED1t",
+    name: "Ace",
+    title: "H\u1ECFa Quy\u1EC1n \xB7 B\u0103ng R\xE2u Tr\u1EAFng",
+    archetype: "Tr\xE1i Mera Mera \xB7 L\u1EEDa",
     category: "shop",
     price: 360,
-    primaryColor: "#DC2626",
-    secondaryColor: "#FB923C",
+    primaryColor: "#EA580C",
+    secondaryColor: "#FACC15",
     accentColor: "#FEF08A",
     isMetallic: false,
     stats: {
@@ -1422,43 +1627,46 @@ var CHARACTERS = [
       jumpForce: 695,
       weight: 0.95
     },
-    passiveName: "Tro T\xE0n R\u1EF1c Ch\xE1y",
-    passiveDesc: "K\u1EF9 n\u0103ng l\u1EEDa g\xE2y hi\u1EC7u \u1EE9ng Thi\xEAu \u0110\u1ED1t r\xFAt m\xE1u theo th\u1EDDi gian. M\u1EA1nh h\u01A1n 20% d\u01B0\u1EDBi th\u1EDDi ti\u1EBFt N\u1EAFng N\xF3ng.",
-    rageName: "Lam H\u1ECFa \u0110\u1ECBa Ng\u1EE5c",
-    rageDesc: "Ng\u1ECDn l\u1EEDa chuy\u1EC3n xanh lam v\u1EDBi ph\u1EA1m vi n\u1ED5 l\u1EDBn g\u1EA5p r\u01B0\u1EE1i v\xE0 thi\xEAu \u0111\u1ED1t g\u1EA5p \u0111\xF4i.",
+    passiveName: "Tr\xE1i Mera Mera",
+    passiveDesc: "Kh\xE1ng 80% s\xE1t th\u01B0\u01A1ng L\u1EEDa & Thi\xEAu \u0110\u1ED1t. Nh\u01B0\u1EE3c \u0111i\u1EC3m: s\u1EE3 B\u0103ng v\xE0 N\u01B0\u1EDBc (nh\u1EADn th\xEAm +35% s\xE1t th\u01B0\u01A1ng).",
+    rageName: "\u0110\u1EA1i Vi\xEAm Gi\u1EDBi \xB7 Vi\xEAm \u0110\u1EBF",
+    rageDesc: "H\xF3a th\xE2n Vi\xEAm \u0110\u1EBF trong 10s! Bi\u1EBFn \u0111\u1ED5i chi\xEAu: [C1 Bay l\xEAn t\u1EA1o qu\u1EA3 c\u1EA7u l\u1EEDa si\xEAu to n\xE9m xu\u1ED1ng \xB7 PH\xC1 BLOCK & Cho\xE1ng] \xB7 [C2 T\u1ED1c bi\u1EBFn \u0111\u1EA5m li\xEAn t\u1EE5c, h\u1EA5t tung & b\u1EAFn c\u1EA7u l\u1EEDa \xB7 PH\xC1 BLOCK & Cho\xE1ng] \xB7 [C3 3 \u0111\u1EA1i c\u1EA7u l\u1EEDa auto-aim].",
     skills: [
       {
-        id: "pyra_meteor",
-        slot: 0,
-        name: "C\u1EA7u L\u1EEDa Thi\xEAn Th\u1EA1ch",
-        cooldown: 4.2,
-        damage: 88,
-        element: "fire",
-        description: "Ph\xF3ng qu\u1EA3 c\u1EA7u l\u1EEDa n\u1ED5 tung khi ch\u1EA1m m\u1EE5c ti\xEAu ho\u1EB7c m\u1EB7t \u0111\u1EA5t.",
-        rageDescription: "Tri\u1EC7u h\u1ED3i 3 thi\xEAn th\u1EA1ch l\u1EEDa d\u1ED9i xu\u1ED1ng t\u1EEB b\u1EA7u tr\u1EDDi.",
-        color: "#F97316"
-      },
-      {
         id: "pyra_pillar",
-        slot: 1,
-        name: "C\u1ED9t L\u1EEDa \u0110\u1ECBa Ng\u1EE5c",
-        cooldown: 5.8,
+        slot: 0,
+        name: "H\u1ECFa Tr\u1EE5",
+        rageName: "\u0110\u1EA1i Vi\xEAm Gi\u1EDBi \xB7 Vi\xEAm \u0110\u1EBF",
+        cooldown: 5.2,
         damage: 105,
         element: "fire",
-        description: "K\xEDch ho\u1EA1t c\u1ED9t l\u1EEDa phun tr\xE0o ngay d\u01B0\u1EDBi ch\xE2n \u0111\u1ED1i th\u1EE7, h\u1EA5t tung l\xEAn kh\xF4ng.",
-        rageDescription: "Phun tr\xE0o 3 c\u1ED9t l\u1EEDa n\u1ED1i ti\u1EBFp nhau qu\xE9t s\u1EA1ch v\xF9ng chi\u1EBFn \u0111\u1EA5u.",
+        description: "T\u1EA1o c\u1ED9t l\u1EEDa phun tr\xE0o ngay d\u01B0\u1EDBi ch\xE2n k\u1EBB \u0111\u1ECBch! PH\xC1 BLOCK, g\xE2y Cho\xE1ng & Thi\xEAu \u0110\u1ED1t.",
+        rageDescription: "Bay l\xEAn tr\u1EDDi t\u1EA1o 1 qu\u1EA3 c\u1EA7u l\u1EEDa kh\u1ED5ng l\u1ED3 r\u1ED3i n\xE9m xu\u1ED1ng \u0111\u1EA5t (PH\xC1 BLOCK & Cho\xE1ng).",
         color: "#EF4444"
       },
       {
         id: "pyra_nova",
+        slot: 1,
+        name: "Th\u1ED5i L\u1EEDa",
+        rageName: "H\u1ECFa Quy\u1EC1n Li\xEAn Ho\xE0n",
+        cooldown: 6.2,
+        damage: 88,
+        element: "fire",
+        description: "Th\u1ED5i lu\u1ED3ng l\u1EEDa r\u1EF1c ch\xE1y v\u1EC1 ph\xEDa tr\u01B0\u1EDBc g\xE2y Cho\xE1ng & Thi\xEAu \u0110\u1ED1t (C\xF3 th\u1EC3 block).",
+        rageDescription: "T\u1ED1c bi\u1EBFn t\u1EDBi tr\u01B0\u1EDBc m\u1EB7t \u0111\u1EA5m li\xEAn t\u1EE5c, h\u1EA5t tung l\xEAn tr\u1EDDi r\u1ED3i b\u1EAFn qu\u1EA3 c\u1EA7u l\u1EEDa (PH\xC1 BLOCK & Cho\xE1ng).",
+        color: "#FACC15"
+      },
+      {
+        id: "pyra_meteor",
         slot: 2,
-        name: "B\xF9ng N\u1ED5 Nhi\u1EC7t H\u1EA1ch",
-        cooldown: 7.5,
+        name: "H\u1ECFa C\u1EA7u Tam Li\xEAn",
+        rageName: "Tam \u0110\u1EA1i H\u1ECFa C\u1EA7u",
+        cooldown: 5.4,
         damage: 120,
         element: "fire",
-        description: "T\u1EA1o v\u1EE5 n\u1ED5 l\u1EEDa xung quanh b\u1EA3n th\xE2n \u0111\u1EA9y v\u0103ng m\u1ECDi k\u1EBB \u0111\u1ECBch ti\u1EBFp c\u1EADn.",
-        rageDescription: "V\xF2ng l\u1EEDa si\xEAu nhi\u1EC7t k\xE9o d\xE0i \u0111\u1ED1t ch\xE1y \u0111\u1ED1i th\u1EE7 xung quanh.",
-        color: "#FACC15"
+        description: "T\u1EF1 \u0111\u1ED9ng nh\u1EAFm theo h\u01B0\u1EDBng k\u1EBB \u0111\u1ECBch t\u1EA1i l\xFAc tung chi\xEAu r\u1ED3i ph\xF3ng 3 qu\u1EA3 c\u1EA7u l\u1EEDa th\u1EB3ng (kh\xF4ng \u0111u\u1ED5i theo m\xE3i m\xE3i).",
+        rageDescription: "Ph\xF3ng 3 \u0111\u1EA1i c\u1EA7u l\u1EEDa th\u1EB3ng theo h\u01B0\u1EDBng k\u1EBB \u0111\u1ECBch v\u1EDBi v\xF9ng n\u1ED5 c\u1EF1c l\u1EDBn & Thi\xEAu \u0110\u1ED1t m\u1EA1nh.",
+        color: "#F97316"
       }
     ]
   },
@@ -1556,10 +1764,10 @@ var CHARACTERS = [
         name: "Tia \u0110i\u1EC7n B\xE1ch Ph\xE1t",
         rageName: "Tam C\u1EA7u Beam \u0110i\u1EC7n",
         cooldown: 3.8,
-        damage: 74,
+        damage: 93,
         element: "electric",
-        description: "Ph\xF3ng tia \u0111i\u1EC7n ch\xFA l\u1EF1c t\u1EF1 \u0111\u1ED9ng truy \u0111u\u1ED5i b\xE1ch ph\xE1t b\xE1ch tr\xFAng m\u1EE5c ti\xEAu v\xE0 gi\u1EADt n\u1EA3y \u0111\u1ED1i th\u1EE7.",
-        rageDescription: "T\u1EA1o ra 3 qu\u1EA3 c\u1EA7u \u0111i\u1EC7n xung quanh Kashimo r\u1ED3i b\u1EAFn tia beam \u0111i\u1EC7n auto-aim li\xEAn t\u1EE5c g\xE2y Cho\xE1ng k\u1EBB \u0111\u1ECBch.",
+        description: "Ph\xF3ng tia \u0111i\u1EC7n ch\xFA l\u1EF1c t\u1EF1 \u0111\u1ED9ng truy \u0111u\u1ED5i b\xE1ch ph\xE1t b\xE1ch tr\xFAng m\u1EE5c ti\xEAu v\xE0 gi\u1EADt n\u1EA3y \u0111\u1ED1i th\u1EE7 (x1.25 DMG).",
+        rageDescription: "T\u1EA1o ra 3 qu\u1EA3 c\u1EA7u \u0111i\u1EC7n xung quanh Kashimo r\u1ED3i b\u1EAFn tia beam \u0111i\u1EC7n auto-aim li\xEAn t\u1EE5c g\xE2y Cho\xE1ng k\u1EBB \u0111\u1ECBch (x1.25 DMG).",
         color: "#FDE047"
       },
       {
@@ -1568,10 +1776,10 @@ var CHARACTERS = [
         name: "Nh\u01B0 \xDD B\u1ED5ng \u0110\u1ED9t K\xEDch",
         rageName: "L\xF4i H\u1ED5 Kh\u1EA1c H\u1ECFa \u0110i\u1EC7n",
         cooldown: 5.4,
-        damage: 86,
+        damage: 108,
         element: "electric",
-        description: "Bi\u1EBFn th\xE0nh tia ch\u1EDBp lao v\xFAt t\u1EDBi v\u1ECB tr\xED \u0111\u1ED1i th\u1EE7 b\u1EB1ng Nh\u01B0 \xDD B\u1ED5ng v\xE0 gi\u1EADt \u0111i\u1EC7n di\u1EC7n r\u1ED9ng.",
-        rageDescription: "Tri\u1EC7u h\u1ED3i H\u1ED5 \u0110i\u1EC7n lao t\u1EDBi v\xE0 kh\u1EA1c lu\u1ED3ng l\u1EEDa \u0111i\u1EC7n thi\xEAu \u0111\u1ED1t k\xE8m gi\u1EADt t\xEA li\u1EC7t \u0111\u1ED1i th\u1EE7.",
+        description: "Bi\u1EBFn th\xE0nh tia ch\u1EDBp lao v\xFAt t\u1EDBi v\u1ECB tr\xED \u0111\u1ED1i th\u1EE7 b\u1EB1ng Nh\u01B0 \xDD B\u1ED5ng v\xE0 gi\u1EADt \u0111i\u1EC7n di\u1EC7n r\u1ED9ng (x1.25 DMG).",
+        rageDescription: "Tri\u1EC7u h\u1ED3i H\u1ED5 \u0110i\u1EC7n lao t\u1EDBi v\xE0 kh\u1EA1c lu\u1ED3ng l\u1EEDa \u0111i\u1EC7n thi\xEAu \u0111\u1ED1t k\xE8m gi\u1EADt t\xEA li\u1EC7t \u0111\u1ED1i th\u1EE7 (x1.25 DMG).",
         color: "#FEF08A"
       },
       {
@@ -1580,10 +1788,10 @@ var CHARACTERS = [
         name: "Thi\xEAn L\xF4i Gi\xE1ng Th\u1EBF",
         rageName: "L\xF4i B\xE3o Ng\u1EABu Nhi\xEAn (4s)",
         cooldown: 8,
-        damage: 96,
+        damage: 120,
         element: "electric",
-        description: "S\xE9t \u0111\xE1nh th\u1EB3ng t\u1EEB tr\u1EDDi xu\u1ED1ng \u0111\u1EA7u \u0111\u1ED1i th\u1EE7 ngay l\u1EADp t\u1EE9c (tr\xFAng c\u1EA3 khi \u0111\u1EE9ng tr\xEAn platform hay tr\xEAn kh\xF4ng) g\xE2y s\xE1t th\u01B0\u01A1ng v\xE0 cho\xE1ng.",
-        rageDescription: "Tri\u1EC7u h\u1ED3i s\u1EA5m s\xE9t \u0111\xE1nh xu\u1ED1ng li\xEAn t\u1EE5c t\u1EA1i c\xE1c v\u1ECB tr\xED ng\u1EABu nhi\xEAn kh\u1EAFp \u0111\u1EA5u tr\u01B0\u1EDDng trong 4 gi\xE2y.",
+        description: "S\xE9t \u0111\xE1nh th\u1EB3ng t\u1EEB tr\u1EDDi xu\u1ED1ng \u0111\u1EA7u \u0111\u1ED1i th\u1EE7 ngay l\u1EADp t\u1EE9c (tr\xFAng c\u1EA3 khi \u0111\u1EE9ng tr\xEAn platform hay tr\xEAn kh\xF4ng) g\xE2y s\xE1t th\u01B0\u01A1ng x1.25 v\xE0 cho\xE1ng.",
+        rageDescription: "Tri\u1EC7u h\u1ED3i s\u1EA5m s\xE9t \u0111\xE1nh xu\u1ED1ng li\xEAn t\u1EE5c t\u1EA1i c\xE1c v\u1ECB tr\xED ng\u1EABu nhi\xEAn kh\u1EAFp \u0111\u1EA5u tr\u01B0\u1EDDng trong 4 gi\xE2y (x1.25 DMG).",
         color: "#38BDF8"
       }
     ]
@@ -2479,10 +2687,10 @@ var CHARACTERS = [
         slot: 0,
         name: "Nguy\u1EC7t Tr\u1EA3m",
         cooldown: 4.5,
-        damage: 88,
+        damage: 110,
         element: "physical",
-        description: "Ph\xF3ng ra 3 nh\xE1t tr\u1EA3m m\xE0u tr\u1EAFng k\xE8m c\xE1c v\xF2ng m\u1EB7t tr\u0103ng mini xoay quanh bay c\xF9ng m\u1ED7i nh\xE1t tr\u1EA3m.",
-        rageDescription: "Thanh ki\u1EBFm Qu\xE1i V\u1EADt ph\xF3ng 3 \u0111\u1EA1i nguy\u1EC7t tr\u1EA3m PH\xC1 BLOCK k\xE8m m\u01B0a v\xF2ng m\u1EB7t tr\u0103ng mini d\xE0y \u0111\u1EB7c.",
+        description: "Ph\xF3ng ra 3 nh\xE1t tr\u1EA3m m\xE0u tr\u1EAFng k\xE8m c\xE1c v\xF2ng m\u1EB7t tr\u0103ng mini xoay quanh bay c\xF9ng m\u1ED7i nh\xE1t tr\u1EA3m (x1.25 DMG).",
+        rageDescription: "Thanh ki\u1EBFm Qu\xE1i V\u1EADt ph\xF3ng 3 \u0111\u1EA1i nguy\u1EC7t tr\u1EA3m PH\xC1 BLOCK k\xE8m m\u01B0a v\xF2ng m\u1EB7t tr\u0103ng mini d\xE0y \u0111\u1EB7c (x1.25 DMG).",
         color: "#F8FAFC"
       },
       {
@@ -2490,10 +2698,10 @@ var CHARACTERS = [
         slot: 1,
         name: "Th\u01B0\u1EDDng D\u1EA1 C\xF4 Nguy\u1EC7t V\xF4 Gian",
         cooldown: 7.4,
-        damage: 118,
+        damage: 148,
         element: "chaos",
-        description: "T\u1EA1o ra 16 nh\xE1t tr\u1EA3m b\u1EAFn t\u1ECFa ra 8 ph\xEDa k\xE8m 32 nh\xE1t tr\u0103ng khuy\u1EBFt mini bay c\xF9ng kh\xF4ng quy t\u1EAFc!",
-        rageDescription: "Qu\xE1i V\u1EADt ph\xF3ng b\xE3o 16 \u0111\u1EA1i tr\u1EA3m 8 h\u01B0\u1EDBng + 32 tr\u0103ng khuy\u1EBFt mini xuy\xEAn th\u1EA5u v\xE0 g\xE2y Cho\xE1ng nh\u1EB9.",
+        description: "T\u1EA1o ra 16 nh\xE1t tr\u1EA3m b\u1EAFn t\u1ECFa ra 8 ph\xEDa k\xE8m 32 nh\xE1t tr\u0103ng khuy\u1EBFt mini bay c\xF9ng kh\xF4ng quy t\u1EAFc (x1.25 DMG)!",
+        rageDescription: "Qu\xE1i V\u1EADt ph\xF3ng b\xE3o 16 \u0111\u1EA1i tr\u1EA3m 8 h\u01B0\u1EDBng + 32 tr\u0103ng khuy\u1EBFt mini xuy\xEAn th\u1EA5u v\xE0 g\xE2y Cho\xE1ng nh\u1EB9 (x1.25 DMG).",
         color: "#C084FC"
       },
       {
@@ -2501,10 +2709,10 @@ var CHARACTERS = [
         slot: 2,
         name: "V\u1EA1n Nguy\u1EC7t Tr\u1EA3m",
         cooldown: 8.8,
-        damage: 126,
+        damage: 158,
         element: "chaos",
-        description: "Vung thanh ki\u1EBFm t\u1EA1o c\u01A1n b\xE3o V\u1EA1n Nguy\u1EC7t Tr\u1EA3m qu\xE9t d\u1ECDc tr\u01B0\u1EDBc m\u1EB7t, h\u1EA5t tung v\xE0 ch\xE9m li\xEAn ho\xE0n \u0111\u1ED1i th\u1EE7.",
-        rageDescription: "Thanh ki\u1EBFm kh\u1ED5ng l\u1ED3 c\xE0n qu\xE9t to\xE0n m\xE0n h\xECnh tr\u01B0\u1EDBc m\u1EB7t b\u1EB1ng V\u1EA1n Nguy\u1EC7t Tr\u1EA3m PH\xC1 BLOCK & Ch\xED m\u1EA1ng!",
+        description: "Vung thanh ki\u1EBFm t\u1EA1o c\u01A1n b\xE3o V\u1EA1n Nguy\u1EC7t Tr\u1EA3m qu\xE9t d\u1ECDc tr\u01B0\u1EDBc m\u1EB7t, h\u1EA5t tung v\xE0 ch\xE9m li\xEAn ho\xE0n \u0111\u1ED1i th\u1EE7 (x1.25 DMG).",
+        rageDescription: "Thanh ki\u1EBFm kh\u1ED5ng l\u1ED3 c\xE0n qu\xE9t to\xE0n m\xE0n h\xECnh tr\u01B0\u1EDBc m\u1EB7t b\u1EB1ng V\u1EA1n Nguy\u1EC7t Tr\u1EA3m PH\xC1 BLOCK & Ch\xED m\u1EA1ng (x1.25 DMG)!",
         color: "#E879F9"
       }
     ]
@@ -2582,7 +2790,7 @@ var CHARACTERS = [
     isMetallic: false,
     stats: {
       hp: 1550,
-      damage: 49,
+      damage: 73.5,
       defense: 20,
       speed: 355,
       critRate: 0.2,
@@ -2590,19 +2798,19 @@ var CHARACTERS = [
       weight: 1
     },
     passiveName: "Qu\xE1 Nhi\u1EC7t",
-    passiveDesc: 'Hi\u1EC3n th\u1ECB \u0110\u1ED3ng h\u1ED3 qu\xE1 nhi\u1EC7t (0\u2013100%) b\xEAn ph\u1EA3i nh\xE2n v\u1EADt. Khi qu\xE1 nhi\u1EC7t s\u1EBD kh\xF3a Chi\xEAu 1 & Chi\xEAu 3. Granite Blast +20% nhi\u1EC7t, Appetizer +30% nhi\u1EC7t. Nh\u1EA3y 2 l\u1EA7n r\u1ED3i \u0111\xE1nh th\u01B0\u1EDDng tr\xEAn kh\xF4ng: "t\u1EA1o d\xE1ng nice!", gi\u1EA3m 60% nhi\u1EC7t (1s). \u0110\u1EA1t 100% nhi\u1EC7t: r\xFAt l\u01B0\u1EE3c ch\u1EA3i t\xF3c \u0111\u01B0a nhi\u1EC7t v\u1EC1 0% (2.25s).',
+    passiveDesc: 'Hi\u1EC3n th\u1ECB \u0110\u1ED3ng h\u1ED3 qu\xE1 nhi\u1EC7t (0\u2013100%) b\xEAn ph\u1EA3i nh\xE2n v\u1EADt. Khi qu\xE1 nhi\u1EC7t s\u1EBD kh\xF3a Chi\xEAu 1 & Chi\xEAu 3. Granite Blast: Tap +5% nhi\u1EC7t, Hold +20% nhi\u1EC7t; Appetizer +30% nhi\u1EC7t. Nh\u1EA3y 2 l\u1EA7n r\u1ED3i \u0111\xE1nh th\u01B0\u1EDDng tr\xEAn kh\xF4ng: "t\u1EA1o d\xE1ng nice!", gi\u1EA3m 60% nhi\u1EC7t (1s). \u0110\u1EA1t 100% nhi\u1EC7t: r\xFAt l\u01B0\u1EE3c ch\u1EA3i t\xF3c \u0111\u01B0a nhi\u1EC7t v\u1EC1 0% (2.25s).',
     rageName: "Granite Blast C\u1EF1c \u0110\u1EA1i",
-    rageDesc: "B\u1EAFn tia n\u0103ng l\u01B0\u1EE3ng t\u1EA7m xa c\u1EF1c r\u1ED9ng trong 3 gi\xE2y, ti\xEAu hao s\u1EA1ch N\u1ED9 k\xE8m \u0111\u1EA9y nhi\u1EC7t l\xEAn 100% (sau \u0111\xF3 t\u1EF1 r\xFAt l\u01B0\u1EE3c ch\u1EA3i t\xF3c 2.25s v\u1EC1 0%).",
+    rageDesc: "H\u1ED3i ngay 25% m\xE1u t\u1ED1i \u0111a v\xE0 b\u1EAFn tia n\u0103ng l\u01B0\u1EE3ng t\u1EA7m xa c\u1EF1c r\u1ED9ng trong 3 gi\xE2y (x1.25 DMG), ti\xEAu hao s\u1EA1ch N\u1ED9 k\xE8m \u0111\u1EA9y nhi\u1EC7t l\xEAn 100% (sau \u0111\xF3 t\u1EF1 r\xFAt l\u01B0\u1EE3c ch\u1EA3i t\xF3c 2.25s v\u1EC1 0%).",
     skills: [
       {
         id: "ryu_granite_blast",
         slot: 0,
         name: "Granite Blast",
         cooldown: 0.5,
-        damage: 25,
+        damage: 46.875,
         element: "chaos",
-        description: "Nh\u1EA5n nhanh (Tap): 25 s\xE1t th\u01B0\u01A1ng, h\u1ED3i 0.5s, g\xE2y Cho\xE1ng (0.45s), PH\xC1 BLOCK (+20% nhi\u1EC7t). Gi\u1EEF (Hold): t\xEDch l\u1EF1c 1.1s, 50 s\xE1t th\u01B0\u01A1ng, h\u1ED3i 0.5s, g\xE2y Cho\xE1ng (0.85s), PH\xC1 BLOCK (+20% nhi\u1EC7t).",
-        rageDescription: "T\u1EF1 \u0111\u1ED9ng ph\xF3ng tia n\u0103ng l\u01B0\u1EE3ng c\u1EF1c r\u1ED9ng 3 gi\xE2y khi b\u1EADt N\u1ED9.",
+        description: "Nh\u1EA5n nhanh (Tap): 46.88 s\xE1t th\u01B0\u01A1ng, h\u1ED3i 0.5s, g\xE2y Cho\xE1ng (0.45s), PH\xC1 BLOCK (+5% nhi\u1EC7t). Gi\u1EEF (Hold): t\xEDch l\u1EF1c 1.1s, 93.75 s\xE1t th\u01B0\u01A1ng, h\u1ED3i 0.5s, g\xE2y Cho\xE1ng (0.85s), PH\xC1 BLOCK (+20% nhi\u1EC7t).",
+        rageDescription: "T\u1EF1 \u0111\u1ED9ng h\u1ED3i 25% HP v\xE0 ph\xF3ng tia n\u0103ng l\u01B0\u1EE3ng c\u1EF1c r\u1ED9ng 3 gi\xE2y (x1.25 DMG) khi b\u1EADt N\u1ED9.",
         color: "#F472B6"
       },
       {
@@ -2610,10 +2818,10 @@ var CHARACTERS = [
         slot: 1,
         name: "Unsatisfied",
         cooldown: 10,
-        damage: 200,
+        damage: 375,
         element: "electric",
-        description: "T\u1ED1c bi\u1EBFn ra \u0111\u1EB1ng sau \u0111\u1ED1i th\u1EE7, \u0111\u1EA5m 2 ph\xE1t r\u1ED3i h\u1EA5t tung l\xEAn tr\u1EDDi, nh\u1EA3y l\xEAn \u0111\u1EA5m 1 c\xFA s\xE9t ch\u1ED1t h\u1EA1! Ho\u1EA1t \u1EA3nh 1s, t\u1ED5ng 200 s\xE1t th\u01B0\u01A1ng, Cho\xE1ng full 1s, h\u1ED3i 10s, PH\xC1 BLOCK.",
-        rageDescription: "T\u1ED1c bi\u1EBFn li\xEAn ho\xE0n 2 \u0111\u1EA5m, h\u1EA5t tung v\xE0 c\xFA \u0111\u1EA5m s\xE9t tr\xEAn kh\xF4ng ph\xE1 block (1s).",
+        description: "T\u1ED1c bi\u1EBFn ra \u0111\u1EB1ng sau \u0111\u1ED1i th\u1EE7, \u0111\u1EA5m 2 ph\xE1t r\u1ED3i h\u1EA5t tung l\xEAn tr\u1EDDi, nh\u1EA3y l\xEAn \u0111\u1EA5m 1 c\xFA s\xE9t ch\u1ED1t h\u1EA1! Ho\u1EA1t \u1EA3nh 1s, t\u1ED5ng 375 s\xE1t th\u01B0\u01A1ng, Cho\xE1ng full 1s, h\u1ED3i 10s, PH\xC1 BLOCK.",
+        rageDescription: "T\u1ED1c bi\u1EBFn li\xEAn ho\xE0n 2 \u0111\u1EA5m, h\u1EA5t tung v\xE0 c\xFA \u0111\u1EA5m s\xE9t tr\xEAn kh\xF4ng ph\xE1 block (1s, x1.25 DMG).",
         color: "#38BDF8"
       },
       {
@@ -2621,11 +2829,137 @@ var CHARACTERS = [
         slot: 2,
         name: "Appetizer",
         cooldown: 8,
-        damage: 26,
+        damage: 48.75,
         element: "chaos",
-        description: "B\u1EAFn li\xEAn ti\u1EBFp 3 tia Granite Blast ngang t\u1EEB tr\xE1n v\u1EC1 ph\xEDa tr\u01B0\u1EDBc. 26 s\xE1t th\u01B0\u01A1ng m\u1ED7i tia tr\xFAng, g\xE2y Cho\xE1ng (0.45s), h\u1ED3i 8s, c\xF3 th\u1EC3 ch\u1EB7n (+30% nhi\u1EC7t).",
-        rageDescription: "M\u01B0a ph\xE1o Granite Blast 3 tia ngang t\u0103ng c\u01B0\u1EDDng (+30% nhi\u1EC7t).",
+        description: "B\u1EAFn li\xEAn ti\u1EBFp 3 tia Granite Blast ngang t\u1EEB tr\xE1n v\u1EC1 ph\xEDa tr\u01B0\u1EDBc. 48.75 s\xE1t th\u01B0\u01A1ng m\u1ED7i tia tr\xFAng, g\xE2y Cho\xE1ng (0.45s), h\u1ED3i 8s, c\xF3 th\u1EC3 ch\u1EB7n (+30% nhi\u1EC7t).",
+        rageDescription: "M\u01B0a ph\xE1o Granite Blast 3 tia ngang t\u0103ng c\u01B0\u1EDDng (x1.25 DMG, +30% nhi\u1EC7t).",
         color: "#E879F9"
+      }
+    ]
+  },
+  {
+    id: "hakari",
+    name: "Hakari",
+    title: "Kinji Hakari \xB7 S\xF2ng B\u1EA1c T\u1EED Th\u1EA7n",
+    archetype: "C\u1EEDa Ch\u1EDBp \xB7 \u0110\u1EA5u S\u0129 \xB7 \u0110\u1ED9c \u0110\u1EAFc",
+    category: "shop",
+    price: 760,
+    primaryColor: "#4ADE80",
+    secondaryColor: "#0F172A",
+    accentColor: "#86EFAC",
+    isMetallic: false,
+    stats: {
+      hp: 1480,
+      damage: 47,
+      defense: 21,
+      speed: 365,
+      critRate: 0.21,
+      jumpForce: 710,
+      weight: 1.05
+    },
+    passiveName: "V\u1EADn May C\u1EDD B\u1EA1c",
+    passiveDesc: "T\u1EF7 l\u1EC7 Ch\xED m\u1EA1ng t\u1EF1 nhi\xEAn cao (21%). Chi\xEAu 3 k\u1EB9p c\u1EEDa ch\u1EDBp t\u1EF1 \u0111\u1ED9ng chuy\u1EC3n \u0111\xF2n \u0111\xE1nh th\u01B0\u1EDDng sang \u0111\xF2n th\u1EE9 3 (\u0111\xF2n h\u1EA5t tung) \u0111\u1EC3 n\u1ED1i combo.",
+    rageName: "Idle Death Gamble",
+    rageDesc: "Bao ph\u1EE7 aura nguy\u1EC1n l\u1EF1c xanh l\xE1 nh\u1EA1t trong 10s v\xE0 bi\u1EBFn \u0111\u1ED5i c\u1EA3 3 chi\xEAu: [C1 \u0110\u1EA5m n\xE9n nguy\u1EC1n l\u1EF1c \xB7 PH\xC1 BLOCK] \xB7 [C2 \u0110\xE1 ph\u1EA3i m\u1EA1nh xuy\xEAn c\u1EEDa ch\u1EDBp \xB7 PH\xC1 BLOCK] \xB7 [C3 H\u1ED3i m\xE1u 50 HP/s, kh\xF3a cho \u0111\u1EBFn khi HP \u2264 10%].",
+    skills: [
+      {
+        id: "hakari_shutter_doors",
+        slot: 0,
+        name: "Shutter Doors",
+        rageName: "\u0110\u1EA5m N\xE9n Nguy\u1EC1n L\u1EF1c",
+        cooldown: 5.8,
+        damage: 0,
+        element: "physical",
+        description: "Tri\u1EC7u h\u1ED3i c\u1EEDa ch\u1EDBp ph\xF2ng th\u1EE7 (2s). B\u1ECB \u0111\xE1nh c\u1EADn chi\u1EBFn: \u0111\u1EA9y l\xF9i k\u1EBB \u0111\u1ECBch. B\u1ECB tr\xFAng \u0111\u1EA1n: c\u1EEDa ch\u1EB7n \u0111\u1EA1n r\u1ED3i v\u1EE1.",
+        rageDescription: "T\u1EE5 n\u0103ng l\u01B0\u1EE3ng xanh l\xE1 nh\u1EA1t s\u1EAFc b\xE9n v\xE0o n\u1EAFm \u0111\u1EA5m r\u1ED3i \u0111\u1EA5m m\u1EA1nh (128 DMG), h\u1EA5t bay \u0111\u1ED1i th\u1EE7, PH\xC1 BLOCK & Cho\xE1ng (0.9s).",
+        color: "#4ADE80"
+      },
+      {
+        id: "hakari_steel_ball",
+        slot: 1,
+        name: "Steel Ball",
+        rageName: "\u0110\xE1 Ph\u1EA3i M\u1EA1nh",
+        cooldown: 4.2,
+        damage: 72,
+        element: "physical",
+        description: "B\xFAng vi\xEAn bi th\xE9p bay t\u1ED1i \u0111a 15% \u0111\u1ED9 d\xE0i map (c\xF3 th\u1EC3 n\u1EA3y m\u1EB7t s\xE0n/t\u01B0\u1EDDng/platform trong gi\u1EDBi h\u1EA1n t\u1EA7m bay). Tr\xFAng \u0111\u1ECBch g\xE2y Cho\xE1ng ng\u1EAFn; n\u1EBFu \u2264 5% \u0111\u1ED9 d\xE0i map s\u1EBD h\u1EA5t v\u0103ng! (C\xF3 th\u1EC3 block)",
+        rageDescription: "C\xFA \u0111\xE1 uy l\u1EF1c (148 DMG): khi tr\xFAng s\u1EBD tri\u1EC7u h\u1ED3i 2 c\u1EEDa ch\u1EDBp sau l\u01B0ng \u0111\u1ECBch ch\u1EB7n \u0111\u01B0\u1EDDng bay, sau \u0111\xF3 nh\u1EA3y \u0111\u1EA1p xuy\xEAn c\u1EEDa h\u1EA5t \u0111\u1ECBch v\u1EC1 h\u01B0\u1EDBng h\u1ECD \u0111ang nh\xECn! PH\xC1 BLOCK & Cho\xE1ng.",
+        color: "#94A3B8"
+      },
+      {
+        id: "hakari_shutter_pachinko",
+        slot: 2,
+        name: "Shutters Pachinko",
+        rageName: "\u0110\u1ED9c \u0110\u1EAFc H\u1ED3i Sinh",
+        cooldown: 7.5,
+        damage: 88,
+        element: "chaos",
+        description: "Tri\u1EC7u h\u1ED3i hai c\u1EEDa ch\u1EDBp k\u1EB9p th\xE2n \u0111\u1ECBch t\u1EEB t\u1ED1i \u0111a 25% \u0111\u1ED9 d\xE0i map (88 DMG), l\xE0m \u0111\u1ECBch \u0111\u1EE9ng y\xEAn (1.15s) v\xE0 chuy\u1EC3n Hakari sang \u0111\xF2n \u0111\xE1nh th\u01B0\u1EDDng th\u1EE9 3. (C\xF3 th\u1EC3 block)",
+        rageDescription: "B\u1ECA KH\xD3A cho \u0111\u1EBFn khi HP \u2264 10%. Khi k\xEDch ho\u1EA1t s\u1EBD h\u1ED3i m\xE1u li\xEAn t\u1EE5c 50 HP/s trong 8 gi\xE2y!",
+        color: "#86EFAC"
+      }
+    ]
+  },
+  {
+    id: "luffy",
+    name: "Luffy",
+    title: "Monkey D. Luffy \xB7 Vua H\u1EA3i T\u1EB7c",
+    archetype: "Cao Su \xB7 C\u1EADn Chi\u1EBFn \xB7 Gear 5",
+    category: "shop",
+    price: 800,
+    primaryColor: "#DC2626",
+    secondaryColor: "#1E3A8A",
+    accentColor: "#FACC15",
+    isMetallic: false,
+    stats: {
+      hp: 1520,
+      damage: 48,
+      defense: 22,
+      speed: 375,
+      critRate: 0.18,
+      jumpForce: 730,
+      weight: 1
+    },
+    passiveName: "C\u01A1 Th\u1EC3 Cao Su",
+    passiveDesc: "Gi\u1EA3m 80% s\xE1t th\u01B0\u01A1ng li\xEAn quan \u0111\u1EBFn \u0110i\u1EC7n/S\xE9t v\xE0 Bom/N\u1ED5. Khi b\u1EADt N\u1ED9 Gear 5 t\u0103ng kh\xE1ng l\xEAn 90%!",
+    rageName: "Gear 5 \xB7 Nika",
+    rageDesc: "H\xF3a th\xE2n Th\u1EA7n M\u1EB7t Tr\u1EDDi Nika trong 10s, kh\xE1ng 90% s\xE9t & bom v\xE0 bi\u1EBFn \u0111\u1ED5i 3 chi\xEAu: [C1 Nh\u1EA3y b\u1EAFt s\xE9t n\xE9m auto-aim \xB7 PH\xC1 BLOCK] \xB7 [C2 Ph\xF3ng to tay lao \u0111\u1EA5m \xB7 PH\xC1 BLOCK] \xB7 [C3 T\u1ED1c bi\u1EBFn n\xE9m \u0111\u1ECBch v\xE0o t\u01B0\u1EDDng \xB7 Block \u0111\u01B0\u1EE3c].",
+    skills: [
+      {
+        id: "luffy_gomu_rocket",
+        slot: 0,
+        name: "Gomu Gomu Rocket",
+        rageName: "B\u1EAFt S\xE9t N\xE9m \u0110\u1ECBch",
+        cooldown: 5.4,
+        damage: 96,
+        element: "physical",
+        description: "K\xE9o d\xE0i tay b\xE1m v\xE0o \u0111\u1ED1i th\u1EE7 r\u1ED3i r\xFAt ng\u1EAFn k\xE9o c\u1EA3 c\u01A1 th\u1EC3 lao \u0111\u1EADp m\u1EA1nh (Auto-aim), g\xE2y Cho\xE1ng (0.95s) & PH\xC1 BLOCK.",
+        rageDescription: "Nh\u1EA3y l\xEAn tr\u1EDDi, sau 1 gi\xE2y s\xE9t \u0111\xE1nh xu\u1ED1ng, b\u1EAFt tr\u1ECDn tia s\xE9t r\u1ED3i n\xE9m th\u1EB3ng v\xE0o \u0111\u1ED1i th\u1EE7 (Auto-aim s\xE9t, x1.25 DMG), PH\xC1 BLOCK & Cho\xE1ng.",
+        color: "#EF4444"
+      },
+      {
+        id: "luffy_gatling_blitz",
+        slot: 1,
+        name: "Jet Gatling Blitz",
+        rageName: "C\u1EF1 Quy\u1EC1n Lao K\xEDch",
+        cooldown: 6.2,
+        damage: 118,
+        element: "physical",
+        description: "Lao ra sau l\u01B0ng \u0111\u1ED1i th\u1EE7, tung m\u01B0a \u0111\u1EA5m li\xEAn t\u1EE5c + \u0111\u1EA9y l\xF9i m\u1EA1nh! PH\xC1 BLOCK & Cho\xE1ng (0.75s).",
+        rageDescription: "Ph\xF3ng to c\xE1nh tay kh\u1ED5ng l\u1ED3 b\u1ECDc Haki r\u1ED3i lao t\u1EDBi \u0111\u1EA5m th\u1EB3ng v\xE0o \u0111\u1ED1i th\u1EE7 (206 DMG - x1.25). PH\xC1 BLOCK!",
+        color: "#F59E0B"
+      },
+      {
+        id: "luffy_gear_4",
+        slot: 2,
+        name: "Gear 4 \xB7 Boundman",
+        rageName: "N\xE9m T\u01B0\u1EDDng Th\u1EA7n T\u1ED1c",
+        cooldown: 14,
+        damage: 0,
+        element: "physical",
+        description: "G\u1ED3ng ng\u01B0\u1EDDi bi\u1EBFn h\xECnh Gear 4 trong 10 gi\xE2y: t\u0103ng m\u1EA1nh t\u1ED1c \u0111\u1ED9 (+35%) v\xE0 s\xE1t th\u01B0\u01A1ng \u0111\xF2n \u0111\xE1nh th\u01B0\u1EDDng (+55%).",
+        rageDescription: "T\u1ED1c bi\u1EBFn t\u1EDBi tr\u01B0\u1EDBc m\u1EB7t, t\xF3m l\u1EA5y \u0111\u1ED1i th\u1EE7 n\xE9m m\u1EA1nh v\xE0o t\u01B0\u1EDDng g\xE2y s\xE1t th\u01B0\u01A1ng c\u1EF1c l\u1EDBn (185 DMG - x1.25) & Cho\xE1ng (1.15s). (C\xF3 th\u1EC3 block)",
+        color: "#B91C1C"
       }
     ]
   }
@@ -2636,6 +2970,8 @@ function getCharacterById(id) {
 }
 
 // src/game/cosmetics.ts
+var EXCLUSIVE_MYTHICAL_FRAME_ID = "frame_mythical_exclusive";
+var EXCLUSIVE_DUCK_EFFECT_ID = "frame_duck_exclusive";
 var COSMETICS_CATALOG = [
   // ===================== PROFILE FRAMES (4 Classic + 12 Discord-Inspired Effects) =====================
   {
@@ -2827,23 +3163,60 @@ var COSMETICS_CATALOG = [
     frameBadge: "NITRO PRISM",
     discordEffect: "nitro_prism"
   },
-  // ===================== VICTORY EFFECTS =====================
+  // ---- New Festive & Floral Luxury Profile Frames (980 - 1200 xu) ----
+  {
+    id: "frame_starlight_lace",
+    name: "Khung Ren \xC1nh Sao (B\u1EA1ch Ng\xE2n)",
+    category: "profile_frame",
+    price: 980,
+    description: "H\u1ECDa ti\u1EBFt ren b\u1EA1c \xE1nh t\xEDm u\u1ED1n l\u01B0\u1EE3n 4 g\xF3c k\xE8m sao pha l\xEA l\u1EA5p l\xE1nh d\u1ECBu m\u1EAFt. Thu\u1EA7n trang tr\xED, 0% PvP.",
+    primaryColor: "#E0E7FF",
+    secondaryColor: "#C4B5FD",
+    frameClass: "ring-2 ring-purple-200/80 shadow-[0_0_30px_rgba(216,180,254,0.5),0_0_16px_rgba(248,250,252,0.28)] border-indigo-200/75",
+    frameBadge: "REN \xC1NH SAO",
+    discordEffect: "starlight_lace"
+  },
+  {
+    id: "frame_holly_garland",
+    name: "Khung V\xF2ng Th\xF4ng N\u01A1 \u0110\u1ECF",
+    category: "profile_frame",
+    price: 1150,
+    description: "V\xF2ng th\xF4ng Gi\xE1ng Sinh xanh th\u1EABm vi\u1EC1n tr\xEAn d\u01B0\u1EDBi, n\u01A1 \u0111\u1ECF l\u1EE5a n\u1ED5i b\u1EADt \u1EDF \u0111\u1EC9nh, chu\xF4ng v\xE0ng hai g\xF3c v\xE0 qu\u1EA3 m\u1ECDng l\u1EA5p l\xE1nh. 0% PvP.",
+    primaryColor: "#F87171",
+    secondaryColor: "#166534",
+    frameClass: "ring-2 ring-emerald-700/90 shadow-[0_0_32px_rgba(220,38,38,0.45),0_0_18px_rgba(34,197,94,0.28)] border-red-500/75",
+    frameBadge: "GI\xC1NG SINH",
+    discordEffect: "holly_garland"
+  },
+  {
+    id: "frame_silver_briar",
+    name: "Khung Hoa H\u1ED3ng Tr\u1EAFng (B\u1EA1c C\u1ED5 \u0110i\u1EC3n)",
+    category: "profile_frame",
+    price: 1200,
+    description: "C\u1ED5ng d\xE2y leo b\u1EA1c \xE1nh o\u1EA3i h\u01B0\u01A1ng ch\u1EA1m kh\u1EAFc tinh x\u1EA3o v\u1EDBi \u0111\xF3a hoa h\u1ED3ng tr\u1EAFng ng\xE0 t\u1ECFa s\xE1ng hai \u0111\u1EA7u h\u1ED3 s\u01A1. 0% PvP.",
+    primaryColor: "#F8FAFC",
+    secondaryColor: "#A5B4FC",
+    frameClass: "ring-2 ring-indigo-200/85 shadow-[0_0_34px_rgba(199,210,254,0.52),0_0_18px_rgba(255,255,255,0.28)] border-slate-200/80",
+    frameBadge: "B\u1EA0CH H\u1ED2NG",
+    discordEffect: "silver_briar"
+  },
+  // ===================== VICTORY / FINISHER EFFECTS =====================
   {
     id: "victory_gold_fireworks",
-    name: "Ph\xE1o Hoa Ho\xE0ng Kim",
+    name: "K\u1EBFt Li\u1EC5u: Ph\xE1o Hoa Ho\xE0ng Kim",
     category: "victory_effect",
     price: 320,
-    description: "M\xE0n m\u01B0a ph\xE1o hoa v\xE0ng r\u1EF1c r\u1EE1 khi chi\u1EBFn th\u1EAFng. Kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
+    description: "Khi h\u1EA1 g\u1EE5c \u0111\u1ED1i th\u1EE7, ph\xE1o hoa b\u1EAFn l\xEAn 3 ph\xEDa r\u1ED3i n\u1ED5 bung \u0111\u1EC3 l\u1EA1i v\u1EE5n ph\xE1o hoa ho\xE0ng kim r\u01A1i t\u1EEB t\u1EEB. Thu\u1EA7n hi\u1EC7u \u1EE9ng.",
     primaryColor: "#FACC15",
     secondaryColor: "#F97316",
     victoryKind: "gold_fireworks"
   },
   {
     id: "victory_sakura_petals",
-    name: "C\xE1nh Hoa Anh \u0110\xE0o",
+    name: "K\u1EBFt Li\u1EC5u: C\xE1nh Hoa Anh \u0110\xE0o",
     category: "victory_effect",
     price: 280,
-    description: "C\u01A1n m\u01B0a c\xE1nh hoa anh \u0111\xE0o tung bay tr\xEAn b\u1EA3ng k\u1EBFt qu\u1EA3 th\u1EAFng. Kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
+    description: "M\u1ED9t c\u01A1n gi\xF3 l\u1EDBn th\u1ED5i cu\u1ED9n h\xE0ng ch\u1EE5c c\xE1nh hoa anh \u0111\xE0o bay l\u01B0\u1EDBt qua n\u01A1i \u0111\u1ED1i th\u1EE7 g\u1EE5c ng\xE3. Thu\u1EA7n hi\u1EC7u \u1EE9ng.",
     primaryColor: "#F472B6",
     secondaryColor: "#FBCFE8",
     victoryKind: "sakura_petals"
@@ -2860,76 +3233,181 @@ var COSMETICS_CATALOG = [
   },
   {
     id: "victory_void_rift",
-    name: "V\u1EBFt N\u1EE9t H\u01B0 Kh\xF4ng",
+    name: "K\u1EBFt Li\u1EC5u: V\u1EBFt N\u1EE9t H\u01B0 Kh\xF4ng",
     category: "victory_effect",
     price: 480,
-    description: "H\xE0o quang t\xEDm H\u01B0 Kh\xF4ng xo\xE1y quanh m\xE0n h\xECnh khi h\u1EA1 g\u1EE5c \u0111\u1ED1i th\u1EE7. Thu\u1EA7n hi\u1EC7u \u1EE9ng.",
+    description: "M\u1EDF ra v\u1EBFt n\u1EE9t h\u01B0 kh\xF4ng t\xEDm \u0111en v\xE0 h\xFAt th\u1EB3ng \u0111\u1ED1i th\u1EE7 thua cu\u1ED9c v\xE0o b\xEAn trong. Thu\u1EA7n hi\u1EC7u \u1EE9ng.",
     primaryColor: "#C084FC",
     secondaryColor: "#7C3AED",
     victoryKind: "void_rift"
   },
   {
     id: "victory_angelic_light",
-    name: "\xC1nh S\xE1ng Thi\xEAn \u0110\u01B0\u1EDDng",
+    name: "K\u1EBFt Li\u1EC5u: \xC1nh S\xE1ng Thi\xEAn \u0110\u01B0\u1EDDng",
     category: "victory_effect",
     price: 400,
-    description: "C\u1ED9t s\xE1ng th\xE1nh thi\u1EC7n chi\u1EBFu r\u1ECDi chi\u1EBFn th\u1EAFng. Thu\u1EA7n trang tr\xED.",
+    description: "T\u1EA1o n\xEAn n\u1EA5c thang Jacob r\u1EF1c r\u1EE1 chi\u1EBFu xu\u1ED1ng v\xE0 k\xE9o \u0111\u1ED1i th\u1EE7 thua cu\u1ED9c bay l\xEAn tr\u1EDDi cao. Thu\u1EA7n hi\u1EC7u \u1EE9ng.",
     primaryColor: "#FEF08A",
     secondaryColor: "#FFFFFF",
     victoryKind: "angelic_light"
   },
-  // ===================== CHARACTER MODEL SWAPS =====================
   {
-    id: "model_golden_statue",
-    name: "Model T\u01B0\u1EE3ng Ho\xE0ng Kim",
-    category: "model_swap",
+    id: "finisher_lightning_strike",
+    name: "K\u1EBFt Li\u1EC5u: S\xE9t \u0110\xE1nh Xu\u1ED1ng",
+    category: "victory_effect",
     price: 450,
-    description: "Bi\u1EBFn ngo\u1EA1i h\xECnh nh\xE2n v\u1EADt th\xE0nh t\u01B0\u1EE3ng v\xE0ng \xF3ng \xE1nh. Kh\xF4ng thay \u0111\u1ED5i hitbox hay ch\u1EC9 s\u1ED1.",
-    primaryColor: "#FACC15",
-    secondaryColor: "#92400E",
-    modelStyle: "golden_statue"
+    description: "Khi h\u1EA1 g\u1EE5c \u0111\u1ED1i th\u1EE7, ba tia s\xE9t gi\xE1ng th\u1EB3ng xu\u1ED1ng ch\u1ED7 h\u1ECD ng\xE3, k\xE8m s\xF3ng xung k\xEDch v\xE0 v\u1EBFt ch\xE1y x\xE9m. Thu\u1EA7n hi\u1EC7u \u1EE9ng, kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
+    primaryColor: "#60A5FA",
+    secondaryColor: "#A5F3FC",
+    victoryKind: "lightning_strike"
   },
   {
-    id: "model_hologram_cyber",
-    name: "Model Hologram T\u01B0\u01A1ng Lai",
-    category: "model_swap",
+    id: "finisher_confetti_burst",
+    name: "K\u1EBFt Li\u1EC5u: N\u1ED5 Confeti",
+    category: "victory_effect",
+    price: 380,
+    description: "\u0110\u1ED1i th\u1EE7 g\u1EE5c xu\u1ED1ng trong ti\u1EBFng n\u1ED5 confeti nhi\u1EC1u m\xE0u b\u1EAFn tung l\xEAn kh\xF4ng trung. Thu\u1EA7n hi\u1EC7u \u1EE9ng, kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
+    primaryColor: "#F472B6",
+    secondaryColor: "#FACC15",
+    victoryKind: "confetti_burst"
+  },
+  {
+    id: "finisher_butterflies",
+    name: "K\u1EBFt Li\u1EC5u: B\u01B0\u01A1m B\u01B0\u1EDBm Bay",
+    category: "victory_effect",
+    price: 420,
+    description: "M\u1ED9t \u0111\xE0n b\u01B0\u01A1m b\u01B0\u1EDBm r\u1EF1c r\u1EE1 bay l\xEAn t\u1EEB n\u01A1i \u0111\u1ED1i th\u1EE7 g\u1EE5c ng\xE3. Thu\u1EA7n hi\u1EC7u \u1EE9ng, kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
+    primaryColor: "#C084FC",
+    secondaryColor: "#F9A8D4",
+    victoryKind: "butterflies"
+  },
+  {
+    id: "finisher_magician_vanish",
+    name: "K\u1EBFt Li\u1EC5u: \u1EA2o Thu\u1EADt Gia Bi\u1EBFn M\u1EA5t",
+    category: "victory_effect",
     price: 520,
-    description: "Hi\u1EC7u \u1EE9ng b\xF3ng \u1EA3nh k\u1EF9 thu\u1EADt s\u1ED1 xanh cyan trong su\u1ED1t. Kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
-    primaryColor: "#22D3EE",
-    secondaryColor: "#0284C7",
-    modelStyle: "hologram_cyber"
+    description: "\u0110\u1ED1i th\u1EE7 bi\u1EBFn m\u1EA5t trong l\xE0n kh\xF3i ma thu\u1EADt, \u0111\u1EC3 l\u1EA1i l\xE1 b\xE0i bay t\u1EE9 tung v\xE0 chi\u1EBFc m\u0169 \u1EA3o thu\u1EADt gia r\u01A1i xu\u1ED1ng. Thu\u1EA7n hi\u1EC7u \u1EE9ng, kh\xF4ng \u1EA3nh h\u01B0\u1EDFng PvP.",
+    primaryColor: "#A78BFA",
+    secondaryColor: "#FDE68A",
+    victoryKind: "magician_vanish"
   },
+  // ===================== NAMEPLATE DECORATIONS (5) =====================
   {
-    id: "model_shadow_silhouette",
-    name: "Model B\xF3ng Ma H\u1EAFc \xC1m",
-    category: "model_swap",
-    price: 480,
-    description: "Ngo\u1EA1i h\xECnh h\u1EAFc \u1EA3nh v\u1EDBi vi\u1EC1n ph\xE1t s\xE1ng \u0111\u1ECF th\u1EABm c\u1EF1c ng\u1EA7u. Thu\u1EA7n trang tr\xED.",
-    primaryColor: "#F43F5E",
-    secondaryColor: "#0F172A",
-    modelStyle: "shadow_silhouette"
-  },
-  {
-    id: "model_spirit_jade",
-    name: "Model Ng\u1ECDc B\xEDch Thanh T\u1ECBnh",
-    category: "model_swap",
-    price: 400,
-    description: "Ngo\u1EA1i h\xECnh ph\u1EE7 s\u1EAFc ng\u1ECDc b\xEDch ph\xE1t s\xE1ng d\u1ECBu m\u1EAFt. Kh\xF4ng \u1EA3nh h\u01B0\u1EDFng ch\u1EC9 s\u1ED1.",
-    primaryColor: "#34D399",
-    secondaryColor: "#065F46",
-    modelStyle: "spirit_jade"
-  },
-  {
-    id: "model_retro_neon",
-    name: "Model Retro Neon",
-    category: "model_swap",
-    price: 360,
-    description: "\u0110\u01B0\u1EDDng vi\u1EC1n neon phong c\xE1ch arcade c\u1ED5 \u0111i\u1EC3n. Kh\xF4ng thay \u0111\u1ED5i s\xE1t th\u01B0\u01A1ng hay t\u1ED1c \u0111\u1ED9.",
-    primaryColor: "#E879F9",
+    id: "nameplate_rainy_pond",
+    name: "B\u1EA3ng T\xEAn: H\u1ED3 Sen M\u01B0a",
+    category: "nameplate",
+    price: 380,
+    description: "Trang tr\xED b\u1EA3ng t\xEAn phong c\u1EA3nh h\u1ED3 sen xanh th\u1EABm v\u1EDBi l\xE1 sen, \u0111\xE1 cu\u1ED9i v\xE0 gi\u1ECDt m\u01B0a g\u1EE3n s\xF3ng. 0% PvP.",
+    primaryColor: "#4ADE80",
     secondaryColor: "#38BDF8",
-    modelStyle: "retro_neon"
+    nameplateStyle: "rainy_pond"
+  },
+  {
+    id: "nameplate_moonlit_night",
+    name: "B\u1EA3ng T\xEAn: Tr\u0103ng Khuy\u1EBFt \u0110\xEAm M\xE2y",
+    category: "nameplate",
+    price: 420,
+    description: "Trang tr\xED b\u1EA3ng t\xEAn b\u1EA7u tr\u1EDDi \u0111\xEAm xanh th\u1EB3m v\u1EDBi tr\u0103ng khuy\u1EBFt ph\xE1t s\xE1ng, sao b\u0103ng v\xE0 t\u1EA7ng m\xE2y b\u1ED3ng b\u1EC1nh. 0% PvP.",
+    primaryColor: "#60A5FA",
+    secondaryColor: "#E0F2FE",
+    nameplateStyle: "moonlit_night"
+  },
+  {
+    id: "nameplate_cosmic_nebula",
+    name: "B\u1EA3ng T\xEAn: Tinh V\xE2n T\xEDm",
+    category: "nameplate",
+    price: 450,
+    description: "Trang tr\xED b\u1EA3ng t\xEAn tinh v\xE2n t\xEDm h\u1ED3ng huy\u1EC1n \u1EA3o tr\xEAn n\u1EC1n v\u0169 tr\u1EE5 s\xE2u th\u1EB3m. 0% PvP.",
+    primaryColor: "#E879F9",
+    secondaryColor: "#6366F1",
+    nameplateStyle: "cosmic_nebula"
+  },
+  {
+    id: "nameplate_twilight_stardust",
+    name: "B\u1EA3ng T\xEAn: D\u1EA3i Ng\xE2n H\xE0 B\u0103ng",
+    category: "nameplate",
+    price: 460,
+    description: "Trang tr\xED b\u1EA3ng t\xEAn d\u1EA3i \xE1nh s\xE1ng xanh t\xEDm ph\u1EA5n tr\u1EA3i ch\xE9o k\xE8m sao l\u1EA5p l\xE1nh d\u1ECBu m\u1EAFt. 0% PvP.",
+    primaryColor: "#C4B5FD",
+    secondaryColor: "#93C5FD",
+    nameplateStyle: "twilight_stardust"
+  },
+  {
+    id: "nameplate_solar_ember",
+    name: "B\u1EA3ng T\xEAn: Tia L\u1EEDa Ho\xE0ng Kim",
+    category: "nameplate",
+    price: 490,
+    description: "Trang tr\xED b\u1EA3ng t\xEAn b\u1EEBng s\xE1ng \xE1nh l\u1EEDa v\xE0ng cam v\u1EDBi v\u1EC7t tia t\u1ED1c \u0111\u1ED9 r\u1EF1c ch\xE1y. 0% PvP.",
+    primaryColor: "#FB923C",
+    secondaryColor: "#FDE047",
+    nameplateStyle: "solar_ember"
+  },
+  // ---- New Festive & Floral Luxury Nameplates (720 - 880 xu) ----
+  {
+    id: "nameplate_velvet_frost",
+    name: "B\u1EA3ng T\xEAn: \u0110\xEAm Tuy\u1EBFt Chu\xF4ng V\xE0ng",
+    category: "nameplate",
+    price: 720,
+    description: "N\u1EC1n nhung xanh \u0111\xEAm ph\u1EE7 tuy\u1EBFt r\u01A1i nh\u1EB9, c\xE0nh th\xF4ng b\u0103ng s\u01B0\u01A1ng v\xE0 \xE1nh \u0111\xE8n bokeh v\xE0ng \u1EA5m. 0% PvP.",
+    primaryColor: "#FDE68A",
+    secondaryColor: "#34D399",
+    nameplateStyle: "velvet_frost"
+  },
+  {
+    id: "nameplate_holly_ribbon",
+    name: "B\u1EA3ng T\xEAn: N\u01A1 \u0110\u1ECF Gi\xE1ng Sinh",
+    category: "nameplate",
+    price: 780,
+    description: "N\u1EC1n xanh th\xF4ng tr\u1EA7m \u1EA5m v\u1EDBi n\u01A1 ruy b\u0103ng \u0111\u1ECF l\u1EE5a u\u1ED1n l\u01B0\u1EE3n, nh\xE1nh l\xE1 nh\u1EF1a ru\u1ED3i, qu\u1EA3 m\u1ECDng \u0111\u1ECF v\xE0 \xE1nh sao v\xE0ng. 0% PvP.",
+    primaryColor: "#EF4444",
+    secondaryColor: "#22C55E",
+    nameplateStyle: "holly_ribbon"
+  },
+  {
+    id: "nameplate_moonlit_petals",
+    name: "B\u1EA3ng T\xEAn: C\xE1nh Hoa \xC1nh Tr\u0103ng",
+    category: "nameplate",
+    price: 880,
+    description: "N\u1EC1n \u0111\xEAm o\u1EA3i h\u01B0\u01A1ng huy\u1EC1n b\xED v\u1EDBi nh\u1EEFng c\xE1nh hoa tr\u1EAFng ph\xE1t s\xE1ng b\u1ED3ng b\u1EC1nh v\xE0 tinh t\xFA l\u1EA5p l\xE1nh. 0% PvP.",
+    primaryColor: "#F5F3FF",
+    secondaryColor: "#C4B5FD",
+    nameplateStyle: "moonlit_petals"
+  },
+  // ===================== EXCLUSIVE ACHIEVEMENT COSMETICS (NOT COUNTED IN THE 30 SHOP ITEMS) =====================
+  {
+    id: EXCLUSIVE_MYTHICAL_FRAME_ID,
+    name: "Khung Hoa D\xE2y R\u1EEBng Xanh",
+    category: "profile_frame",
+    price: 0,
+    exclusive: true,
+    unlockHint: "M\u1EDF kh\xF3a t\u1EA5t c\u1EA3 Skin Mythical",
+    description: "Khung h\u1ED3 s\u01A1 \u0111\u1ED9c quy\u1EC1n: d\xE2y leo xanh u\u1ED1n l\u01B0\u1EE3n tr\xEAn d\u01B0\u1EDBi, l\xE1 ng\u1ECDc b\xEDch, hoa tr\u1EAFng nh\u1EE5y v\xE0ng ph\xE1t s\xE1ng d\u1ECBu v\xE0 \xE1nh sao l\u1EA5p l\xE1nh. 0% PvP.",
+    primaryColor: "#86EFAC",
+    secondaryColor: "#FEF9C3",
+    frameClass: "ring-2 ring-emerald-300/75 shadow-[0_0_32px_rgba(134,239,172,0.45),0_0_18px_rgba(254,249,195,0.35)] border-emerald-300/70",
+    frameBadge: "HOA D\xC2Y \u0110\u1ED8C QUY\u1EC0N",
+    discordEffect: "mythical_exclusive"
+  },
+  {
+    id: EXCLUSIVE_DUCK_EFFECT_ID,
+    name: "Hi\u1EC7u \u1EE8ng V\u1ECBt L\u1EB7n H\u1ED3 Sen",
+    category: "profile_frame",
+    price: 0,
+    exclusive: true,
+    unlockHint: "M\u1EDF kh\xF3a to\xE0n b\u1ED9 trang tr\xED trong Shop",
+    description: "Hi\u1EC7u \u1EE9ng h\u1ED3 s\u01A1 \u0111\u1ED9c quy\u1EC1n: m\u1EB7t n\u01B0\u1EDBc trong xanh l\u1EA5p l\xE1nh v\u1EDBi l\xE1 sen, tia n\u1EAFng xuy\xEAn xu\u1ED1ng \u0111\xE1y h\u1ED3 v\xE0 ch\xFA v\u1ECBt tr\u1EAFng \u0111ang l\u1EB7n ch\xFAi \u0111\u1EA7u c\u1EF1c d\u1EC5 th\u01B0\u01A1ng. 0% PvP.",
+    primaryColor: "#7DD3FC",
+    secondaryColor: "#0C4A6E",
+    frameClass: "ring-2 ring-sky-300/80 shadow-[0_0_34px_rgba(56,189,248,0.5),0_0_18px_rgba(125,211,252,0.35)] border-sky-200/80",
+    frameBadge: "V\u1ECAT L\u1EB6N \u0110\u1ED8C QUY\u1EC0N",
+    discordEffect: "duck_exclusive"
   }
 ];
+var SHOP_COSMETICS = COSMETICS_CATALOG.filter((c) => !c.exclusive);
+function isExclusiveCosmetic(id) {
+  if (!id) return false;
+  return Boolean(COSMETIC_BY_ID.get(id)?.exclusive);
+}
 var COSMETIC_BY_ID = new Map(
   COSMETICS_CATALOG.map((c) => [c.id, c])
 );
@@ -2976,9 +3454,18 @@ var BOT_WIN_RP_BY_DIFFICULTY = {
   hard: RANK_BALANCE.HARD_BOT_WIN_POINTS,
   expert: RANK_BALANCE.EXPERT_BOT_WIN_POINTS
 };
-function getBotWinRankPoints(difficulty) {
+var BOT_RP_FORMAT_MULTIPLIER = { bo1: 0.5, bo3: 1, bo5: 1.5 };
+function getBotRpFormatMultiplier(totalRounds) {
+  const rounds = Number.isFinite(totalRounds) ? Math.floor(Number(totalRounds)) : 3;
+  if (rounds <= 1) return BOT_RP_FORMAT_MULTIPLIER.bo1;
+  if (rounds === 2 || rounds === 3) return BOT_RP_FORMAT_MULTIPLIER.bo3;
+  return BOT_RP_FORMAT_MULTIPLIER.bo5;
+}
+function getBotWinRankPoints(difficulty, totalRounds) {
   const key = difficulty && difficulty in BOT_WIN_RP_BY_DIFFICULTY ? difficulty : "normal";
-  return BOT_WIN_RP_BY_DIFFICULTY[key];
+  const base = BOT_WIN_RP_BY_DIFFICULTY[key];
+  if (base <= 0) return 0;
+  return Math.max(1, Math.round(base * getBotRpFormatMultiplier(totalRounds)));
 }
 var BOSS_WIN_RP_BY_DIFFICULTY = {
   easy: 10,
@@ -2995,6 +3482,123 @@ var BOSS_NO_HP_LOST_RP_BONUS = {
 function getBossWinRankPoints(difficulty, noHpLost) {
   const key = difficulty && difficulty in BOSS_WIN_RP_BY_DIFFICULTY ? difficulty : "normal";
   return BOSS_WIN_RP_BY_DIFFICULTY[key] + (noHpLost ? BOSS_NO_HP_LOST_RP_BONUS[key] : 0);
+}
+var BOT_LOSS_RP_BY_DIFFICULTY = {
+  easy: 0,
+  normal: -3,
+  hard: -6,
+  expert: -10
+};
+function getBotLossRankPoints(difficulty, totalRounds) {
+  const key = difficulty && difficulty in BOT_LOSS_RP_BY_DIFFICULTY ? difficulty : "normal";
+  const base = BOT_LOSS_RP_BY_DIFFICULTY[key];
+  if (base >= 0) return 0;
+  return -Math.max(1, Math.round(Math.abs(base) * getBotRpFormatMultiplier(totalRounds)));
+}
+var BOSS_LOSS_RP_BY_DIFFICULTY = {
+  easy: -5,
+  normal: -15,
+  hard: -30,
+  expert: -50
+};
+function getBossLossRankPoints(difficulty, totalRounds) {
+  const key = difficulty && difficulty in BOSS_LOSS_RP_BY_DIFFICULTY ? difficulty : "normal";
+  const base = BOSS_LOSS_RP_BY_DIFFICULTY[key];
+  const rounds = Number.isFinite(totalRounds) ? Math.floor(Number(totalRounds)) : 1;
+  const mult = rounds >= 4 ? BOT_RP_FORMAT_MULTIPLIER.bo5 : 1;
+  return -Math.max(1, Math.round(Math.abs(base) * mult));
+}
+var DEFAULT_RANK_THRESHOLDS = {
+  dong: 0,
+  bac: 300,
+  vang: 700,
+  bach_kim: 1200,
+  kim_cuong: 1800,
+  huyen_thoai: 2600
+};
+var RANK_TIERS = [
+  {
+    id: "dong",
+    name: "\u0110\u1ED3ng",
+    minPoints: DEFAULT_RANK_THRESHOLDS.dong,
+    color: "#CD7F32",
+    accentColor: "#FDBA74",
+    bgColor: "#451A03",
+    gemCount: 1
+  },
+  {
+    id: "bac",
+    name: "B\u1EA1c",
+    minPoints: DEFAULT_RANK_THRESHOLDS.bac,
+    color: "#CBD5E1",
+    accentColor: "#F8FAFC",
+    bgColor: "#1E293B",
+    gemCount: 2
+  },
+  {
+    id: "vang",
+    name: "V\xE0ng",
+    minPoints: DEFAULT_RANK_THRESHOLDS.vang,
+    color: "#FACC15",
+    accentColor: "#FEF08A",
+    bgColor: "#422006",
+    gemCount: 3
+  },
+  {
+    id: "bach_kim",
+    name: "B\u1EA1ch Kim",
+    minPoints: DEFAULT_RANK_THRESHOLDS.bach_kim,
+    color: "#2DD4BF",
+    accentColor: "#99F6E4",
+    bgColor: "#042F2E",
+    gemCount: 4
+  },
+  {
+    id: "kim_cuong",
+    name: "Kim C\u01B0\u01A1ng",
+    minPoints: DEFAULT_RANK_THRESHOLDS.kim_cuong,
+    color: "#38BDF8",
+    accentColor: "#E0F2FE",
+    bgColor: "#082F49",
+    gemCount: 5
+  },
+  {
+    id: "huyen_thoai",
+    name: "Huy\u1EC1n Tho\u1EA1i",
+    minPoints: DEFAULT_RANK_THRESHOLDS.huyen_thoai,
+    color: "#F43F5E",
+    accentColor: "#FDE047",
+    bgColor: "#4C0519",
+    gemCount: 6
+  }
+];
+function sanitizeRankThresholds(raw) {
+  const safeVal = (key, fallback) => {
+    const n = Number(raw?.[key]);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(5e4, Math.floor(n)));
+  };
+  const dong = 0;
+  const bac = Math.max(dong + 1, safeVal("bac", DEFAULT_RANK_THRESHOLDS.bac));
+  const vang = Math.max(bac + 1, safeVal("vang", DEFAULT_RANK_THRESHOLDS.vang));
+  const bach_kim = Math.max(vang + 1, safeVal("bach_kim", DEFAULT_RANK_THRESHOLDS.bach_kim));
+  const kim_cuong = Math.max(bach_kim + 1, safeVal("kim_cuong", DEFAULT_RANK_THRESHOLDS.kim_cuong));
+  const huyen_thoai = Math.max(kim_cuong + 1, safeVal("huyen_thoai", DEFAULT_RANK_THRESHOLDS.huyen_thoai));
+  return { dong, bac, vang, bach_kim, kim_cuong, huyen_thoai };
+}
+function getRankThresholds() {
+  const out = { ...DEFAULT_RANK_THRESHOLDS };
+  for (const tier of RANK_TIERS) {
+    out[tier.id] = tier.minPoints;
+  }
+  return out;
+}
+function applyRankThresholds(custom) {
+  const clean = sanitizeRankThresholds(custom);
+  for (const tier of RANK_TIERS) {
+    tier.minPoints = clean[tier.id];
+  }
+  return clean;
 }
 var TITLES_CATALOG = [
   {
@@ -3025,19 +3629,72 @@ var TITLES_CATALOG = [
     id: "title_death_defier",
     name: "Ngh\u1ECBch M\u1EC7nh Sinh T\u1ED3n",
     color: "#F43F5E",
-    description: "L\u1EADt k\xE8o \u1EDF ng\u01B0\u1EE1ng m\xE1u c\u1EF1c th\u1EA5p (\u2264 5% HP) t\u1EA1i \u0111\u1ED9 kh\xF3 Expert."
+    description: "L\u1EADt k\xE8o \u1EDF ng\u01B0\u1EE1ng m\xE1u c\u1EF1c th\u1EA5p (\u2264 10% HP) t\u1EA1i \u0111\u1ED9 kh\xF3 Hard/Expert."
   },
   {
     id: "title_skin_collector",
     name: "S\u01B0u T\u1EADp Huy\u1EC1n Tho\u1EA1i",
     color: "#C084FC",
-    description: "S\u1EDF h\u1EEFu t\u1EEB 8 Skin tr\u1EDF l\xEAn ho\u1EB7c quay tr\xFAng Skin Huy\u1EC1n Tho\u1EA1i."
+    description: "S\u1EDF h\u1EEFu t\u1EEB 5 Skin tr\u1EDF l\xEAn ho\u1EB7c quay tr\xFAng Skin Huy\u1EC1n Tho\u1EA1i."
   },
   {
     id: "title_legend",
     name: "Ch\xED T\xF4n Huy\u1EC1n Tho\u1EA1i",
     color: "#FACC15",
-    description: "Ch\u1EA1m m\u1ED1c Rank Huy\u1EC1n Tho\u1EA1i (2.600+ \u0110i\u1EC3m Rank)."
+    description: "Ch\u1EA1m m\u1ED1c Rank Huy\u1EC1n Tho\u1EA1i tr\xEAn b\u1EA3ng x\u1EBFp h\u1EA1ng."
+  },
+  {
+    id: "title_arena_veteran",
+    name: "C\u1EF1u Binh B\u1EA5t Di\u1EC7t",
+    color: "#F59E0B",
+    description: "Ho\xE0n th\xE0nh nhi\u1EC1u tr\u1EADn chi\u1EBFn b\u1EC1n b\u1EC9 v\xE0 l\xE0m ch\u1EE7 nh\u1ECBp \u0111\u1ED9 \u0111\u1EA5u tr\u01B0\u1EDDng."
+  },
+  {
+    id: "title_storm_walker",
+    name: "K\u1EBB D\u1EA1o B\u01B0\u1EDBc B\xE3o T\u1ED1",
+    color: "#22D3EE",
+    description: "Linh ho\u1EA1t th\xEDch nghi tr\u01B0\u1EDBc m\u1ECDi ki\u1EC3u th\u1EDDi ti\u1EBFt kh\u1EAFc nghi\u1EC7t."
+  },
+  {
+    id: "title_lucky_star",
+    name: "Ng\xF4i Sao May M\u1EAFn",
+    color: "#E879F9",
+    description: "Danh hi\u1EC7u l\u1EA5p l\xE1nh d\xE0nh cho c\xE1c tay quay Gacha v\xE0 V\xF2ng Quay \u0111\u1EA7y nh\xE2n ph\u1EA9m."
+  },
+  {
+    id: "title_raid_commander",
+    name: "Ch\u1EC9 Huy \u0110\u1ED9t K\xEDch",
+    color: "#FB7185",
+    description: "Th\u1EE7 l\u0129nh tinh nhu\u1EC7 d\u1EABn d\u1EAFt \u0111\u1ED3ng \u0111\u1ED9i chinh ph\u1EE5c Co-op Raid Boss."
+  },
+  {
+    id: "title_mythical_sovereign",
+    name: "Hoa R\u1EEBng Th\u1EA7n Tho\u1EA1i",
+    color: "#DCFCE7",
+    description: "B\u1EA3ng t\xEAn \u0111\u1ED9c quy\u1EC1n: M\u1EDF kh\xF3a t\u1EA5t c\u1EA3 Skin Mythical (phong c\xE1ch d\xE2y leo hoa tr\u1EAFng r\u1EEBng xanh).",
+    exclusive: true,
+    nameplateStyle: "mythical_exclusive"
+  },
+  {
+    id: "title_season_top1",
+    name: "V\xF4 \u0110\u1ECBch M\xF9a Gi\u1EA3i",
+    color: "#FACC15",
+    description: "Ph\u1EA7n th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n d\xE0nh cho Top 1 \u0111i\u1EC3m Rank khi k\u1EBFt th\xFAc m\xF9a gi\u1EA3i.",
+    exclusive: true
+  },
+  {
+    id: "title_season_top2",
+    name: "\xC1 Qu\xE2n M\xF9a Gi\u1EA3i",
+    color: "#E2E8F0",
+    description: "Ph\u1EA7n th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n d\xE0nh cho Top 2 \u0111i\u1EC3m Rank khi k\u1EBFt th\xFAc m\xF9a gi\u1EA3i.",
+    exclusive: true
+  },
+  {
+    id: "title_season_top3",
+    name: "Qu\xFD Qu\xE2n M\xF9a Gi\u1EA3i",
+    color: "#FB923C",
+    description: "Ph\u1EA7n th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n d\xE0nh cho Top 3 \u0111i\u1EC3m Rank khi k\u1EBFt th\xFAc m\xF9a gi\u1EA3i.",
+    exclusive: true
   }
 ];
 function getTitleById(id) {
@@ -3047,8 +3704,8 @@ function getTitleById(id) {
 // src/game/skins.ts
 var SKIN_BALANCE = {
   MIN_BUFF_PCT: 0.01,
-  MAX_BUFF_PCT: 0.05,
-  MAX_SKIN_BUFF_SPREAD: 0.05,
+  MAX_BUFF_PCT: 0.07,
+  MAX_SKIN_BUFF_SPREAD: 0.35,
   GACHA_COST_COINS: 220,
   GACHA_COIN_COSTS: {
     1: 220,
@@ -3077,7 +3734,7 @@ var SKIN_BALANCE = {
     },
     rare: {
       label: "Uncommon",
-      minBuff: 0.01,
+      minBuff: 0.02,
       maxBuff: 0.02,
       weight: 29,
       color: "#38BDF8",
@@ -3085,7 +3742,7 @@ var SKIN_BALANCE = {
     },
     epic: {
       label: "Rare",
-      minBuff: 0.01,
+      minBuff: 0.03,
       maxBuff: 0.03,
       weight: 10,
       color: "#C084FC",
@@ -3093,16 +3750,16 @@ var SKIN_BALANCE = {
     },
     legendary: {
       label: "Legend",
-      minBuff: 0.01,
-      maxBuff: 0.04,
+      minBuff: 0.05,
+      maxBuff: 0.05,
       weight: 1,
       color: "#FACC15",
       borderClass: "border-amber-400/70 bg-amber-950/40 text-amber-200"
     },
     mythical: {
       label: "Mythical",
-      minBuff: 0.01,
-      maxBuff: 0.05,
+      minBuff: 0.07,
+      maxBuff: 0.07,
       weight: 0.5,
       color: "#F43F5E",
       borderClass: "border-rose-400/80 bg-rose-950/45 text-rose-200"
@@ -3123,7 +3780,7 @@ function clampSkinBuffValue(value, rarity, isSecondary = false) {
   );
   if (!rarity) return Math.round(globalClamped * 100) / 100;
   const range = SKIN_BALANCE.RARITY_META[rarity];
-  const minBound = isSecondary && rarity !== "mythical" ? SKIN_BALANCE.MIN_BUFF_PCT : range.minBuff;
+  const minBound = range.minBuff;
   const rarityClamped = Math.max(minBound, Math.min(range.maxBuff, globalClamped));
   return Math.round(rarityClamped * 100) / 100;
 }
@@ -3142,7 +3799,7 @@ function getResolvedSkinBuffs(skin) {
   ];
 }
 function enforceSkinBuffSpreadCap(buffs, maxTotal = SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD) {
-  const cap = Math.max(0, Math.min(SKIN_BALANCE.MAX_BUFF_PCT, maxTotal));
+  const cap = Math.max(0, maxTotal);
   const result = [];
   let remaining = cap;
   for (const b of buffs) {
@@ -3173,8 +3830,8 @@ function buildMultiStatBuffs(primaryStat, _primaryValue, rarity, charIndex) {
       jump: "speed"
     };
     return enforceSkinBuffSpreadCap([
-      { stat: primaryStat, value: 0.01 },
-      { stat: partnerMap[primaryStat], value: 0.01 }
+      { stat: primaryStat, value: 0.02 },
+      { stat: partnerMap[primaryStat], value: 0.02 }
     ]);
   }
   if (rarity === "epic") {
@@ -3191,26 +3848,26 @@ function buildMultiStatBuffs(primaryStat, _primaryValue, rarity, charIndex) {
     };
     const [s1, s2] = trioMap[primaryStat];
     return enforceSkinBuffSpreadCap([
-      { stat: primaryStat, value: 0.01 },
-      { stat: s1, value: 0.01 },
-      { stat: s2, value: 0.01 }
+      { stat: primaryStat, value: 0.03 },
+      { stat: s1, value: 0.03 },
+      { stat: s2, value: 0.03 }
     ]);
   }
   if (rarity === "mythical") {
     return enforceSkinBuffSpreadCap([
-      { stat: "damage", value: 0.01 },
-      { stat: "defense", value: 0.01 },
-      { stat: "speed", value: 0.01 },
-      { stat: "critRate", value: 0.01 },
-      { stat: "cdr", value: 0.01 }
+      { stat: "damage", value: 0.07 },
+      { stat: "defense", value: 0.07 },
+      { stat: "speed", value: 0.07 },
+      { stat: "critRate", value: 0.07 },
+      { stat: "cdr", value: 0.07 }
     ]);
   }
   const coreFour = ["damage", "defense", "critRate", "speed"];
-  const entries = [{ stat: primaryStat, value: 0.01 }];
+  const entries = [{ stat: primaryStat, value: 0.05 }];
   for (const st of coreFour) {
     if (st === primaryStat) continue;
     if (entries.length >= 4) break;
-    entries.push({ stat: st, value: 0.01 });
+    entries.push({ stat: st, value: 0.05 });
   }
   return enforceSkinBuffSpreadCap(entries);
 }
@@ -3267,12 +3924,12 @@ var CHAR_SKIN_TEMPLATES = [
   },
   {
     charId: "pyra",
-    charName: "Dabi",
+    charName: "Ace",
     presets: [
-      { suffix: "cinder", titlePrefix: "Tro T\xE0n", rarity: "common", buffStat: "damage", buffValue: 0.02, primaryColor: "#1E293B", secondaryColor: "#0F172A", accentColor: "#FB923C", auraColor: "#FB923C" },
-      { suffix: "cobalt", titlePrefix: "H\u1ECFa Lam", rarity: "rare", buffStat: "cdr", buffValue: 0.04, primaryColor: "#1D4ED8", secondaryColor: "#090D16", accentColor: "#60A5FA", auraColor: "#38BDF8" },
-      { suffix: "violet", titlePrefix: "Vi\xEAm H\u1ED3n T\xEDm", rarity: "epic", buffStat: "damage", buffValue: 0.05, primaryColor: "#7E22CE", secondaryColor: "#1E1B4B", accentColor: "#E879F9", auraColor: "#E879F9" },
-      { suffix: "solar", titlePrefix: "B\u1EA1ch Vi\xEAm \u0110\u1ECBa Ng\u1EE5c", rarity: "legendary", buffStat: "damage", buffValue: 0.1, primaryColor: "#F8FAFC", secondaryColor: "#020617", accentColor: "#38BDF8", auraColor: "#7DD3FC" }
+      { suffix: "alabasta", titlePrefix: "\xC1o Cho\xE0ng Sa M\u1EA1c", rarity: "common", buffStat: "damage", buffValue: 0.01, primaryColor: "#92400E", secondaryColor: "#1E293B", accentColor: "#FB923C", auraColor: "#FB923C" },
+      { suffix: "spade", titlePrefix: "H\u1EA3i T\u1EB7c Spade", rarity: "rare", buffStat: "speed", buffValue: 0.02, primaryColor: "#1D4ED8", secondaryColor: "#0F172A", accentColor: "#FACC15", auraColor: "#F97316" },
+      { suffix: "whitebeard", titlePrefix: "\u0110\u1ED9i Tr\u01B0\u1EDFng \u0110\u1ED9i 2", rarity: "epic", buffStat: "damage", buffValue: 0.03, primaryColor: "#DC2626", secondaryColor: "#18181B", accentColor: "#FDE047", auraColor: "#EF4444" },
+      { suffix: "entei", titlePrefix: "Vi\xEAm \u0110\u1EBF M\u1EB7t Tr\u1EDDi", rarity: "legendary", buffStat: "damage", buffValue: 0.05, primaryColor: "#FACC15", secondaryColor: "#9A3412", accentColor: "#FFFFFF", auraColor: "#FB923C" }
     ]
   },
   {
@@ -3464,6 +4121,26 @@ var CHAR_SKIN_TEMPLATES = [
       { suffix: "granite", titlePrefix: "\u0110\u1EA1i Ph\xE1o Tr\xE1n H\u1ED3ng", rarity: "epic", buffStat: "damage", buffValue: 0.03, primaryColor: "#EC4899", secondaryColor: "#111827", accentColor: "#38BDF8", auraColor: "#F43F5E" },
       { suffix: "emperor", titlePrefix: "Ch\xFA Thu\u1EADt Ph\xE1o \u0110\u1EBF", rarity: "legendary", buffStat: "damage", buffValue: 0.04, primaryColor: "#FACC15", secondaryColor: "#1E1B4B", accentColor: "#F43F5E", auraColor: "#F472B6" }
     ]
+  },
+  {
+    charId: "hakari",
+    charName: "Hakari",
+    presets: [
+      { suffix: "tokyo", titlePrefix: "H\u1ECDc Vi\u1EC7n Tokyo", rarity: "common", buffStat: "hp", buffValue: 0.01, primaryColor: "#1E293B", secondaryColor: "#0F172A", accentColor: "#86EFAC", auraColor: "#4ADE80" },
+      { suffix: "fever", titlePrefix: "S\u1ED1t S\xF2ng B\u1EA1c", rarity: "rare", buffStat: "speed", buffValue: 0.02, primaryColor: "#6D28D9", secondaryColor: "#1E1B4B", accentColor: "#F472B6", auraColor: "#E879F9" },
+      { suffix: "crimson", titlePrefix: "T\xE0u T\xECnh \u0110\u1ECF Th\u1EAFm", rarity: "epic", buffStat: "critRate", buffValue: 0.03, primaryColor: "#BE123C", secondaryColor: "#18181B", accentColor: "#FACC15", auraColor: "#FB7185" },
+      { suffix: "jackpot", titlePrefix: "\u0110\u1ED9c \u0110\u1EAFc 777", rarity: "legendary", buffStat: "damage", buffValue: 0.04, primaryColor: "#065F46", secondaryColor: "#022C22", accentColor: "#FACC15", auraColor: "#4ADE80" }
+    ]
+  },
+  {
+    charId: "luffy",
+    charName: "Luffy",
+    presets: [
+      { suffix: "gear2", titlePrefix: "Gear 2", rarity: "rare", buffStat: "speed", buffValue: 0.02, primaryColor: "#FB7185", secondaryColor: "#1E3A8A", accentColor: "#FFE4E6", auraColor: "#FDA4AF" },
+      { suffix: "gear3", titlePrefix: "Gear 3", rarity: "epic", buffStat: "hp", buffValue: 0.03, primaryColor: "#991B1B", secondaryColor: "#090D16", accentColor: "#FACC15", auraColor: "#EF4444" },
+      { suffix: "gear4", titlePrefix: "Gear 4", rarity: "epic", buffStat: "damage", buffValue: 0.03, primaryColor: "#7F1D1D", secondaryColor: "#090D16", accentColor: "#F43F5E", auraColor: "#DC2626" },
+      { suffix: "gear5", titlePrefix: "Gear 5", rarity: "legendary", buffStat: "damage", buffValue: 0.04, primaryColor: "#F8FAFC", secondaryColor: "#E2E8F0", accentColor: "#FACC15", auraColor: "#FEF08A" }
+    ]
   }
 ];
 var CHARACTER_SKINS = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
@@ -3490,8 +4167,8 @@ var CHARACTER_SKINS = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
     name: `${entry.charName} Prime`,
     rarity: "mythical",
     buffStat: "damage",
-    buffValue: 0.05,
-    buffs: buildMultiStatBuffs("damage", 0.05, "mythical", charIdx),
+    buffValue: 0.07,
+    buffs: buildMultiStatBuffs("damage", 0.07, "mythical", charIdx),
     primaryColor: "#F43F5E",
     secondaryColor: "#0F172A",
     accentColor: "#FACC15",
@@ -3543,22 +4220,28 @@ function sanitizeShowcaseSkins(raw, ownedSkins) {
   }
   return out;
 }
-function rollSkinGachaServer(ownedSkins, epicPity, legendaryPity, forceMinUncommonPlus = false, mythicalPity = 0) {
+function rollSkinGachaServer(ownedSkins, epicPity, legendaryPity, forceMinUncommonPlus = false, mythicalPity = 0, luckBoostPct = 0) {
   let rolledRarity;
   if (mythicalPity + 1 >= SKIN_BALANCE.GACHA_MYTHICAL_PITY) {
     rolledRarity = "mythical";
   } else if (legendaryPity + 1 >= SKIN_BALANCE.GACHA_LEGENDARY_PITY) {
     rolledRarity = "legendary";
   } else if (epicPity + 1 >= SKIN_BALANCE.GACHA_EPIC_PITY) {
-    rolledRarity = Math.random() < 0.09 ? "legendary" : "epic";
+    rolledRarity = Math.random() < 0.09 * (1 + Math.max(0, luckBoostPct)) ? "legendary" : "epic";
   } else {
     const weights = SKIN_BALANCE.RARITY_META;
-    const total = weights.common.weight + weights.rare.weight + weights.epic.weight + weights.legendary.weight + weights.mythical.weight;
+    const luckMult = 1 + Math.max(0, luckBoostPct);
+    const wMyth = weights.mythical.weight * luckMult;
+    const wLeg = weights.legendary.weight * luckMult;
+    const wEpic = weights.epic.weight * luckMult;
+    const wRare = weights.rare.weight;
+    const wCommon = weights.common.weight;
+    const total = wCommon + wRare + wEpic + wLeg + wMyth;
     let r = Math.random() * total;
-    if (r < weights.mythical.weight) rolledRarity = "mythical";
-    else if ((r -= weights.mythical.weight) < weights.legendary.weight) rolledRarity = "legendary";
-    else if ((r -= weights.legendary.weight) < weights.epic.weight) rolledRarity = "epic";
-    else if ((r -= weights.epic.weight) < weights.rare.weight) rolledRarity = "rare";
+    if (r < wMyth) rolledRarity = "mythical";
+    else if ((r -= wMyth) < wLeg) rolledRarity = "legendary";
+    else if ((r -= wLeg) < wEpic) rolledRarity = "epic";
+    else if ((r -= wEpic) < wRare) rolledRarity = "rare";
     else rolledRarity = "common";
   }
   if (forceMinUncommonPlus && rolledRarity === "common") {
@@ -3774,11 +4457,11 @@ var ACCESSORIES = [
     name: "T\xF9 V\xE0 Khai Cu\u1ED9c",
     category: "ring",
     price: 300,
-    description: "L\u1EE3i th\u1EBF \u0111\u1EA7u round v\u1EDBi s\u1EB5n N\u1ED9 nh\u01B0ng l\xE0m gi\u1EA3m kh\u1EA3 n\u0103ng ch\u1ECBu kh\u1ED1ng ch\u1EBF.",
-    strength: "+28 N\u1ED9 \u0111\u1EA7u Round & +12% T\xEDch N\u1ED9",
+    description: "L\u1EE3i th\u1EBF \u0111\u1EA7u round v\u1EDBi s\u1EB5n N\u1ED9 (t\u1ED1i \u0111a 40% \u1EDF Lv.10) nh\u01B0ng gi\u1EA3m nh\u1EB9 kh\xE1ng kh\u1ED1ng ch\u1EBF.",
+    strength: "+17 N\u1ED9 \u0111\u1EA7u Round (40 N\u1ED9 \u1EDF Lv.10) & +12% T\xEDch N\u1ED9",
     weakness: "+10% Th\u1EDDi gian b\u1ECB kh\u1ED1ng ch\u1EBF",
     color: "#FBBF24",
-    bonuses: { startingRage: 28, rageGainPct: 0.12, statusResistPct: -0.1 }
+    bonuses: { startingRage: 17, rageGainPct: 0.12, statusResistPct: -0.1 }
   }
 ];
 var ACHIEVEMENTS = [
@@ -3786,160 +4469,298 @@ var ACHIEVEMENTS = [
     id: "ach_first_win",
     title: "Chi\u1EBFn Th\u1EAFng \u0110\u1EA7u Ti\xEAn",
     description: "\u0110\xE1nh b\u1EA1i Bot (Normal tr\u1EDF l\xEAn) l\u1EA7n \u0111\u1EA7u ti\xEAn.",
-    reward: 25
+    reward: 50,
+    titleRewardId: "title_arena_veteran"
   },
   {
     id: "ach_combo_10",
     title: "B\u1EADc Th\u1EA7y Li\xEAn Ho\xE0n",
-    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 12 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
-    reward: 35
+    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 8 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
+    reward: 55
   },
   {
     id: "ach_combo_20",
     title: "V\u0169 \u0110i\u1EC7u H\u1EE7y Di\u1EC7t",
-    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 22 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Hard+).",
-    reward: 65
+    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 14 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
+    reward: 90
   },
   {
     id: "ach_expert_bot",
     title: "Th\u1EE3 S\u0103n Cao Th\u1EE7",
-    description: "\u0110\xE1nh b\u1EA1i Bot \u0111\u1ED9 kh\xF3 Expert trong tr\u1EADn BO3 ho\u1EB7c BO5.",
-    reward: 100
+    description: "\u0110\xE1nh b\u1EA1i Bot \u0111\u1ED9 kh\xF3 Hard ho\u1EB7c Expert 1 l\u1EA7n.",
+    reward: 130
   },
   {
     id: "ach_collector_3",
     title: "Nh\xE0 S\u01B0u T\u1EA7m",
-    description: "M\u1EDF kh\xF3a \xEDt nh\u1EA5t 3 nh\xE2n v\u1EADt trong Shop.",
-    reward: 80
+    description: "M\u1EDF kh\xF3a \xEDt nh\u1EA5t 2 nh\xE2n v\u1EADt m\u1EDBi trong Shop.",
+    reward: 100
   },
   {
     id: "ach_ten_kills",
     title: "\u0110\u1EA5u S\u0129 B\u1EA5t B\u1EA1i",
-    description: "T\xEDch l\u0169y 50 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot.",
-    reward: 55
+    description: "T\xEDch l\u0169y 20 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot.",
+    reward: 80
   },
   {
     id: "ach_combo_35",
     title: "Huy\u1EC1n Tho\u1EA1i Li\xEAn Ho\xE0n",
-    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 35 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Hard tr\u1EDF l\xEAn).",
-    reward: 120
+    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 20 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
+    reward: 150
   },
   {
     id: "ach_expert_flawless",
     title: "V\xF4 Khuy\u1EBFt Tuy\u1EC7t \u0110\u1ED1i",
-    description: "Th\u1EAFng Bot \u0111\u1ED9 kh\xF3 Expert (BO3/BO5) m\xE0 kh\xF4ng thua m\u1ED9t round n\xE0o.",
-    reward: 180
+    description: "Th\u1EAFng Bot \u0111\u1ED9 kh\xF3 Hard/Expert m\xE0 kh\xF4ng thua m\u1ED9t round n\xE0o.",
+    reward: 200
   },
   {
     id: "ach_clutch_comeback",
     title: "L\u1EADt K\xE8o Sinh T\u1EED",
-    description: "Th\u1EAFng m\u1ED9t tr\u1EADn \u0111\u1EA5u tr\u01B0\u1EDBc Bot (Hard tr\u1EDF l\xEAn) sau khi t\u1EEBng xu\u1ED1ng d\u01B0\u1EDBi 10% HP.",
+    description: "Th\u1EAFng m\u1ED9t tr\u1EADn \u0111\u1EA5u tr\u01B0\u1EDBc Bot (Normal+) sau khi t\u1EEBng xu\u1ED1ng d\u01B0\u1EDBi 20% HP.",
     reward: 150
   },
   {
     id: "ach_no_acc_expert",
     title: "Tay Kh\xF4ng B\u1EAFt Gi\u1EB7c",
-    description: "\u0110\xE1nh b\u1EA1i Bot Expert (BO3/BO5) m\xE0 kh\xF4ng trang b\u1ECB b\u1EA5t k\u1EF3 ph\u1EE5 ki\u1EC7n n\xE0o.",
-    reward: 220
+    description: "\u0110\xE1nh b\u1EA1i Bot Hard/Expert m\xE0 kh\xF4ng trang b\u1ECB ph\u1EE5 ki\u1EC7n n\xE0o.",
+    reward: 200
   },
   {
     id: "ach_kills_200",
     title: "T\u1EED Th\u1EA7n \u0110\u1EA5u Tr\u01B0\u1EDDng",
-    description: "T\xEDch l\u0169y 200 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot (Normal tr\u1EDF l\xEAn).",
-    reward: 200
+    description: "T\xEDch l\u0169y 60 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot (Normal+).",
+    reward: 220
   },
   {
     id: "ach_full_roster",
     title: "B\xE1 Ch\u1EE7 Danh S\xE1ch",
-    description: "M\u1EDF kh\xF3a to\xE0n b\u1ED9 c\xE1c \u0111\u1EA5u s\u0129 trong \u0111\u1EA5u tr\u01B0\u1EDDng.",
+    description: "M\u1EDF kh\xF3a t\u1EEB 8 \u0111\u1EA5u s\u0129 tr\u1EDF l\xEAn trong \u0111\u1EA5u tr\u01B0\u1EDDng.",
     reward: 350
   },
   {
     id: "ach_max_acc_10",
-    title: "Trang B\u1ECB Th\u1EA7n Tho\u1EA1i",
-    description: "N\xE2ng c\u1EA5p \xEDt nh\u1EA5t 1 ph\u1EE5 ki\u1EC7n l\xEAn c\u1EA5p t\u1ED1i \u0111a Lv.10.",
-    reward: 250
+    title: "Trang B\u1ECB Cao C\u1EA5p",
+    description: "N\xE2ng c\u1EA5p \xEDt nh\u1EA5t 1 ph\u1EE5 ki\u1EC7n l\xEAn t\u1EEB Lv.5 tr\u1EDF l\xEAn.",
+    reward: 200
+  },
+  {
+    id: "ach_all_chars_max_lv",
+    title: "B\u1EADc Th\u1EA7y To\xE0n Di\u1EC7n",
+    description: "N\xE2ng c\u1EA5p t\u1EA5t c\u1EA3 nh\xE2n v\u1EADt trong \u0111\u1EA5u tr\u01B0\u1EDDng l\xEAn c\u1EA5p t\u1ED1i \u0111a (Lv. Max).",
+    reward: 1500,
+    ticketReward: 6,
+    category: "general"
   },
   {
     id: "ach_expert_5",
     title: "K\u1EBB Th\u1ED1ng Tr\u1ECB Expert",
-    description: "\u0110\u1EA1t 5 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
-    reward: 150
+    description: "\u0110\u1EA1t 3 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
+    reward: 180
   },
   {
     id: "ach_expert_15",
     title: "Huy\u1EC1n Tho\u1EA1i Expert",
-    description: "\u0110\u1EA1t 15 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
+    description: "\u0110\u1EA1t 5 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
     reward: 320
   },
   {
     id: "ach_boss_expert_win",
-    title: "S\xE1t Th\u1EE7 Boss Expert",
-    description: "\u0110\xE1nh b\u1EA1i Boss \u0111\u1ED9 kh\xF3 Expert l\u1EA7n \u0111\u1EA7u ti\xEAn.",
-    reward: 220
+    title: "S\xE1t Th\u1EE7 Boss",
+    description: "\u0110\xE1nh b\u1EA1i Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng (Normal tr\u1EDF l\xEAn) l\u1EA7n \u0111\u1EA7u ti\xEAn.",
+    reward: 250
   },
   {
     id: "ach_boss_expert_5",
     title: "Th\u1EE3 S\u0103n Tr\xF9m Cu\u1ED1i",
-    description: "\u0110\xE1nh b\u1EA1i Boss \u0111\u1ED9 kh\xF3 Expert 5 l\u1EA7n.",
-    reward: 450,
+    description: "\u0110\xE1nh b\u1EA1i Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 2 l\u1EA7n.",
+    reward: 420,
     category: "general"
   },
-  // Nhóm Hoàn hảo (Expert)
+  // Nhóm Kỹ Năng Cao (dễ tiếp cận hơn)
   {
     id: "ach_exp_round_no_hit",
-    title: "Ho\xE0n H\u1EA3o Tuy\u1EC7t \u0110\u1ED1i",
-    description: "Th\u1EAFng 1 round \u1EDF \u0111\u1ED9 kh\xF3 Expert m\xE0 kh\xF4ng b\u1ECB tr\xFAng \u0111\xF2n n\xE0o.",
+    title: "Ph\xF2ng Ng\u1EF1 Ho\xE0n H\u1EA3o",
+    description: "Th\u1EAFng 1 round \u1EDF \u0111\u1ED9 kh\xF3 Hard/Expert v\u1EDBi HP c\xF2n l\u1EA1i tr\xEAn 70%.",
     reward: 180,
     category: "expert_perfect"
   },
   {
     id: "ach_exp_match_no_hit",
     title: "B\u1EA5t Kh\u1EA3 X\xE2m Ph\u1EA1m",
-    description: "Th\u1EAFng tr\u1ECDn tr\u1EADn \u0111\u1EA5u \u0111\u1ED9 kh\xF3 Expert m\xE0 kh\xF4ng b\u1ECB tr\xFAng b\u1EA5t k\u1EF3 \u0111\xF2n n\xE0o.",
-    reward: 360,
+    description: "Th\u1EAFng 1 tr\u1EADn \u1EDF \u0111\u1ED9 kh\xF3 Hard/Expert m\xE0 kh\xF4ng thua round n\xE0o.",
+    reward: 320,
     category: "expert_perfect",
     titleRewardId: "title_untouchable"
   },
   {
     id: "ach_exp_boss_no_hp",
-    title: "K\u1EBB Di\u1EC7t H\u1EAFc \u0110\u1EBF Ho\xE0n M\u1EF9",
-    description: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng \u1EDF \u0111\u1ED9 kh\xF3 Expert m\xE0 kh\xF4ng m\u1EA5t m\xE1u. Th\u01B0\u1EDFng: 5.000 xu + 10 V\xE9 Gacha Skin.",
-    reward: 5e3,
-    ticketReward: 10,
+    title: "K\u1EBB Di\u1EC7t H\u1EAFc \u0110\u1EBF",
+    description: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng \u1EDF \u0111\u1ED9 kh\xF3 Hard ho\u1EB7c Expert.",
+    reward: 1200,
+    ticketReward: 4,
     category: "expert_perfect",
     titleRewardId: "title_boss_slayer"
   },
   {
     id: "ach_raid_team_no_death",
     title: "\u0110\u1ED9i H\xECnh B\u1EA5t T\u1EED",
-    description: "Ho\xE0n th\xE0nh Co-op Raid Boss Online m\xE0 c\u1EA3 \u0111\u1ED9i kh\xF4ng c\xF3 th\xE0nh vi\xEAn n\xE0o g\u1EE5c ch\u1EBFt.",
+    description: "Ho\xE0n th\xE0nh Co-op Raid Boss Online c\xF9ng \u0111\u1ED3ng \u0111\u1ED9i.",
     reward: 450,
+    ticketReward: 3,
     category: "expert_perfect",
     titleRewardId: "title_immortal_squad"
   },
-  // Nhóm Máu thấp (Expert)
+  // Nhóm Lội Ngược Dòng
   {
     id: "ach_exp_lowhp_5",
     title: "V\u1EF1c Th\u1EB3m H\u1ED3i Sinh",
-    description: "Chi\u1EBFn th\u1EAFng tr\u1EADn \u0111\u1EA5u \u0111\u1ED9 kh\xF3 Expert sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 5%.",
-    reward: 240,
+    description: "Chi\u1EBFn th\u1EAFng tr\u1EADn \u0111\u1EA5u \u0111\u1ED9 kh\xF3 Normal+ sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 15%.",
+    reward: 220,
     category: "expert_lowhp",
     titleRewardId: "title_death_defier"
   },
   {
     id: "ach_exp_round_lowhp_3",
     title: "S\u1EE3i Ch\u1EC9 Ng\xE0n C\xE2n",
-    description: "Th\u1EAFng 1 round \u0111\u1ED9 kh\xF3 Expert v\u1EDBi HP cu\u1ED1i round \u2264 3%.",
-    reward: 220,
+    description: "Th\u1EAFng 1 round v\u1EDBi HP cu\u1ED1i round \u2264 15%.",
+    reward: 180,
     category: "expert_lowhp"
   },
   {
     id: "ach_boss_lowhp_10",
     title: "Ngh\u1ECBch Thi\xEAn Tr\u1EA3m \u0110\u1EBF",
-    description: "H\u1EA1 g\u1EE5c Boss sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 10%.",
-    reward: 280,
+    description: "H\u1EA1 g\u1EE5c Boss sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 25%.",
+    reward: 260,
     category: "expert_lowhp"
+  },
+  // Nhóm Bộ Sưu Tập, Gacha & Trang Trí
+  {
+    id: "ach_gacha_first_legend",
+    title: "\xC1nh Kim Huy\u1EC1n Tho\u1EA1i",
+    description: "S\u1EDF h\u1EEFu \xEDt nh\u1EA5t 1 Skin b\u1EADc Legend t\u1EEB Gacha.",
+    reward: 280,
+    ticketReward: 2,
+    category: "collection",
+    titleRewardId: "title_lucky_star"
+  },
+  {
+    id: "ach_gacha_legend_5",
+    title: "Nh\xE0 Bu\xF4n \xC1nh Kim",
+    description: "S\u1EDF h\u1EEFu t\u1EEB 3 Skin b\u1EADc Legend tr\u1EDF l\xEAn.",
+    reward: 550,
+    ticketReward: 4,
+    category: "collection"
+  },
+  {
+    id: "ach_gacha_first_mythical",
+    title: "Ch\u1EA1m T\u1EDBi Th\u1EA7n Tho\u1EA1i",
+    description: "S\u1EDF h\u1EEFu \xEDt nh\u1EA5t 1 Skin b\u1EADc Mythical t\u1EEB Gacha.",
+    reward: 600,
+    ticketReward: 5,
+    category: "collection"
+  },
+  {
+    id: "ach_gacha_mythical_5",
+    title: "H\u1ECDc Gi\u1EA3 Th\u1EA7n Tho\u1EA1i",
+    description: "S\u1EDF h\u1EEFu t\u1EEB 2 Skin b\u1EADc Mythical tr\u1EDF l\xEAn.",
+    reward: 1e3,
+    ticketReward: 6,
+    category: "collection"
+  },
+  {
+    id: "ach_all_mythical_skins",
+    title: "Ch\xED T\xF4n Th\u1EA7n Tho\u1EA1i",
+    description: "M\u1EDF kh\xF3a t\u1EEB 3 Skin Mythical tr\u1EDF l\xEAn. Th\u01B0\u1EDFng: +3.000 Xu, Danh hi\u1EC7u Hoa R\u1EEBng Th\u1EA7n Tho\u1EA1i & Khung \u0111\u1ED9c quy\u1EC1n.",
+    reward: 3e3,
+    category: "collection",
+    titleRewardId: "title_mythical_sovereign",
+    cosmeticRewardId: "frame_mythical_exclusive",
+    exclusiveReward: true
+  },
+  {
+    id: "ach_cosmetic_5",
+    title: "T\xEDn \u0110\u1ED3 Th\u1EDDi Trang",
+    description: "M\u1EDF kh\xF3a 3 m\xF3n trang tr\xED trong Shop.",
+    reward: 180,
+    ticketReward: 1,
+    category: "collection",
+    titleRewardId: "title_storm_walker"
+  },
+  {
+    id: "ach_cosmetic_15",
+    title: "B\u1EADc Th\u1EA7y Trang Tr\xED",
+    description: "M\u1EDF kh\xF3a 8 m\xF3n trang tr\xED trong Shop.",
+    reward: 420,
+    ticketReward: 3,
+    category: "collection"
+  },
+  {
+    id: "ach_all_30_cosmetics",
+    title: "B\xE1 Ch\u1EE7 Trang Tr\xED",
+    description: "M\u1EDF kh\xF3a 15 m\xF3n trang tr\xED trong Shop. Th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n: Hi\u1EC7u \u1EE8ng H\u1ED3 S\u01A1 V\u1ECBt L\u1EB7n.",
+    reward: 500,
+    category: "collection",
+    cosmeticRewardId: "frame_duck_exclusive",
+    exclusiveReward: true
+  },
+  // Nhóm Chế Độ Online (Thưởng Vé Gacha)
+  {
+    id: "ach_online_first_match",
+    title: "Nh\u1EADp Cu\u1ED9c \u0110\u1EA5u Tr\u01B0\u1EDDng M\u1EA1ng",
+    description: "Ho\xE0n th\xE0nh tr\u1EADn \u0111\u1EA5u Online PvP ho\u1EB7c Co-op Raid \u0111\u1EA7u ti\xEAn.",
+    reward: 120,
+    ticketReward: 1,
+    category: "online",
+    titleRewardId: "title_raid_commander"
+  },
+  {
+    id: "ach_online_win_1",
+    title: "Chi\u1EBFn Th\u1EAFng Tr\u1EF1c Tuy\u1EBFn",
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 1 tr\u1EADn Online PvP ho\u1EB7c Co-op Raid.",
+    reward: 160,
+    ticketReward: 2,
+    category: "online"
+  },
+  {
+    id: "ach_online_matches_10",
+    title: "Chi\u1EBFn Binh Li\xEAn M\u1EA1ng",
+    description: "Tham gia \u0111\u1EE7 5 tr\u1EADn \u0111\u1EA5u Online.",
+    reward: 240,
+    ticketReward: 2,
+    category: "online"
+  },
+  {
+    id: "ach_online_win_5",
+    title: "Cao Th\u1EE7 Ph\xF2ng \u0110\u1EA5u",
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 3 tr\u1EADn Online.",
+    reward: 300,
+    ticketReward: 3,
+    category: "online"
+  },
+  {
+    id: "ach_online_streak_3",
+    title: "Chu\u1ED7i Th\u1EAFng R\u1EF1c L\u1EEDa",
+    description: "Th\u1EAFng li\xEAn ti\u1EBFp 2 tr\u1EADn Online m\xE0 kh\xF4ng thua.",
+    reward: 350,
+    ticketReward: 3,
+    category: "online"
+  },
+  {
+    id: "ach_online_win_15",
+    title: "\u0110\u1ED9c C\xF4 C\u1EA7u B\u1EA1i Online",
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 8 tr\u1EADn Online.",
+    reward: 580,
+    ticketReward: 5,
+    category: "online"
+  },
+  {
+    id: "ach_online_win_30",
+    title: "B\xE1 V\u01B0\u01A1ng \u0110\u1EA5u Tr\u01B0\u1EDDng M\u1EA1ng",
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 15 tr\u1EADn Online.",
+    reward: 1e3,
+    ticketReward: 7,
+    category: "online"
   }
 ];
 var DEFAULT_ACCESSORY_SLOTS = 2;
@@ -4010,9 +4831,9 @@ var DEFAULT_TOUCH_POSITIONS = {
 };
 var DEFAULT_TOUCH_CONTROLS = {
   moveMode: "joystick",
-  buttonScale: 0.9,
-  joystickScale: 0.92,
-  opacity: 0.84,
+  buttonScale: 0.78,
+  joystickScale: 0.82,
+  opacity: 0.82,
   positions: { ...DEFAULT_TOUCH_POSITIONS },
   individualScales: {}
 };
@@ -4029,6 +4850,10 @@ var DEFAULT_SETTINGS = {
   sfxVolume: 0.7,
   graphicsQuality: "high",
   showFps: false,
+  hudStyle: "compact",
+  showWeatherChip: true,
+  hudAutoFade: true,
+  buttonClickFx: true,
   touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS)
 };
 var STARTER_CHARACTER_IDS = [
@@ -4051,6 +4876,7 @@ var DEFAULT_SAVE_DATA = {
   equippedP2Accessories: [],
   ownedCosmetics: [],
   equippedProfileFrame: null,
+  equippedNameplate: null,
   equippedVictoryEffect: null,
   equippedModelSwap: null,
   settings: DEFAULT_SETTINGS,
@@ -4066,6 +4892,10 @@ var DEFAULT_SAVE_DATA = {
     expertWinsByChar: {},
     expertWins: 0,
     bossExpertWins: 0,
+    onlineMatchesPlayed: 0,
+    onlineWins: 0,
+    onlineWinStreak: 0,
+    onlineBestWinStreak: 0,
     characterUpgradeProgress: {}
   },
   missions: createInitialMissionState(),
@@ -4085,6 +4915,9 @@ var DEFAULT_SAVE_DATA = {
   unlockedTitles: ["title_rookie"],
   equippedTitle: "title_rookie",
   profileHidden: false,
+  profileVisibility: "public",
+  activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
+  botAntiFarm: { charId: "", streak: 0, bannedUntilByChar: {} },
   rankPoints: RANK_BALANCE.INITIAL_POINTS,
   fastestRaidMs: null,
   charMatchStats: {},
@@ -4123,6 +4956,10 @@ function sanitizeGameSettings(rawSettings) {
     ...rawSettings || {},
     graphicsQuality,
     showFps: Boolean(rawSettings?.showFps),
+    hudStyle: rawSettings?.hudStyle === "classic" ? "classic" : "compact",
+    showWeatherChip: rawSettings?.showWeatherChip !== false,
+    hudAutoFade: rawSettings?.hudAutoFade !== false,
+    buttonClickFx: rawSettings?.buttonClickFx !== false,
     musicVolume: Math.min(1, safeNum(rawSettings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
     sfxVolume: Math.min(1, safeNum(rawSettings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
     p1Keys: { ...DEFAULT_P1_KEYS, ...rawSettings?.p1Keys || {} },
@@ -4174,45 +5011,49 @@ var DEFAULT_WHATS_NEW_GIFTCODES = [
   { code: "UPDATE7VUIVE", reward: "300 Xu" }
 ];
 var DEFAULT_WHATS_NEW = {
-  version: "UPDATE 9",
-  subtitle: "Nh\xE2n v\u1EADt Ryu \u2022 Cosmetic 0% PvP \u2022 Slot Ph\u1EE5 Ki\u1EC7n \u2022 C\xE2n b\u1EB1ng Buff Skin \u2264 5%",
+  version: "UPDATE 11",
+  subtitle: "Shop Ng\xE0y \u2022 Nhi\u1EC7m V\u1EE5 Th\xF4ng Minh \u2022 V\xF2ng Quay V\xE9 Gacha \u2022 Bot N\u1ED5i \u0110i\xEAn \u2022 Khoe Mythical C\u1EA7u V\u1ED3ng",
   updatedAt: 0,
   sections: [
     {
-      badge: "NH\xC2N V\u1EACT M\u1EDAI",
+      badge: "SHOP NG\xC0Y & GACHA",
       badgeColor: "rose",
-      title: "Nh\xE2n v\u1EADt m\u1EDBi: Ryu (Ishigori Ryu \xB7 Jujutsu Kaisen)",
+      title: "Shop Ng\xE0y \u0110\u1ED3ng B\u1ED9 To\xE0n Server & Khoe Skin Mythical C\u1EA7u V\u1ED3ng",
       items: [
-        'N\u1ED9i t\u1EA1i Qu\xE1 Nhi\u1EC7t: \u0110\u1ED3ng h\u1ED3 0\u2013100% b\xEAn ph\u1EA3i nh\xE2n v\u1EADt. Khi qu\xE1 nhi\u1EC7t kh\xF3a Chi\xEAu 1 & 3; nh\u1EA3y 2 l\u1EA7n r\u1ED3i \u0111\xE1nh th\u01B0\u1EDDng tr\xEAn kh\xF4ng hi\u1EC7n "t\u1EA1o d\xE1ng nice!" (-60% nhi\u1EC7t, 1s); \u0111\u1EA1t 100% t\u1EF1 r\xFAt l\u01B0\u1EE3c ch\u1EA3i t\xF3c v\u1EC1 0% (2.25s).',
-        "Chi\xEAu 1 (Granite Blast): Tap 25 s\xE1t th\u01B0\u01A1ng / Hold 50 s\xE1t th\u01B0\u01A1ng (t\xEDch l\u1EF1c 1.1s), h\u1ED3i 0.5s, g\xE2y cho\xE1ng, ph\xE1 block (+20% nhi\u1EC7t).",
-        "Chi\xEAu 2 (Unsatisfied): T\u1ED1c bi\u1EBFn ra \u0111\u1EB1ng sau \u0111\u1EA5m 2 ph\xE1t, h\u1EA5t tung l\xEAn tr\u1EDDi r\u1ED3i nh\u1EA3y l\xEAn \u0111\u1EA5m 1 c\xFA s\xE9t (1s, t\u1ED5ng 200 s\xE1t th\u01B0\u01A1ng, cho\xE1ng full, ph\xE1 block, h\u1ED3i 10s).",
-        "Chi\xEAu 3 (Appetizer): B\u1EAFn 3 tia Granite Blast ngang v\u1EC1 ph\xEDa tr\u01B0\u1EDBc (26 s\xE1t th\u01B0\u01A1ng/tia, g\xE2y cho\xE1ng, h\u1ED3i 8s, c\xF3 th\u1EC3 ch\u1EB7n, +30% nhi\u1EC7t). N\u1ED9: tia n\u0103ng l\u01B0\u1EE3ng c\u1EF1c r\u1ED9ng 3s r\u1ED3i \u0111\u1EA9y nhi\u1EC7t l\xEAn 100%."
+        "Shop Ng\xE0y m\u1EDBi b\xE1n 2 v\u1EADt ph\u1EA9m m\u1ED7i ng\xE0y v\u1EDBi s\u1ED1 l\u01B0\u1EE3ng ng\u1EABu nhi\xEAn 5\u201310 (mua s\u1EBD tr\u1EEB t\u1ED3n kho tr\u1EF1c ti\u1EBFp cho to\xE0n server): Boost May M\u1EAFn (+10% Gacha, 10 ph\xFAt) & Boost Coin (+25% Xu tr\u1EADn, 10 ph\xFAt) \u2014 mua nhi\u1EC1u c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+        "V\xF2ng Quay May M\u1EAFn h\xE0ng ng\xE0y \u0111\u1ED5i to\xE0n b\u1ED9 ph\u1EA7n th\u01B0\u1EDFng sang 100% V\xE9 Gacha Skin (1\u201310 V\xE9).",
+        "Th\xEAm n\xFAt Khoe B\u1EA1n B\xE8 khi quay tr\xFAng skin Legend ho\u1EB7c Mythical; skin Mythical c\xF3 hi\u1EC7u \u1EE9ng glint \xE1nh x\u1EA1 c\u1EA7u v\u1ED3ng."
       ]
     },
     {
-      badge: "COSMETIC \xB7 0% PVP",
+      badge: "NHI\u1EC6M V\u1EE4 & TH\xC0NH T\u1EF0U",
       badgeColor: "sky",
-      title: "Cosmetic Thu\u1EA7n T\xFAy & 12 Hi\u1EC7u \u1EE8ng/Khung H\u1ED3 S\u01A1 Discord",
+      title: "Nhi\u1EC7m V\u1EE5 Th\xF4ng Minh (10 Ng\xE0y / 20 Tu\u1EA7n) & 4 Danh Hi\u1EC7u M\u1EDBi",
       items: [
-        "C\u1EEDa h\xE0ng Trang Tr\xED mua ho\xE0n to\xE0n b\u1EB1ng xu: khung & hi\u1EC7u \u1EE9ng h\u1ED3 s\u01A1, hi\u1EC7u \u1EE9ng chi\u1EBFn th\u1EAFng v\xE0 \u0111\u1ED5i model nh\xE2n v\u1EADt \u2014 cam k\u1EBFt kh\xF4ng \u1EA3nh h\u01B0\u1EDFng ch\u1EC9 s\u1ED1 PvP.",
-        "B\u1ED5 sung 12 m\u1EABu khung & hi\u1EC7u \u1EE9ng h\u1ED3 s\u01A1 \u0111\u1ED9ng l\u1EA5y c\u1EA3m h\u1EE9ng t\u1EEB Discord (Sakura, Cosmic, Tai M\xE8o Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism)."
+        "Th\xEAm 50 nhi\u1EC7m v\u1EE5 tu\u1EA7n m\u1EDBi (c\xE0y 3\u20134 ng\xE0y): th\u1EDDi gian ch\u01A1i (3 ti\u1EBFng), block s\xE1t th\u01B0\u01A1ng (100\u2013300), damage g\xE2y ra (30k\u201350k), \u0111\xE1nh Boss, kill Bot v\xE0 \u0111\u1EA5u Online.",
+        "Th\u01B0\u1EDFng Xu & V\xE9 Gacha tu\u1EA7n t\u0103ng x1.3; nhi\u1EC7m v\u1EE5 y\xEAu c\u1EA7u d\xF9ng t\u01B0\u1EDBng t\u1EF1 \u0111\u1ED9ng l\u1ECDc th\xF4ng minh theo nh\xE2n v\u1EADt b\u1EA1n \u0111\xE3 s\u1EDF h\u1EEFu.",
+        "C\xE2n b\u1EB1ng l\u1EA1i Th\xE0nh T\u1EF1u nh\u1EB9 nh\xE0ng h\u01A1n (kh\xF4ng hardcore) v\xE0 b\u1ED5 sung 4 danh hi\u1EC7u m\u1EDBi: C\u1EF1u Binh \u0110\u1EA5u Tr\u01B0\u1EDDng, K\u1EBB \u0110i B\xE3o, Ng\xF4i Sao May M\u1EAFn, Ch\u1EC9 Huy Raid."
       ]
     },
     {
-      badge: "SLOT PH\u1EE4 KI\u1EC6N",
+      badge: "C\xC2N B\u1EB0NG BOT & RAID",
       badgeColor: "emerald",
-      title: "M\u1EDF R\u1ED9ng Slot Ph\u1EE5 Ki\u1EC7n (T\u1ED1i \u0110a 4 Slot) & C\xE2n B\u1EB1ng M\u1EDBi",
+      title: "Buff Co-op Raid Boss, Bot M\u1EDBi & S\u1EF1 Ki\u1EC7n Ch\u1ED1ng C\xE0y Tr\u1EADn 21",
       items: [
-        "M\u1EB7c \u0111\u1ECBnh 2 slot ban \u0111\u1EA7u, n\xE2ng c\u1EA5p l\u1EA7n 1 (2\u21923) t\u1ED1n 1.000 xu v\xE0 l\u1EA7n 2 (3\u21924) t\u1ED1n 2.000 xu.",
-        "M\u1ED7i ph\u1EE5 ki\u1EC7n \u0111\u1EC1u c\xF3 m\u1EB7t m\u1EA1nh v\xE0 m\u1EB7t y\u1EBFu hi\u1EC3n th\u1ECB r\xF5 trong Shop v\xE0 c\u1EA5u h\xECnh tr\u1EADn \u0111\u1EA5u."
+        "Ch\u01A1i Co-op Raid Boss c\xF9ng b\u1EA1n b\xE8 \u0111\u01B0\u1EE3c buff +10% \u0111\u1EE7 c\u1EA3 7 ch\u1EC9 s\u1ED1 cho m\u1ED7i ng\u01B0\u1EDDi b\u1EA1n trong \u0111\u1ED9i.",
+        "Ch\u1EC9nh ch\u1EC9 s\u1ED1 Bot: Easy (-25% HP/DMG/Speed/Nh\u1EA3y, +25% CD) \u2022 Normal (+10% / -10% CD) \u2022 Hard (+15% / -15% CD) \u2022 Expert (+20% / -20% CD).",
+        "\xC9p Bot d\xF9ng 1 t\u01B0\u1EDBng li\xEAn t\u1EE5c 20 v\xE1n \u2192 tr\u1EADn 21 Bot s\u1EBD N\u1ED4I \u0110I\xCAN k\xE8m tho\u1EA1i \u0111\u1EB7c bi\u1EC7t (x2 HP, x2 DMG, gi\u1EA3m n\u1EEDa CD). Th\u1EAFng \u0111\u01B0\u1EE3c th\xEC t\u01B0\u1EDBng \u0111\xF3 b\u1ECB c\u1EA5m cho Bot trong 1 gi\u1EDD.",
+        "C\xE2n b\u1EB1ng T\xF9 v\xE0 khai cu\u1ED9c: ch\u1EC9 cho 40% N\u1ED9 kh\u1EDFi \u0111\u1EA7u \u1EDF Lv.10."
       ]
     },
     {
-      badge: "C\xC2N B\u1EB0NG SKIN",
+      badge: "RI\xCANG T\u01AF & QU\u1EA2N TR\u1ECA",
       badgeColor: "amber",
-      title: "C\xE2n B\u1EB1ng Buff Skin (Gi\u1EDBi H\u1EA1n Ch\xEAnh L\u1EC7ch 5%)",
+      title: "H\u1ED3 S\u01A1 Ch\u1EC9 B\u1EA1n B\xE8, Ch\u1EC9nh M\u1ED1c RP Rank & Ban/Unban",
       items: [
-        "Gi\u1EA3m m\u1EE9c buff c\u1EE7a to\xE0n b\u1ED9 skin v\xE0 gi\u1EDBi h\u1EA1n \u0111\u1ED9 ch\xEAnh l\u1EC7ch t\u1ED1i \u0111a gi\u1EEFa c\xE1c skin c\xF2n 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%)."
+        "Th\xEAm ch\u1EBF \u0111\u1ED9 ri\xEAng t\u01B0 3 m\u1EE9c cho h\u1ED3 s\u01A1: C\xF4ng khai / Ch\u1EC9 b\u1EA1n b\xE8 \u0111\u01B0\u1EE3c xem / Ri\xEAng t\u01B0.",
+        "Admin c\xF3 th\u1EC3 ch\u1EC9nh m\u1EE9c RP t\u1ED1i thi\u1EC3u cho t\u1EEBng h\u1EA1ng (VD: V\xE0ng = 1.000 RP) \u0111\u1ED3ng b\u1ED9 ngay to\xE0n server.",
+        "B\u1ED5 sung t\xEDnh n\u0103ng Ban / Unban t\xE0i kho\u1EA3n; ng\u01B0\u1EDDi ch\u01A1i b\u1ECB kh\xF3a s\u1EBD th\u1EA5y th\xF4ng b\xE1o l\xFD do r\xF5 r\xE0ng."
       ]
     }
   ],
@@ -4233,7 +5074,8 @@ var dbState = {
   events: { x2CoinBoost: false, updatedAt: 0 },
   directMessages: {},
   whatsNew: DEFAULT_WHATS_NEW,
-  customWhatsNewEnabled: false
+  customWhatsNewEnabled: false,
+  adminUserId: null
 };
 var usersById = /* @__PURE__ */ new Map();
 var usersByLower = /* @__PURE__ */ new Map();
@@ -4333,7 +5175,10 @@ function serializeGlobalPart() {
       events: dbState.events ?? { x2CoinBoost: false, updatedAt: 0 },
       directMessages: dbState.directMessages ?? {},
       whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
-      customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled)
+      customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+      adminUserId: dbState.adminUserId || null,
+      rankThresholds: dbState.rankThresholds ?? getRankThresholds(),
+      dailyShop: dbState.dailyShop ?? ensureDailyShopFresh(void 0)
     },
     null,
     2
@@ -4480,6 +5325,10 @@ function sanitizeUserStats(rawStats, fallbackWins = 0, fallbackLosses = 0, fallb
     expertWinsByChar,
     expertWins: safeNum(rawStats?.expertWins, 0),
     bossExpertWins: safeNum(rawStats?.bossExpertWins, 0),
+    onlineMatchesPlayed: safeNum(rawStats?.onlineMatchesPlayed, 0),
+    onlineWins: safeNum(rawStats?.onlineWins, 0),
+    onlineWinStreak: safeNum(rawStats?.onlineWinStreak, 0),
+    onlineBestWinStreak: safeNum(rawStats?.onlineBestWinStreak, 0),
     characterUpgradeProgress
   };
 }
@@ -4605,7 +5454,17 @@ function rebuildIndexes() {
       ) : [],
       coins: Number.isFinite(rawUser.coins) ? Math.max(0, Math.floor(rawUser.coins)) : 120,
       rankPoints: Number.isFinite(rawUser.rankPoints) ? Math.max(0, Math.floor(rawUser.rankPoints)) : RANK_BALANCE.INITIAL_POINTS,
-      profileHidden: Boolean(rawUser.profileHidden),
+      profileHidden: Boolean(rawUser.profileHidden || rawUser.profileVisibility === "private"),
+      profileVisibility: rawUser.profileVisibility === "public" || rawUser.profileVisibility === "friends" || rawUser.profileVisibility === "private" ? rawUser.profileVisibility : rawUser.profileHidden ? "private" : "public",
+      isBanned: Boolean(rawUser.isBanned),
+      banReason: typeof rawUser.banReason === "string" ? rawUser.banReason.slice(0, 200) : "",
+      bannedAt: Number.isFinite(rawUser.bannedAt) ? Number(rawUser.bannedAt) : void 0,
+      activeBoosts: {
+        luckUntil: Number.isFinite(rawUser.activeBoosts?.luckUntil) ? Math.max(0, Number(rawUser.activeBoosts?.luckUntil)) : 0,
+        coinUntil: Number.isFinite(rawUser.activeBoosts?.coinUntil) ? Math.max(0, Number(rawUser.activeBoosts?.coinUntil)) : 0,
+        damageUntil: Number.isFinite(rawUser.activeBoosts?.damageUntil) ? Math.max(0, Number(rawUser.activeBoosts?.damageUntil)) : 0,
+        regenUntil: Number.isFinite(rawUser.activeBoosts?.regenUntil) ? Math.max(0, Number(rawUser.activeBoosts?.regenUntil)) : 0
+      },
       equippedTitle,
       unlockedTitles,
       ownedSkins,
@@ -4632,16 +5491,17 @@ function rebuildIndexes() {
         ownedCosmetics,
         "profile_frame"
       ),
+      equippedNameplate: sanitizeEquippedCosmetic(
+        rawUser.equippedNameplate,
+        ownedCosmetics,
+        "nameplate"
+      ),
       equippedVictoryEffect: sanitizeEquippedCosmetic(
         rawUser.equippedVictoryEffect,
         ownedCosmetics,
         "victory_effect"
       ),
-      equippedModelSwap: sanitizeEquippedCosmetic(
-        rawUser.equippedModelSwap,
-        ownedCosmetics,
-        "model_swap"
-      ),
+      equippedModelSwap: null,
       favoriteCharacters: Array.isArray(rawUser.favoriteCharacters) ? Array.from(
         new Set(
           rawUser.favoriteCharacters.filter(
@@ -4662,7 +5522,12 @@ function rebuildIndexes() {
         week: sanitizePeriodBucket(rawUser.periodStats?.week),
         seasonKey: typeof rawUser.periodStats?.seasonKey === "string" ? rawUser.periodStats.seasonKey : getCurrentSeasonKey(now),
         season: sanitizePeriodBucket(rawUser.periodStats?.season)
-      }
+      },
+      pendingGachaBrags: Array.isArray(rawUser.pendingGachaBrags) ? rawUser.pendingGachaBrags.filter(
+        (b) => Boolean(
+          b && typeof b === "object" && typeof b.id === "string" && typeof b.fromUserId === "string" && typeof b.fromUsername === "string" && typeof b.skinId === "string" && typeof b.skinName === "string" && typeof b.charId === "string" && (b.rarity === "legendary" || b.rarity === "mythical") && Number.isFinite(Number(b.timestamp)) && now - Number(b.timestamp) <= 14 * 24 * 60 * 60 * 1e3
+        )
+      ).slice(-20) : []
     };
     ensureUserPeriodKeys(user, now);
     cleanUsers.push(user);
@@ -4791,7 +5656,10 @@ function rebuildIndexes() {
     events: cleanEvents,
     directMessages: cleanDirectMessages,
     whatsNew: cleanWhatsNew,
-    customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled)
+    customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+    adminUserId: typeof dbState.adminUserId === "string" && dbState.adminUserId.trim() ? dbState.adminUserId.trim() : null,
+    rankThresholds: applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS),
+    dailyShop: ensureDailyShopFresh(dbState.dailyShop)
   };
 }
 function flushDbSync(forceBackup = false) {
@@ -4834,7 +5702,10 @@ function parseDbPayload(raw) {
     events: parsed.events && typeof parsed.events === "object" ? parsed.events : { x2CoinBoost: false, updatedAt: 0 },
     directMessages: parsed.directMessages && typeof parsed.directMessages === "object" ? parsed.directMessages : {},
     whatsNew: parsed.whatsNew && typeof parsed.whatsNew === "object" ? parsed.whatsNew : DEFAULT_WHATS_NEW,
-    customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled)
+    customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId: typeof parsed.adminUserId === "string" && parsed.adminUserId.trim() ? parsed.adminUserId.trim() : null,
+    rankThresholds: sanitizeRankThresholds(parsed.rankThresholds),
+    dailyShop: parsed.dailyShop && typeof parsed.dailyShop === "object" ? parsed.dailyShop : void 0
   };
 }
 function tryRecoverFromBackup() {
@@ -4872,7 +5743,8 @@ function loadFromSplitFiles() {
       events: bk.events,
       directMessages: bk.directMessages,
       whatsNew: bk.whatsNew,
-      customWhatsNewEnabled: bk.customWhatsNewEnabled
+      customWhatsNewEnabled: bk.customWhatsNewEnabled,
+      adminUserId: bk.adminUserId || null
     } : {};
   }
   const users = [];
@@ -4909,7 +5781,10 @@ function loadFromSplitFiles() {
     events: g.events && typeof g.events === "object" ? g.events : { x2CoinBoost: false, updatedAt: 0 },
     directMessages: g.directMessages && typeof g.directMessages === "object" ? g.directMessages : {},
     whatsNew: g.whatsNew && typeof g.whatsNew === "object" ? g.whatsNew : DEFAULT_WHATS_NEW,
-    customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled)
+    customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled),
+    adminUserId: typeof g.adminUserId === "string" && g.adminUserId.trim() ? g.adminUserId.trim() : null,
+    rankThresholds: sanitizeRankThresholds(g.rankThresholds),
+    dailyShop: g.dailyShop && typeof g.dailyShop === "object" ? g.dailyShop : void 0
   };
 }
 function loadDb() {
@@ -4955,10 +5830,21 @@ function loadDb() {
       events: { x2CoinBoost: false, updatedAt: 0 },
       directMessages: {},
       whatsNew: DEFAULT_WHATS_NEW,
-      customWhatsNewEnabled: false
+      customWhatsNewEnabled: false,
+      adminUserId: null
     };
     dirty = true;
   }
+  const permAdmin = readPermanentAdminId();
+  if (permAdmin !== void 0) {
+    if (dbState.adminUserId !== permAdmin) {
+      dbState.adminUserId = permAdmin;
+      dirty = true;
+    }
+  } else if (typeof dbState.adminUserId === "string" && dbState.adminUserId.trim()) {
+    writePermanentAdminId(dbState.adminUserId.trim());
+  }
+  dbState.rankThresholds = applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS);
   rebuildIndexes();
   if (migratedLegacy) dirty = true;
   if (dirty) {
@@ -5032,6 +5918,8 @@ function restoreDbSnapshotFromJson(rawJson) {
   if (dbState.users.length > 0) {
     writeSnapshotBackup("pre-restore");
   }
+  const permAdmin = readPermanentAdminId();
+  const resolvedAdminId = permAdmin !== void 0 ? permAdmin : getAdminUserId() ?? (typeof parsed.adminUserId === "string" && parsed.adminUserId.trim() ? parsed.adminUserId.trim() : null);
   dbState = {
     version: 1,
     users: parsed.users,
@@ -5040,8 +5928,12 @@ function restoreDbSnapshotFromJson(rawJson) {
     events: parsed.events && typeof parsed.events === "object" ? parsed.events : { x2CoinBoost: false, updatedAt: 0 },
     directMessages: parsed.directMessages && typeof parsed.directMessages === "object" ? parsed.directMessages : {},
     whatsNew: parsed.whatsNew && typeof parsed.whatsNew === "object" ? parsed.whatsNew : DEFAULT_WHATS_NEW,
-    customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled)
+    customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId: resolvedAdminId
   };
+  if (resolvedAdminId !== null) {
+    writePermanentAdminId(resolvedAdminId);
+  }
   rebuildIndexes();
   dirty = true;
   flushDbSync(true);
@@ -5116,6 +6008,10 @@ async function createUser(username, password) {
     coins: 120,
     rankPoints: RANK_BALANCE.INITIAL_POINTS,
     profileHidden: false,
+    profileVisibility: "public",
+    isBanned: false,
+    banReason: "",
+    activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
     equippedTitle: "title_rookie",
     unlockedTitles: ["title_rookie"],
     ownedSkins: [],
@@ -5138,6 +6034,7 @@ async function createUser(username, password) {
     equippedP2Accessories: [],
     ownedCosmetics: [],
     equippedProfileFrame: null,
+    equippedNameplate: null,
     equippedVictoryEffect: null,
     equippedModelSwap: null,
     favoriteCharacters: [],
@@ -5167,7 +6064,8 @@ async function createUser(username, password) {
       week: emptyPeriodBucket(),
       seasonKey: getCurrentSeasonKey(now),
       season: emptyPeriodBucket()
-    }
+    },
+    pendingGachaBrags: []
   };
   dbState.users.push(user);
   usersById.set(user.id, user);
@@ -5248,6 +6146,54 @@ function setX2CoinBoost(enabled) {
   };
   scheduleSave();
   return { ...dbState.events };
+}
+var ADMIN_PERSIST_FILE = "admin.json";
+function getAdminPersistPath() {
+  return path.join(getDataDir(), ADMIN_PERSIST_FILE);
+}
+function readPermanentAdminId() {
+  try {
+    const filePath = getAdminPersistPath();
+    if (!fs.existsSync(filePath)) return void 0;
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (typeof parsed.adminUserId === "string" && parsed.adminUserId.trim()) {
+      return parsed.adminUserId.trim().slice(0, 80);
+    }
+    return null;
+  } catch (err) {
+    console.error("Failed to read permanent admin.json:", err);
+    return void 0;
+  }
+}
+function writePermanentAdminId(adminUserId) {
+  try {
+    const dir = getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = getAdminPersistPath();
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    const payload = JSON.stringify({ adminUserId, updatedAt: Date.now() }, null, 2);
+    fs.writeFileSync(tmpPath, payload, "utf8");
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    console.error("Failed to persist permanent admin.json:", err);
+  }
+}
+function getAdminUserId() {
+  const perm = readPermanentAdminId();
+  if (perm !== void 0) {
+    dbState.adminUserId = perm;
+    return perm;
+  }
+  return typeof dbState.adminUserId === "string" && dbState.adminUserId.trim() ? dbState.adminUserId.trim() : null;
+}
+function setAdminUserId(userId) {
+  const clean = typeof userId === "string" && userId.trim() ? userId.trim().slice(0, 80) : null;
+  dbState.adminUserId = clean;
+  writePermanentAdminId(clean);
+  dirty = true;
+  flushDbSync(false);
+  return clean;
 }
 function getAllGiftCodes() {
   const list = dbState.giftCodes || [];
@@ -5471,6 +6417,179 @@ function consumeMatchVerificationToken(token, userId) {
   issuedMatchTokens.delete(token);
   return true;
 }
+var DAILY_BOOST_DURATION_MS = 3 * 60 * 1e3;
+var DAILY_SHOP_PRICE = 1e3;
+var DAILY_SHOP_CATALOG = [
+  {
+    id: "boost_luck_10m",
+    name: "Boost May M\u1EAFn (+10%)",
+    description: "T\u0103ng +10% t\u1EF7 l\u1EC7 ra Rare/Legend/Mythical khi quay Gacha trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 10
+  },
+  {
+    id: "boost_coin_10m",
+    name: "Boost Coin (+25%)",
+    description: "T\u0103ng +25% xu nh\u1EADn \u0111\u01B0\u1EE3c t\u1EEB m\u1ECDi ngu\u1ED3n tr\u1EADn \u0111\u1EA5u trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25
+  },
+  {
+    id: "boost_damage_3m",
+    name: "B\xECnh T\u0103ng Damage (+25%)",
+    description: "T\u0103ng +25% s\xE1t th\u01B0\u01A1ng g\xE2y ra trong tr\u1EADn \u0111\u1EA5u (Bot, Boss, Raid, Online) trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25
+  },
+  {
+    id: "boost_regen_3m",
+    name: "B\xECnh H\u1ED3i M\xE1u/s (+25%)",
+    description: "T\u0103ng +25% l\u01B0\u1EE3ng h\u1ED3i m\xE1u m\u1ED7i gi\xE2y trong tr\u1EADn \u0111\u1EA5u (Bot, Boss, Raid, Online) trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25
+  }
+];
+function randomDailyStock() {
+  return 5 + Math.floor(Math.random() * 6);
+}
+function ensureDailyShopFresh(existing) {
+  const today = getDailyPeriodKey();
+  const isSameDay = existing && existing.date === today && Array.isArray(existing.items);
+  if (isSameDay) {
+    const existingById = /* @__PURE__ */ new Map();
+    for (const item of existing.items) {
+      if (item && typeof item.id === "string") {
+        existingById.set(item.id, item);
+      }
+    }
+    const alreadySynced = existing.items.length === DAILY_SHOP_CATALOG.length && DAILY_SHOP_CATALOG.every((def) => {
+      const cur = existingById.get(def.id);
+      return cur && cur.price === def.price && cur.durationMs === def.durationMs && cur.name === def.name && cur.description === def.description && cur.bonusPct === def.bonusPct;
+    });
+    if (alreadySynced) {
+      return existing;
+    }
+    return {
+      date: today,
+      items: DAILY_SHOP_CATALOG.map((def) => {
+        const prev = existingById.get(def.id);
+        if (prev && Number.isFinite(prev.stock) && Number.isFinite(prev.initialStock)) {
+          return {
+            ...def,
+            stock: Math.max(0, Math.floor(prev.stock)),
+            initialStock: Math.max(1, Math.floor(prev.initialStock))
+          };
+        }
+        const stock = randomDailyStock();
+        return {
+          ...def,
+          stock,
+          initialStock: stock
+        };
+      })
+    };
+  }
+  return {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = randomDailyStock();
+      return {
+        ...def,
+        stock,
+        initialStock: stock
+      };
+    })
+  };
+}
+function getDailyShopState() {
+  const fresh = ensureDailyShopFresh(dbState.dailyShop);
+  if (fresh !== dbState.dailyShop) {
+    dbState.dailyShop = fresh;
+    scheduleSave();
+  }
+  return {
+    date: fresh.date,
+    items: fresh.items.map((item) => ({ ...item }))
+  };
+}
+function restockDailyShop() {
+  const today = getDailyPeriodKey();
+  const next = {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = 5 + Math.floor(Math.random() * 6);
+      return {
+        ...def,
+        stock,
+        initialStock: stock
+      };
+    })
+  };
+  dbState.dailyShop = next;
+  scheduleSave();
+  return {
+    date: next.date,
+    items: next.items.map((item) => ({ ...item }))
+  };
+}
+function buyDailyShopItem(user, itemId) {
+  const shop = ensureDailyShopFresh(dbState.dailyShop);
+  dbState.dailyShop = shop;
+  const item = shop.items.find((i) => i.id === itemId);
+  if (!item) {
+    return { ok: false, error: "S\u1EA3n ph\u1EA9m kh\xF4ng t\u1ED3n t\u1EA1i trong Shop ng\xE0y." };
+  }
+  if (item.stock <= 0) {
+    return { ok: false, error: `${item.name} \u0111\xE3 h\u1EBFt h\xE0ng h\xF4m nay!` };
+  }
+  if (user.coins < item.price) {
+    return {
+      ok: false,
+      error: `Kh\xF4ng \u0111\u1EE7 xu (c\u1EA7n ${item.price.toLocaleString()} xu, hi\u1EC7n c\xF3 ${user.coins.toLocaleString()} xu).`
+    };
+  }
+  user.coins -= item.price;
+  item.stock = Math.max(0, item.stock - 1);
+  const now = Date.now();
+  const prevBoosts = user.activeBoosts || {
+    luckUntil: 0,
+    coinUntil: 0,
+    damageUntil: 0,
+    regenUntil: 0
+  };
+  if (item.id === "boost_luck_10m") {
+    const base = Math.max(now, prevBoosts.luckUntil || 0);
+    user.activeBoosts = { ...prevBoosts, luckUntil: base + item.durationMs };
+  } else if (item.id === "boost_coin_10m") {
+    const base = Math.max(now, prevBoosts.coinUntil || 0);
+    user.activeBoosts = { ...prevBoosts, coinUntil: base + item.durationMs };
+  } else if (item.id === "boost_damage_3m") {
+    const base = Math.max(now, prevBoosts.damageUntil || 0);
+    user.activeBoosts = { ...prevBoosts, damageUntil: base + item.durationMs };
+  } else if (item.id === "boost_regen_3m") {
+    const base = Math.max(now, prevBoosts.regenUntil || 0);
+    user.activeBoosts = { ...prevBoosts, regenUntil: base + item.durationMs };
+  }
+  scheduleSave();
+  return {
+    ok: true,
+    shop: getDailyShopState(),
+    item: { ...item }
+  };
+}
+function getRankThresholdsState() {
+  return getRankThresholds();
+}
+function setRankThresholdsState(raw) {
+  const next = applyRankThresholds(raw);
+  dbState.rankThresholds = next;
+  scheduleSave();
+  return next;
+}
 function getFavoriteCharFromStats(charStats) {
   let best = null;
   for (const [charId, st] of Object.entries(charStats)) {
@@ -5486,14 +6605,19 @@ function getFavoriteCharFromStats(charStats) {
   }
   return best;
 }
-function toPublicPlayerProfile(user, isSelf = false) {
+function toPublicPlayerProfile(user, isSelf = false, isFriend = false) {
   const total = user.wins + user.losses;
   const winrate = total > 0 ? Math.round(user.wins / total * 100) : 0;
-  if (user.profileHidden && !isSelf) {
+  const visibility = user.profileVisibility === "public" || user.profileVisibility === "friends" || user.profileVisibility === "private" ? user.profileVisibility : user.profileHidden ? "private" : "public";
+  const isBlockedPrivate = visibility === "private" && !isSelf;
+  const isBlockedFriends = visibility === "friends" && !isSelf && !isFriend;
+  if (isBlockedPrivate || isBlockedFriends) {
     return {
       userId: user.id,
       username: user.username,
       profileHidden: true,
+      profileVisibility: visibility,
+      friendsOnlyBlocked: isBlockedFriends,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
       wins: 0,
@@ -5506,6 +6630,7 @@ function toPublicPlayerProfile(user, isSelf = false) {
       unlockedTitles: [],
       showcaseSkins: [],
       equippedProfileFrame: user.equippedProfileFrame ?? null,
+      equippedNameplate: user.equippedNameplate ?? null,
       equippedVictoryEffect: user.equippedVictoryEffect ?? null,
       recentMatches: []
     };
@@ -5524,7 +6649,8 @@ function toPublicPlayerProfile(user, isSelf = false) {
   return {
     userId: user.id,
     username: user.username,
-    profileHidden: user.profileHidden,
+    profileHidden: visibility !== "public",
+    profileVisibility: visibility,
     rankPoints: user.rankPoints,
     equippedTitle: user.equippedTitle,
     wins: user.wins,
@@ -5537,6 +6663,7 @@ function toPublicPlayerProfile(user, isSelf = false) {
     unlockedTitles: [...user.unlockedTitles],
     showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
     equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedNameplate: user.equippedNameplate ?? null,
     equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     recentMatches: [...user.recentMatches]
   };
@@ -5580,6 +6707,7 @@ function getLeaderboardEntries(category, period) {
       username: user.username,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
+      equippedNameplate: user.equippedNameplate ?? null,
       score,
       scoreLabel,
       wins: user.wins,
@@ -5648,7 +6776,8 @@ function compactComboClip(raw, matchId) {
     mapId: c.mapId.slice(0, 40),
     duration,
     peakRelativeTime,
-    frames: validFrames
+    frames: validFrames,
+    clipKind: c.clipKind === "near_ko" ? "near_ko" : "best_combo"
   };
   return clean;
 }
@@ -5682,8 +6811,15 @@ function saveMatchComboClip(matchId, rawClip) {
   const existing = getMatchComboClip(safeId);
   const clip = compactComboClip(rawClip, safeId);
   if (!clip) return { ok: false, peakHits: 0, totalDamage: 0 };
-  if (existing && existing.score >= clip.score) {
-    return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+  if (existing) {
+    const existingIsKo = existing.clipKind === "near_ko";
+    const nextIsKo = clip.clipKind === "near_ko";
+    if (existingIsKo && !nextIsKo) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
+    if (existingIsKo === nextIsKo && existing.score >= clip.score) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
   }
   let serialized = "";
   try {
@@ -5756,11 +6892,1703 @@ function userHasRecentMatch(user, matchId) {
 
 // server/social.ts
 import crypto2 from "crypto";
+
+// src/game/achievementEvaluator.ts
+var LEGENDARY_SKIN_IDS = CHARACTER_SKINS.filter(
+  (s) => s.rarity === "legendary"
+).map((s) => s.id);
+var MYTHICAL_SKIN_IDS = CHARACTER_SKINS.filter(
+  (s) => s.rarity === "mythical"
+).map((s) => s.id);
+var SHOP_COSMETIC_IDS = SHOP_COSMETICS.map((c) => c.id);
+function collectRewards(ids, existingUnlocked) {
+  const newlyUnlocked = [];
+  let coinsReward = 0;
+  let ticketsReward = 0;
+  const titleRewards = [];
+  const cosmeticRewards = [];
+  for (const id of ids) {
+    if (existingUnlocked.has(id)) continue;
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) continue;
+    existingUnlocked.add(id);
+    newlyUnlocked.push(id);
+    coinsReward += Math.max(0, def.reward || 0);
+    ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
+    if (def.titleRewardId && !titleRewards.includes(def.titleRewardId)) {
+      titleRewards.push(def.titleRewardId);
+    }
+    if (def.cosmeticRewardId && !cosmeticRewards.includes(def.cosmeticRewardId)) {
+      cosmeticRewards.push(def.cosmeticRewardId);
+    }
+  }
+  return { newlyUnlocked, coinsReward, ticketsReward, titleRewards, cosmeticRewards };
+}
+function evaluateCollectionAchievements(ownedSkins, ownedCosmetics, currentUnlocked) {
+  const skinSet = new Set(Array.isArray(ownedSkins) ? ownedSkins : []);
+  const cosmeticSet = new Set(Array.isArray(ownedCosmetics) ? ownedCosmetics : []);
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const ownedLegendCount = LEGENDARY_SKIN_IDS.reduce((n, id) => n + (skinSet.has(id) ? 1 : 0), 0);
+  const ownedMythicalCount = MYTHICAL_SKIN_IDS.reduce((n, id) => n + (skinSet.has(id) ? 1 : 0), 0);
+  const ownedShopCosmeticsCount = SHOP_COSMETIC_IDS.reduce(
+    (n, id) => n + (cosmeticSet.has(id) ? 1 : 0),
+    0
+  );
+  const qualified = [];
+  if (ownedLegendCount >= 1) qualified.push("ach_gacha_first_legend");
+  if (ownedLegendCount >= 3) qualified.push("ach_gacha_legend_5");
+  if (ownedMythicalCount >= 1) qualified.push("ach_gacha_first_mythical");
+  if (ownedMythicalCount >= 2) qualified.push("ach_gacha_mythical_5");
+  if (ownedMythicalCount >= 3) {
+    qualified.push("ach_all_mythical_skins");
+  }
+  if (ownedShopCosmeticsCount >= 3) qualified.push("ach_cosmetic_5");
+  if (ownedShopCosmeticsCount >= 8) qualified.push("ach_cosmetic_15");
+  if (ownedShopCosmeticsCount >= Math.min(15, Math.max(1, SHOP_COSMETIC_IDS.length))) {
+    qualified.push("ach_all_30_cosmetics");
+  }
+  return collectRewards(qualified, unlockedSet);
+}
+function evaluateOnlineAchievements(stats, currentUnlocked) {
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const onlineMatches = Math.max(0, Math.floor(Number(stats?.onlineMatchesPlayed || 0)));
+  const onlineWins = Math.max(0, Math.floor(Number(stats?.onlineWins || 0)));
+  const onlineBestStreak = Math.max(
+    0,
+    Math.floor(Number(stats?.onlineBestWinStreak || 0)),
+    Math.floor(Number(stats?.onlineWinStreak || 0))
+  );
+  const qualified = [];
+  if (onlineMatches >= 1) qualified.push("ach_online_first_match");
+  if (onlineMatches >= 5) qualified.push("ach_online_matches_10");
+  if (onlineWins >= 1) qualified.push("ach_online_win_1");
+  if (onlineWins >= 3) qualified.push("ach_online_win_5");
+  if (onlineWins >= 8) qualified.push("ach_online_win_15");
+  if (onlineWins >= 15) qualified.push("ach_online_win_30");
+  if (onlineBestStreak >= 2) qualified.push("ach_online_streak_3");
+  return collectRewards(qualified, unlockedSet);
+}
+function evaluateAllCharsMaxLevelAchievement(allCharacterIds, characterLevels, maxLevel, currentUnlocked) {
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const levels = characterLevels || {};
+  const qualified = [];
+  if (allCharacterIds.length > 0 && allCharacterIds.every((id) => Math.floor(Number(levels[id] || 1)) >= maxLevel)) {
+    qualified.push("ach_all_chars_max_lv");
+  }
+  return collectRewards(qualified, unlockedSet);
+}
+
+// src/game/audio.ts
+var SoundEngine = class {
+  constructor() {
+    this.ctx = null;
+    this.masterGain = null;
+    this.musicGain = null;
+    this.musicFilter = null;
+    this.sfxGain = null;
+    this.soundEnabled = true;
+    this.musicVolume = 0.45;
+    this.sfxVolume = 0.7;
+    this.currentTrack = "none";
+    this.musicTimer = null;
+    this.stepIndex = 0;
+    this.autoUnlockBound = false;
+    this.noiseBufferCache = /* @__PURE__ */ new Map();
+    this.lastSfxAt = /* @__PURE__ */ new Map();
+  }
+  ensureContext(allowResume = true) {
+    if (!this.soundEnabled) return null;
+    if (typeof window === "undefined") return null;
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.musicGain = this.ctx.createGain();
+        this.musicFilter = this.ctx.createBiquadFilter();
+        this.musicFilter.type = "lowpass";
+        this.musicFilter.frequency.value = 3400;
+        this.musicFilter.Q.value = 0.7;
+        this.sfxGain = this.ctx.createGain();
+        this.musicGain.connect(this.musicFilter);
+        this.musicFilter.connect(this.masterGain);
+        this.sfxGain.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+        this.applyVolumes();
+      }
+      if (allowResume && this.ctx.state === "suspended") {
+        this.ctx.resume().then(() => {
+          if (this.currentTrack !== "none" && this.musicTimer === null && this.soundEnabled) {
+            const t = this.currentTrack;
+            this.currentTrack = "none";
+            this.playMusic(t);
+          }
+        }).catch(() => {
+        });
+      }
+      return this.ctx;
+    } catch {
+      return null;
+    }
+  }
+  bindAutoUnlock() {
+    if (this.autoUnlockBound || typeof window === "undefined") return;
+    this.autoUnlockBound = true;
+    const handler = () => {
+      this.unlock();
+      if (this.ctx && this.ctx.state === "running") {
+        window.removeEventListener("pointerdown", handler);
+        window.removeEventListener("keydown", handler);
+        window.removeEventListener("touchstart", handler);
+      }
+    };
+    window.addEventListener("pointerdown", handler, { passive: true });
+    window.addEventListener("keydown", handler, { passive: true });
+    window.addEventListener("touchstart", handler, { passive: true });
+  }
+  unlock() {
+    const ctx = this.ensureContext(true);
+    if (ctx && this.currentTrack !== "none" && this.musicTimer === null && this.soundEnabled) {
+      const t = this.currentTrack;
+      this.currentTrack = "none";
+      this.playMusic(t);
+    }
+  }
+  configure(enabled, musicVol, sfxVol) {
+    this.soundEnabled = enabled;
+    this.musicVolume = Math.max(0, Math.min(1, musicVol));
+    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    this.applyVolumes();
+    if (!enabled) {
+      const saved = this.currentTrack;
+      this.stopMusic();
+      this.currentTrack = saved;
+    } else if (this.currentTrack !== "none" && this.musicTimer === null) {
+      const t = this.currentTrack;
+      this.currentTrack = "none";
+      this.playMusic(t);
+    }
+  }
+  applyVolumes() {
+    if (!this.ctx || !this.masterGain || !this.musicGain || !this.sfxGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.setTargetAtTime(this.soundEnabled ? 1 : 0, now, 0.02);
+      this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.34, now, 0.04);
+      this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.68, now, 0.02);
+    } catch {
+    }
+  }
+  playMusic(track) {
+    if (this.currentTrack === track && this.musicTimer !== null) return;
+    this.stopMusic();
+    this.currentTrack = track;
+    if (track === "none" || !this.soundEnabled) return;
+    this.ensureContext(true);
+    this.stepIndex = 0;
+    if (this.musicFilter && this.ctx) {
+      const cutoff = track === "shop" ? 2200 : track === "menu" ? 2900 : track === "boss" ? 4200 : 3600;
+      this.musicFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.08);
+    }
+    const tempoMs = track === "boss" ? 102 : track === "battle" ? 115 : track === "shop" ? 142 : 128;
+    this.musicTimer = window.setInterval(() => {
+      if (!this.soundEnabled) return;
+      if (!this.ctx || this.ctx.state !== "running") return;
+      try {
+        this.tickMusic(track, this.stepIndex++);
+      } catch {
+      }
+    }, tempoMs);
+  }
+  stopMusic() {
+    if (this.musicTimer !== null) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+    this.currentTrack = "none";
+  }
+  noteFreq(note) {
+    const semitones = {
+      C: 0,
+      "C#": 1,
+      Db: 1,
+      D: 2,
+      "D#": 3,
+      Eb: 3,
+      E: 4,
+      "E#": 5,
+      F: 5,
+      "F#": 6,
+      Gb: 6,
+      G: 7,
+      "G#": 8,
+      Ab: 8,
+      A: 9,
+      "A#": 10,
+      Bb: 10,
+      B: 11
+    };
+    const match = /^([A-G][#b]?)(-?\d)$/.exec(note);
+    if (!match) return 0;
+    const semi = semitones[match[1]];
+    const oct = Number(match[2]);
+    if (semi === void 0 || !Number.isFinite(oct)) return 0;
+    const midi = (oct + 1) * 12 + semi;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+  tickMusic(track, step) {
+    if (!this.ctx || !this.musicGain) return;
+    const now = this.ctx.currentTime;
+    if (track === "menu") {
+      const s2 = step % 64;
+      const bar2 = Math.floor(s2 / 16);
+      const b = s2 % 16;
+      const leads = [
+        ["A4", ".", "C5", ".", "E5", ".", "A5", ".", "G5", ".", "E5", ".", "C5", ".", "E5", "."],
+        ["F4", ".", "A4", ".", "C5", ".", "F5", ".", "E5", ".", "C5", ".", "A4", ".", "C5", "."],
+        ["C5", ".", "E5", ".", "G5", ".", "E5", ".", "C5", ".", "D5", ".", "E5", ".", "G5", "."],
+        ["G4", ".", "B4", ".", "D5", ".", "B4", ".", "D5", ".", "F5", ".", "E5", ".", "D5", "."]
+      ];
+      const pads = [
+        ["A3", "C4", "E4", "A4"],
+        ["F3", "A3", "C4", "F4"],
+        ["C3", "G3", "C4", "E4"],
+        ["G3", "B3", "D4", "G4"]
+      ];
+      const roots = ["A2", "F2", "C2", "G2"];
+      const lead = leads[bar2][b];
+      if (lead !== ".") {
+        this.playChipTone(this.noteFreq(lead), "triangle", 0.13, 0.22, now);
+      }
+      if (b % 2 === 0) {
+        this.playChipTone(this.noteFreq(pads[bar2][b % 4]), "sine", 0.065, 0.16, now);
+      }
+      if (b === 0 || b === 6 || b === 8 || b === 12) {
+        this.playChipTone(this.noteFreq(roots[bar2]), "triangle", 0.14, 0.19, now);
+      }
+      if (b === 0 || b === 8) this.playDrumKick(now, 0.2);
+      if (b === 4 || b === 12) this.playChipSnare(now, 0.045);
+      return;
+    }
+    if (track === "shop") {
+      const s2 = step % 64;
+      const bar2 = Math.floor(s2 / 16);
+      const b = s2 % 16;
+      const leads = [
+        ["D5", ".", ".", "F5", ".", "A5", ".", ".", "G5", ".", "F5", ".", "E5", ".", "D5", "."],
+        ["B4", ".", ".", "D5", ".", "G5", ".", ".", "F5", ".", "E5", ".", "D5", ".", "B4", "."],
+        ["C5", ".", ".", "E5", ".", "G5", ".", ".", "B5", ".", "G5", ".", "E5", ".", "C5", "."],
+        ["C#5", ".", ".", "E5", ".", "G5", ".", ".", "A5", ".", "G5", ".", "E5", ".", "C#5", "."]
+      ];
+      const roots = ["D2", "G2", "C2", "A2"];
+      const lead = leads[bar2][b];
+      if (lead !== ".") {
+        this.playChipTone(this.noteFreq(lead), "sine", 0.12, 0.2, now);
+      }
+      if (b === 0 || b === 6 || b === 10) {
+        this.playChipTone(this.noteFreq(roots[bar2]), "triangle", 0.14, 0.18, now);
+      }
+      if (b % 4 === 2) this.playHiHat(now, 0.018);
+      return;
+    }
+    if (track === "boss") {
+      const s2 = step % 64;
+      const bar2 = Math.floor(s2 / 16);
+      const b = s2 % 16;
+      const leads = [
+        ["E5", ".", "F5", "E5", "B4", ".", "E5", "G5", "F5", "E5", "D5", "E5", "C5", "B4", "A4", "."],
+        ["E5", "F5", "G5", "A5", "G5", "F5", "E5", ".", "D5", "E5", "F5", "G5", "F5", "E5", "D5", "C5"],
+        ["B4", ".", "D5", "F5", "E5", ".", "G#5", "A5", "B5", ".", "A5", "G5", "F5", "E5", "D5", "."],
+        ["E5", "E5", "B5", "E5", "A5", "E5", "G5", "E5", "F5", "E5", "D5", "C5", "B4", "A4", "G#4", "."]
+      ];
+      const roots = ["E2", "C2", "D2", "B1"];
+      const lead = leads[bar2][b];
+      if (lead !== ".") {
+        this.playChipTone(this.noteFreq(lead), "sawtooth", 0.11, 0.095, now);
+      }
+      const rootF = this.noteFreq(roots[bar2]);
+      if (rootF > 0) {
+        this.playChipTone(b % 2 === 1 ? rootF * 2 : rootF, "triangle", 0.19, 0.095, now);
+      }
+      if (b % 4 === 0 || b === 14) this.playDrumKick(now, 0.34);
+      if (b === 4 || b === 12) this.playChipSnare(now, 0.13);
+      if (b % 2 === 1) this.playHiHat(now, 0.04);
+      return;
+    }
+    const totalSteps = 128;
+    const s = step % totalSteps;
+    const bar = Math.floor(s / 16);
+    const beatStep = s % 16;
+    const melodyBars = [
+      ["F#5", ".", "C#5", "D5", "C#5", ".", "A4", ".", "F#5", ".", "E5", "D5", "C#5", ".", "B4", "A4"],
+      ["G#4", ".", "C#5", "B4", "A4", ".", "G#4", ".", "F#4", "G#4", "A4", "B4", "C#5", ".", "G#4", "."],
+      ["A4", ".", "C#5", "E5", "F#5", ".", "E5", "C#5", "A4", ".", "B4", "C#5", "B4", "A4", "F#4", "."],
+      ["B4", ".", "E5", "D5", "C#5", ".", "B4", ".", "C#5", "E5", "F#5", ".", "E5", "C#5", "B4", "."],
+      ["F#5", "F#5", "E5", "D5", "C#5", ".", "A4", "B4", "C#5", "D5", "C#5", "B4", "A4", ".", "F#4", "."],
+      ["G#5", "G#5", "F#5", "E#5", "C#5", ".", "G#4", "A4", "B4", "C#5", "B4", "A4", "G#4", ".", "C#5", "."],
+      ["A5", "A5", "G#5", "F#5", "E5", ".", "C#5", "E5", "F#5", "E5", "C#5", "B4", "A4", ".", "F#4", "A4"],
+      ["D5", ".", "E5", "F#5", "E5", ".", "D5", "C#5", "B4", "C#5", "D5", "E5", "F#5", ".", "G#5", "."]
+    ];
+    const chordArps = [
+      ["D4", "F#4", "A4", "C#5"],
+      ["C#4", "E#4", "G#4", "B4"],
+      ["F#4", "A4", "C#5", "E5"],
+      ["E4", "G#4", "B4", "C#5"],
+      ["D4", "F#4", "A4", "C#5"],
+      ["C#4", "E#4", "G#4", "B4"],
+      ["F#4", "A4", "C#5", "E5"],
+      ["B3", "D4", "F#4", "C#5"]
+    ];
+    const bassRoots = ["D2", "C#2", "F#2", "E2", "D2", "C#2", "F#2", "B2"];
+    const leadNote = melodyBars[bar][beatStep];
+    const arpNote = chordArps[bar][beatStep % 4];
+    const rootFreq = this.noteFreq(bassRoots[bar]);
+    if (leadNote !== ".") {
+      const f = this.noteFreq(leadNote);
+      if (f > 0) {
+        this.playChipTone(f, "sawtooth", 0.11, 0.105, now);
+      }
+    }
+    const arpFreq = this.noteFreq(arpNote);
+    if (arpFreq > 0) {
+      this.playChipTone(arpFreq, "triangle", 0.055, 0.085, now);
+    }
+    if (rootFreq > 0 && beatStep % 2 === 0) {
+      const bassFreq = beatStep % 4 === 2 ? rootFreq * 2 : rootFreq;
+      this.playChipTone(bassFreq, "triangle", 0.18, 0.11, now);
+    }
+    if (beatStep === 0 || beatStep === 6 || beatStep === 8 || beatStep === 14) {
+      this.playDrumKick(now, 0.28);
+    }
+    if (beatStep === 4 || beatStep === 12) {
+      this.playChipSnare(now, 0.11);
+    } else if (beatStep % 2 === 1) {
+      this.playHiHat(now, 0.032);
+    }
+  }
+  playChipTone(freq, type, vol, dur, startTime) {
+    if (!this.ctx || !this.musicGain || !Number.isFinite(freq) || freq <= 0) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startTime);
+    gain.gain.setValueAtTime(1e-3, startTime);
+    gain.gain.linearRampToValueAtTime(vol, startTime + 6e-3);
+    gain.gain.setValueAtTime(vol * 0.85, startTime + dur * 0.55);
+    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + dur);
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(startTime);
+    osc.stop(startTime + dur + 0.02);
+  }
+  getNoiseBuffer(dur) {
+    if (!this.ctx) return null;
+    const bufSize = Math.max(64, Math.floor(this.ctx.sampleRate * Math.max(0.02, dur)));
+    const cacheKey = `${this.ctx.sampleRate}_${bufSize}`;
+    let buffer = this.noiseBufferCache.get(cacheKey);
+    if (!buffer) {
+      buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      if (this.noiseBufferCache.size > 16) {
+        this.noiseBufferCache.clear();
+      }
+      this.noiseBufferCache.set(cacheKey, buffer);
+    }
+    return buffer;
+  }
+  playDrumKick(startTime, vol = 0.3) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(155, startTime);
+    osc.frequency.exponentialRampToValueAtTime(42, startTime + 0.09);
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + 0.1);
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(startTime);
+    osc.stop(startTime + 0.11);
+  }
+  playChipSnare(startTime, vol = 0.11) {
+    if (!this.ctx || !this.musicGain) return;
+    const buffer = this.getNoiseBuffer(0.09);
+    if (!buffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 2100;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + 0.085);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    src.start(startTime);
+  }
+  playHiHat(startTime, vol = 0.035) {
+    if (!this.ctx || !this.musicGain) return;
+    const buffer = this.getNoiseBuffer(0.035);
+    if (!buffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.value = 6500;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + 0.032);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    src.start(startTime);
+  }
+  playSfx(kind) {
+    if (typeof kind === "string") {
+      if (kind.startsWith("finisher:")) {
+        this.playFinisherSfx(kind.slice("finisher:".length));
+        return;
+      }
+      if (kind.startsWith("skill:")) {
+        const parts = kind.slice("skill:".length).split(":");
+        this.playSkillSfx(parts[0] || "", parts[1] || "physical", parts[2] === "1");
+        return;
+      }
+    }
+    const ctx = this.ensureContext(true);
+    if (!ctx || !this.sfxGain) return;
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const lastMs = this.lastSfxAt.get(kind) ?? -999;
+    if (kind !== "victory" && kind !== "defeat" && kind !== "notify" && nowMs - lastMs < 25) {
+      return;
+    }
+    this.lastSfxAt.set(kind, nowMs);
+    try {
+      const now = ctx.currentTime;
+      const tone = (f1, f2, dur, type = "sine", vol = 0.35, delay = 0) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(Math.max(20, f1), now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur);
+        gain.gain.setValueAtTime(Math.max(1e-3, vol), now + delay);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.02);
+      };
+      const noise = (dur, vol = 0.25, highpass = 400, delay = 0) => {
+        const bufSize = Math.max(64, Math.floor(ctx.sampleRate * Math.max(0.02, dur)));
+        const cacheKey = `${ctx.sampleRate}_${bufSize}`;
+        let buffer = this.noiseBufferCache.get(cacheKey);
+        if (!buffer) {
+          buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          if (this.noiseBufferCache.size > 16) {
+            this.noiseBufferCache.clear();
+          }
+          this.noiseBufferCache.set(cacheKey, buffer);
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.value = highpass;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(Math.max(1e-3, vol), now + delay);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.sfxGain);
+        src.start(now + delay);
+      };
+      switch (kind) {
+        case "click":
+          tone(620, 820, 0.05, "triangle", 0.18);
+          break;
+        case "notify":
+          tone(880, 987.77, 0.075, "sine", 0.28, 0);
+          tone(1318.5, 1318.5, 0.14, "triangle", 0.3, 0.075);
+          break;
+        case "telegraph":
+          tone(340, 720, 0.16, "triangle", 0.3, 0);
+          tone(540, 960, 0.18, "sine", 0.24, 0.12);
+          break;
+        case "jump":
+          tone(220, 480, 0.12, "triangle", 0.22);
+          break;
+        case "dash":
+          noise(0.12, 0.24, 1200);
+          tone(380, 180, 0.1, "sine", 0.2);
+          break;
+        case "punch":
+          noise(0.08, 0.35, 650);
+          tone(170, 55, 0.09, "triangle", 0.45);
+          break;
+        case "heavy":
+          noise(0.16, 0.45, 350);
+          tone(140, 38, 0.18, "sawtooth", 0.5);
+          break;
+        case "crit":
+          noise(0.14, 0.4, 1800);
+          tone(760, 220, 0.16, "sawtooth", 0.45);
+          tone(1120, 440, 0.14, "square", 0.25, 0.03);
+          break;
+        case "block":
+          tone(880, 520, 0.08, "square", 0.24);
+          tone(1320, 960, 0.08, "triangle", 0.2, 0.02);
+          break;
+        case "fire":
+          noise(0.24, 0.32, 480);
+          tone(260, 95, 0.22, "sawtooth", 0.25);
+          break;
+        case "ice":
+          tone(1400, 2200, 0.12, "sine", 0.25);
+          tone(950, 1800, 0.15, "triangle", 0.2, 0.04);
+          break;
+        case "electric":
+          tone(900, 240, 0.11, "sawtooth", 0.28);
+          tone(1600, 420, 0.09, "square", 0.22, 0.03);
+          break;
+        case "slash":
+          noise(0.1, 0.3, 2400);
+          tone(680, 180, 0.11, "sawtooth", 0.25);
+          break;
+        case "explosion":
+          noise(0.38, 0.5, 180);
+          tone(110, 28, 0.35, "sawtooth", 0.5);
+          break;
+        case "teleport":
+          tone(320, 1280, 0.14, "sine", 0.26);
+          tone(1280, 420, 0.12, "triangle", 0.2, 0.06);
+          break;
+        case "heal":
+          tone(440, 660, 0.15, "sine", 0.22);
+          tone(660, 880, 0.18, "triangle", 0.22, 0.08);
+          break;
+        case "rage":
+          tone(130, 520, 0.35, "sawtooth", 0.38);
+          tone(260, 780, 0.35, "square", 0.25, 0.06);
+          noise(0.32, 0.3, 900);
+          break;
+        case "thunder":
+          noise(0.45, 0.5, 220);
+          tone(95, 32, 0.42, "sawtooth", 0.45);
+          break;
+        case "adapt":
+          tone(520, 1040, 0.18, "triangle", 0.32);
+          tone(780, 1560, 0.22, "sine", 0.3, 0.08);
+          break;
+        case "buy":
+          tone(587.33, 587.33, 0.08, "triangle", 0.25);
+          tone(880, 880, 0.16, "triangle", 0.28, 0.08);
+          break;
+        case "victory":
+          tone(523.25, 523.25, 0.12, "triangle", 0.3, 0);
+          tone(659.25, 659.25, 0.12, "triangle", 0.3, 0.12);
+          tone(783.99, 783.99, 0.14, "triangle", 0.32, 0.24);
+          tone(1046.5, 1046.5, 0.38, "triangle", 0.35, 0.38);
+          break;
+        case "defeat":
+          tone(392, 370, 0.18, "sawtooth", 0.25, 0);
+          tone(349.23, 311.13, 0.2, "sawtooth", 0.25, 0.18);
+          tone(293.66, 220, 0.4, "sawtooth", 0.28, 0.38);
+          break;
+        case "gacha_charge":
+          tone(330, 660, 0.2, "sine", 0.22, 0);
+          tone(494, 988, 0.24, "triangle", 0.2, 0.08);
+          noise(0.18, 0.14, 1800, 0.05);
+          break;
+        case "gacha_spin_tick":
+          tone(920, 1240, 0.03, "triangle", 0.14, 0);
+          break;
+        case "gacha_reveal_common":
+          tone(523.25, 659.25, 0.12, "triangle", 0.24, 0);
+          tone(783.99, 783.99, 0.18, "sine", 0.22, 0.08);
+          break;
+        case "gacha_reveal_rare":
+          tone(587.33, 587.33, 0.1, "triangle", 0.25, 0);
+          tone(739.99, 739.99, 0.12, "triangle", 0.26, 0.08);
+          tone(987.77, 1174.66, 0.24, "sine", 0.28, 0.16);
+          break;
+        case "gacha_reveal_epic":
+          tone(440, 440, 0.1, "sawtooth", 0.18, 0);
+          tone(554.37, 554.37, 0.11, "triangle", 0.26, 0.07);
+          tone(659.25, 659.25, 0.13, "triangle", 0.28, 0.14);
+          tone(880, 1318.5, 0.32, "sine", 0.3, 0.22);
+          noise(0.16, 0.16, 2200, 0.18);
+          break;
+        case "gacha_reveal_legendary":
+          noise(0.28, 0.24, 1200, 0);
+          tone(130.81, 65.41, 0.28, "triangle", 0.4, 0);
+          tone(523.25, 523.25, 0.12, "triangle", 0.28, 0.04);
+          tone(659.25, 659.25, 0.12, "triangle", 0.28, 0.13);
+          tone(783.99, 783.99, 0.14, "triangle", 0.3, 0.22);
+          tone(1046.5, 1046.5, 0.45, "sine", 0.34, 0.32);
+          tone(1318.5, 1567.98, 0.36, "triangle", 0.26, 0.42);
+          break;
+        case "gacha_snap_back":
+          noise(0.06, 0.34, 2400, 0);
+          tone(210, 75, 0.08, "square", 0.38, 0);
+          tone(880, 1760, 0.16, "triangle", 0.32, 0.04);
+          tone(1318.5, 1567.98, 0.22, "sine", 0.28, 0.08);
+          break;
+        case "gacha_row_lock":
+          tone(660, 880, 0.065, "triangle", 0.2, 0);
+          tone(987.77, 1174.66, 0.08, "sine", 0.18, 0.03);
+          break;
+        case "gacha_refund":
+          tone(1174.66, 1318.51, 0.07, "sine", 0.22, 0);
+          tone(1567.98, 1760, 0.14, "sine", 0.24, 0.07);
+          break;
+      }
+    } catch {
+    }
+  }
+  /** Synthesizes a distinct, multi-stage sound effect for each finisher / victory cosmetic. */
+  playFinisherSfx(finisherKind) {
+    const ctx = this.ensureContext(true);
+    if (!ctx || !this.sfxGain) return;
+    const key = `finisher:${finisherKind}`;
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (nowMs - (this.lastSfxAt.get(key) ?? -999) < 80) return;
+    this.lastSfxAt.set(key, nowMs);
+    try {
+      const now = ctx.currentTime;
+      const tone = (f1, f2, dur, type = "sine", vol = 0.28, delay = 0) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(Math.max(20, f1), now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur);
+        gain.gain.setValueAtTime(1e-3, now + delay);
+        gain.gain.linearRampToValueAtTime(Math.max(2e-3, vol), now + delay + 0.012);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.03);
+      };
+      const noise = (dur, vol = 0.22, freq = 1e3, delay = 0, q = 1) => {
+        const buf = this.getNoiseBuffer(dur);
+        if (!buf) return;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.value = freq;
+        filter.Q.value = q;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(Math.max(1e-3, vol), now + delay);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.sfxGain);
+        src.start(now + delay);
+      };
+      switch (finisherKind) {
+        case "gold_fireworks":
+          tone(520, 1780, 0.34, "sine", 0.2, 0);
+          noise(0.28, 0.42, 420, 0.36, 0.8);
+          tone(130, 36, 0.32, "triangle", 0.42, 0.36);
+          noise(0.18, 0.24, 3400, 0.46, 2.2);
+          noise(0.16, 0.2, 4200, 0.62, 2.4);
+          tone(1568, 2093, 0.22, "sine", 0.16, 0.52);
+          tone(2093, 2637, 0.24, "triangle", 0.14, 0.68);
+          break;
+        case "sakura_petals":
+          noise(0.65, 0.18, 1900, 0, 1.4);
+          noise(0.5, 0.12, 3200, 0.18, 2);
+          [587.33, 739.99, 880, 1174.66, 1318.5, 1760].forEach((hz, i) => {
+            tone(hz, hz * 1.01, 0.38, "sine", 0.16, 0.08 + i * 0.09);
+          });
+          break;
+        case "blue_lightning":
+          tone(2400, 420, 0.14, "sawtooth", 0.28, 0);
+          noise(0.16, 0.32, 3800, 0.02, 2.5);
+          tone(1680, 260, 0.18, "square", 0.22, 0.11);
+          tone(220, 110, 0.34, "triangle", 0.32, 0.14);
+          tone(1320, 1980, 0.28, "sine", 0.15, 0.22);
+          break;
+        case "lightning_strike":
+          noise(0.12, 0.48, 2600, 0, 1.6);
+          tone(1280, 120, 0.2, "sawtooth", 0.36, 0);
+          noise(0.75, 0.42, 190, 0.06, 0.7);
+          tone(92, 28, 0.68, "sawtooth", 0.44, 0.06);
+          tone(640, 88, 0.16, "square", 0.22, 0.22);
+          break;
+        case "void_rift":
+          tone(680, 52, 0.56, "sawtooth", 0.28, 0);
+          noise(0.55, 0.24, 520, 0, 2.8);
+          tone(185, 42, 0.62, "sine", 0.42, 0.32);
+          tone(146.83, 138.59, 0.72, "triangle", 0.2, 0.42);
+          tone(220, 207.65, 0.68, "sine", 0.16, 0.46);
+          break;
+        case "angelic_light":
+          [261.63, 392, 493.88, 659.25, 783.99, 1046.5].forEach((hz, i) => {
+            tone(hz, hz * 1.005, 0.85, i < 2 ? "triangle" : "sine", 0.14, i * 0.055);
+          });
+          noise(0.55, 0.09, 4600, 0.12, 2);
+          tone(1567.98, 2093, 0.65, "sine", 0.11, 0.32);
+          break;
+        case "confetti_burst":
+          tone(280, 760, 0.07, "triangle", 0.34, 0);
+          noise(0.09, 0.32, 2800, 0.04, 1.5);
+          tone(523.25, 523.25, 0.14, "square", 0.13, 0.09);
+          tone(659.25, 659.25, 0.14, "square", 0.13, 0.16);
+          tone(783.99, 1046.5, 0.26, "triangle", 0.2, 0.23);
+          noise(0.22, 0.12, 5200, 0.18, 2.2);
+          break;
+        case "butterflies":
+          [880, 1108.73, 1318.5, 1108.73, 1318.5, 1760, 1975.5, 2217.46].forEach((hz, i) => {
+            tone(hz, hz * 1.03, 0.18, "sine", 0.13, i * 0.065);
+          });
+          noise(0.32, 0.1, 3600, 0.05, 3);
+          break;
+        case "magician_vanish":
+          noise(0.22, 0.32, 920, 0, 1.1);
+          tone(260, 88, 0.14, "triangle", 0.28, 0);
+          noise(0.05, 0.28, 4400, 0.16, 2.5);
+          [739.99, 880, 1046.5, 1479.98].forEach((hz, i) => {
+            tone(hz, hz * 0.99, 0.28, "triangle", 0.15, 0.2 + i * 0.07);
+          });
+          break;
+        default:
+          tone(440, 220, 0.2, "triangle", 0.26, 0);
+          break;
+      }
+    } catch {
+    }
+  }
+  /** Synthesizes a guaranteed-unique sound signature for every character skill ID. */
+  playSkillSfx(skillId, element = "physical", isRage = false) {
+    const ctx = this.ensureContext(true);
+    if (!ctx || !this.sfxGain) return;
+    const key = `skill:${skillId}`;
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (nowMs - (this.lastSfxAt.get(key) ?? -999) < 35) return;
+    this.lastSfxAt.set(key, nowMs);
+    const RECIPES = {
+      // 1. Doraemon
+      dora_door: ["sine", 360, 1420, 0.16, "triangle", 1.5, 2200, 0.09, 2, 0.08],
+      dora_cannon: ["sawtooth", 165, 42, 0.26, "square", 2, 520, 0.22, 1, 0],
+      dora_cape: ["triangle", 520, 1180, 0.22, "sine", 1.25, 3100, 0.14, 2, 0.06],
+      // 2. Bảo C
+      baoc_roll: ["triangle", 195, 92, 0.18, "sawtooth", 1.33, 620, 0.14, 2, 0.07],
+      baoc_slam: ["sawtooth", 132, 34, 0.28, "triangle", 1.5, 290, 0.24, 1, 0],
+      baoc_tank: ["square", 110, 56, 0.24, "sawtooth", 1.25, 380, 0.26, 3, 0.09],
+      // 3. Ninja
+      ninja_dash: ["sine", 920, 290, 0.11, "triangle", 1.7, 3600, 0.1, 1, 0],
+      ninja_clones: ["triangle", 740, 1480, 0.1, "sine", 1.5, 2800, 0.07, 3, 0.06],
+      ninja_exec: ["sawtooth", 1180, 145, 0.19, "square", 2.1, 4100, 0.14, 2, 0.07],
+      // 4. Bò Chiến Binh
+      bo_milk: ["sine", 420, 860, 0.22, "triangle", 1.33, 1800, 0.11, 2, 0.08],
+      bo_grass: ["triangle", 290, 580, 0.18, "sine", 1.49, 1400, 0.16, 1, 0],
+      bo_roar: ["sawtooth", 148, 62, 0.34, "square", 1.18, 440, 0.3, 1, 0],
+      // 5. Mahoraga
+      maho_slash: ["sawtooth", 840, 190, 0.14, "triangle", 1.62, 2950, 0.12, 1, 0],
+      maho_copy: ["triangle", 494, 1318, 0.22, "sine", 1.5, 2400, 0.1, 2, 0.08],
+      maho_lms: ["sine", 330, 660, 0.3, "triangle", 1.5, 3800, 0.18, 3, 0.09],
+      // 6. Pyra
+      pyra_meteor: ["sawtooth", 320, 58, 0.32, "triangle", 1.4, 340, 0.32, 1, 0],
+      pyra_pillar: ["sawtooth", 240, 620, 0.26, "square", 1.25, 680, 0.24, 2, 0.07],
+      pyra_nova: ["sawtooth", 190, 44, 0.38, "sawtooth", 1.75, 480, 0.36, 2, 0.11],
+      // 7. Glacius
+      glac_lance: ["sine", 1520, 2640, 0.13, "triangle", 1.25, 4800, 0.08, 1, 0],
+      glac_spikes: ["triangle", 1120, 2180, 0.1, "sine", 1.6, 5200, 0.07, 3, 0.06],
+      glac_blizzard: ["sine", 960, 1740, 0.26, "triangle", 1.5, 3900, 0.34, 2, 0.11],
+      // 8. Volt
+      volt_bolt: ["sawtooth", 1420, 280, 0.11, "square", 1.85, 3400, 0.09, 2, 0.04],
+      volt_blink: ["square", 680, 2150, 0.1, "sine", 1.5, 4200, 0.07, 1, 0],
+      volt_cage: ["sawtooth", 880, 210, 0.2, "square", 1.33, 2900, 0.18, 3, 0.06],
+      // 9. Seraphina
+      sera_orb: ["sine", 659, 1318, 0.2, "triangle", 1.25, 4400, 0.08, 1, 0],
+      sera_sanctuary: ["sine", 523, 784, 0.32, "sine", 1.5, 3600, 0.16, 2, 0.09],
+      sera_judgment: ["triangle", 440, 1760, 0.3, "sine", 1.5, 4800, 0.22, 3, 0.08],
+      // 10. Graviton
+      grav_hole: ["sine", 440, 48, 0.38, "sawtooth", 0.75, 340, 0.32, 1, 0],
+      grav_invert: ["triangle", 180, 760, 0.24, "sine", 1.4, 920, 0.16, 1, 0],
+      grav_field: ["sawtooth", 260, 72, 0.3, "sine", 1.12, 460, 0.28, 2, 0.11],
+      // 11. Boomer
+      boom_toss: ["triangle", 480, 240, 0.14, "sine", 1.35, 1600, 0.07, 1, 0],
+      boom_mine: ["square", 920, 1280, 0.08, "triangle", 1.5, 2200, 0.05, 2, 0.05],
+      boom_barrage: ["sawtooth", 142, 34, 0.24, "square", 1.6, 260, 0.26, 3, 0.09],
+      // 12. Chronos
+      chro_rewind: ["sine", 1320, 380, 0.24, "triangle", 0.75, 2600, 0.12, 2, 0.07],
+      chro_stop: ["triangle", 1046, 262, 0.42, "sine", 1.41, 1800, 0.18, 1, 0],
+      chro_rush: ["square", 587, 1468, 0.09, "triangle", 1.5, 3400, 0.06, 4, 0.045],
+      // 13. Kensei
+      kens_iaijutsu: ["sawtooth", 1640, 220, 0.13, "sine", 1.75, 4200, 0.11, 1, 0],
+      kens_wave: ["sine", 520, 1180, 0.22, "triangle", 1.33, 2100, 0.2, 2, 0.07],
+      kens_parry: ["square", 1180, 880, 0.12, "triangle", 1.5, 3800, 0.08, 2, 0.04],
+      // 14. Chef Bún Bò
+      chef_pan: ["square", 980, 340, 0.16, "triangle", 2.4, 2900, 0.08, 1, 0],
+      chef_pot: ["sawtooth", 290, 96, 0.25, "sine", 1.6, 720, 0.24, 2, 0.08],
+      chef_feast: ["triangle", 587, 1174, 0.22, "sine", 1.25, 2400, 0.14, 3, 0.08],
+      // 15. Steve
+      steve_tnt_cart: ["sawtooth", 160, 40, 0.3, "square", 1.2, 320, 0.28, 2, 0.07],
+      steve_blocks: ["square", 320, 480, 0.08, "triangle", 1.5, 1900, 0.06, 3, 0.05],
+      steve_sword: ["square", 720, 220, 0.12, "sawtooth", 1.5, 2600, 0.09, 1, 0],
+      // 16. Gojo
+      gojo_blue: ["sine", 780, 165, 0.28, "triangle", 1.5, 1600, 0.2, 1, 0],
+      gojo_red: ["sawtooth", 210, 940, 0.26, "square", 1.4, 1200, 0.22, 1, 0],
+      gojo_purple: ["sawtooth", 360, 62, 0.42, "sine", 1.85, 980, 0.36, 2, 0.12],
+      // 17. Sukuna
+      sukuna_rush: ["sawtooth", 1020, 180, 0.11, "square", 1.9, 3600, 0.09, 3, 0.055],
+      sukuna_black_flash: ["sawtooth", 180, 32, 0.3, "square", 2.6, 1100, 0.24, 1, 0],
+      sukuna_counter: ["triangle", 640, 130, 0.18, "sawtooth", 1.33, 2700, 0.14, 1, 0],
+      // 18. Megumi
+      megumi_rabbits: ["triangle", 660, 1120, 0.07, "sine", 1.5, 2300, 0.05, 4, 0.045],
+      megumi_toad: ["triangle", 190, 420, 0.18, "sine", 0.85, 980, 0.14, 1, 0],
+      megumi_nue: ["sawtooth", 1240, 310, 0.18, "triangle", 1.7, 3200, 0.14, 2, 0.07],
+      // 19. Xí Béo
+      xi_crush: ["sawtooth", 112, 30, 0.34, "triangle", 1.25, 240, 0.28, 1, 0],
+      xi_fart: ["sawtooth", 140, 58, 0.28, "square", 1.08, 360, 0.3, 2, 0.06],
+      xi_food: ["sine", 392, 659, 0.18, "triangle", 1.5, 1600, 0.1, 2, 0.08],
+      // 20. Goat
+      goat_kids: ["triangle", 494, 784, 0.11, "square", 1.25, 2100, 0.07, 3, 0.06],
+      goat_graze: ["sine", 554, 880, 0.22, "triangle", 1.33, 1800, 0.1, 2, 0.09],
+      goat_ram: ["sawtooth", 220, 66, 0.22, "square", 1.4, 540, 0.18, 1, 0],
+      // 21. Banana Guy
+      banana_shot: ["triangle", 620, 980, 0.12, "sine", 1.5, 1800, 0.06, 1, 0],
+      banana_roll: ["sine", 440, 260, 0.14, "triangle", 1.6, 1400, 0.12, 2, 0.065],
+      banana_green: ["sine", 740, 1480, 0.24, "triangle", 1.25, 3200, 0.12, 2, 0.08],
+      // 22. Bình Tú Bì
+      binh_leap_wave: ["triangle", 320, 108, 0.22, "sawtooth", 1.5, 860, 0.18, 1, 0],
+      binh_red_laser: ["sawtooth", 1320, 540, 0.28, "square", 1.5, 2900, 0.24, 1, 0],
+      binh_ambush_stun: ["sine", 280, 1180, 0.18, "square", 1.8, 3600, 0.12, 2, 0.06],
+      // 23. Chou
+      chou_moon_slash: ["sine", 1280, 320, 0.15, "sawtooth", 1.62, 3400, 0.12, 1, 0],
+      chou_infinite_moons: ["triangle", 880, 1760, 0.14, "sine", 1.5, 4200, 0.1, 3, 0.06],
+      chou_ten_thousand_moons: ["sawtooth", 980, 220, 0.24, "sine", 1.75, 4600, 0.2, 4, 0.05],
+      // 24. Goku
+      goku_back_punch: ["sawtooth", 240, 62, 0.18, "triangle", 1.5, 760, 0.14, 1, 0],
+      goku_kamehameha: ["sawtooth", 260, 1180, 0.36, "sine", 2, 1800, 0.34, 2, 0.1],
+      goku_triple_combo: ["square", 340, 95, 0.12, "sawtooth", 1.45, 980, 0.09, 3, 0.06],
+      // 25. Ryu
+      ryu_granite_blast: ["sawtooth", 285, 84, 0.26, "square", 1.6, 820, 0.24, 1, 0],
+      ryu_unsatisfied: ["sawtooth", 940, 112, 0.24, "square", 1.8, 2800, 0.18, 3, 0.07],
+      ryu_appetizer: ["triangle", 680, 195, 0.15, "sawtooth", 1.5, 1900, 0.11, 3, 0.06],
+      // 26. Hakari
+      hakari_shutter_doors: ["square", 220, 92, 0.16, "triangle", 1.35, 1150, 0.14, 2, 0.06],
+      hakari_steel_ball: ["triangle", 1080, 420, 0.11, "sine", 1.75, 3200, 0.08, 1, 0],
+      hakari_shutter_pachinko: ["square", 460, 110, 0.18, "sawtooth", 1.5, 1900, 0.14, 2, 0.055],
+      hakari_compressed_punch: ["sawtooth", 260, 58, 0.28, "square", 1.8, 1400, 0.22, 1, 0],
+      hakari_heavy_kick: ["sawtooth", 310, 48, 0.3, "triangle", 1.6, 980, 0.26, 2, 0.08]
+    };
+    let hash = 2166136261;
+    for (let i = 0; i < skillId.length; i++) {
+      hash ^= skillId.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const hAbs = Math.abs(hash);
+    const waves = ["sine", "triangle", "sawtooth", "square"];
+    const recipe = RECIPES[skillId] ?? [
+      waves[hAbs % 4],
+      180 + hAbs % 900,
+      90 + (hAbs >> 4) % 1400,
+      0.14 + (hAbs >> 8) % 18 * 0.01,
+      waves[(hAbs >> 2) % 4],
+      1.15 + (hAbs >> 6) % 10 * 0.1,
+      400 + (hAbs >> 10) % 3600,
+      0.1 + (hAbs >> 12) % 16 * 0.01,
+      1 + (hAbs >> 14) % 3,
+      0.06
+    ];
+    try {
+      const [wave1, f1, f2, dur, wave2, ratio, noiseHz, noiseDur, bursts, gap] = recipe;
+      const now = ctx.currentTime;
+      const pitchShift = isRage ? 1.09 : 1;
+      const detuneFactor = 0.96 + hAbs % 9 * 0.01;
+      for (let b = 0; b < bursts; b++) {
+        const delay = b * gap;
+        const stepPitch = 1 + b * 0.07;
+        const osc1 = ctx.createOscillator();
+        const g1 = ctx.createGain();
+        osc1.type = wave1;
+        osc1.frequency.setValueAtTime(Math.max(24, f1 * detuneFactor * pitchShift * stepPitch), now + delay);
+        osc1.frequency.exponentialRampToValueAtTime(
+          Math.max(24, f2 * detuneFactor * pitchShift * stepPitch),
+          now + delay + dur
+        );
+        g1.gain.setValueAtTime(1e-3, now + delay);
+        g1.gain.linearRampToValueAtTime(isRage ? 0.28 : 0.24, now + delay + 0.01);
+        g1.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
+        osc1.connect(g1);
+        g1.connect(this.sfxGain);
+        osc1.start(now + delay);
+        osc1.stop(now + delay + dur + 0.025);
+        const osc2 = ctx.createOscillator();
+        const g2 = ctx.createGain();
+        osc2.type = wave2;
+        osc2.frequency.setValueAtTime(
+          Math.max(24, f1 * ratio * detuneFactor * pitchShift * stepPitch),
+          now + delay
+        );
+        osc2.frequency.exponentialRampToValueAtTime(
+          Math.max(24, f2 * ratio * detuneFactor * pitchShift * stepPitch),
+          now + delay + dur * 0.85
+        );
+        g2.gain.setValueAtTime(1e-3, now + delay);
+        g2.gain.linearRampToValueAtTime(0.11, now + delay + 0.012);
+        g2.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur * 0.88);
+        osc2.connect(g2);
+        g2.connect(this.sfxGain);
+        osc2.start(now + delay);
+        osc2.stop(now + delay + dur + 0.02);
+      }
+      const buf = this.getNoiseBuffer(noiseDur);
+      if (buf) {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.value = Math.max(180, noiseHz * (element === "ice" ? 1.15 : 1));
+        filter.Q.value = element === "electric" || element === "chaos" ? 2.2 : 1.1;
+        const gn = ctx.createGain();
+        gn.gain.setValueAtTime(isRage ? 0.2 : 0.15, now);
+        gn.gain.exponentialRampToValueAtTime(1e-3, now + noiseDur);
+        src.connect(filter);
+        filter.connect(gn);
+        gn.connect(this.sfxGain);
+        src.start(now);
+      }
+    } catch {
+    }
+  }
+};
+var soundEngine = new SoundEngine();
+
+// src/game/comboHighlight.ts
+var MAX_BUFFER_SECONDS = 8.5;
+var MAX_CLIP_DURATION = 5.6;
+var MAX_SAVED_CLIPS = 3;
+var NEAR_KO_BEFORE_SECONDS = 3.4;
+var NEAR_KO_AFTER_SECONDS = 0.9;
+function trimClipToNearKo(clip, secondsBefore = NEAR_KO_BEFORE_SECONDS, secondsAfter = NEAR_KO_AFTER_SECONDS) {
+  if (!clip || !Array.isArray(clip.frames) || clip.frames.length < 2) {
+    return { ...clip, clipKind: "near_ko" };
+  }
+  const frames = clip.frames;
+  let koIdx = -1;
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1];
+    const curr = frames[i];
+    const hadNewKo = curr.fighters.some((fg) => {
+      if (fg.hp > 0) return false;
+      const old = prev.fighters.find((p) => p.index === fg.index);
+      return old ? old.hp > 0 : false;
+    });
+    if (hadNewKo) koIdx = i;
+  }
+  if (koIdx < 0) {
+    for (let i = frames.length - 1; i >= 0; i--) {
+      if (frames[i].fighters.some((fg) => fg.hp <= 0)) {
+        koIdx = i;
+        break;
+      }
+    }
+  }
+  const anchorTime = koIdx >= 0 ? frames[koIdx].t : Math.max(0, Math.min(clip.duration, clip.peakRelativeTime || frames[frames.length - 1].t));
+  const rawStart = Math.max(0, anchorTime - secondsBefore);
+  const rawEnd = koIdx >= 0 ? anchorTime + secondsAfter : frames[frames.length - 1].t;
+  let sliced = frames.filter((f) => f.t >= rawStart && f.t <= rawEnd);
+  if (sliced.length < 4) {
+    sliced = frames.slice(Math.max(0, frames.length - Math.min(frames.length, 32)));
+  }
+  const baseT = sliced[0].t;
+  const renormalized = sliced.map((f) => ({
+    ...f,
+    t: Number((f.t - baseT).toFixed(3))
+  }));
+  const duration = Math.max(0.5, renormalized[renormalized.length - 1].t);
+  const peakRelativeTime = Math.max(0.1, Math.min(duration, anchorTime - baseT));
+  const baseLabel = clip.koScored || koIdx >= 0 ? "G\u1EA7n K.O." : "Pha K\u1EBFt Th\xFAc";
+  return {
+    ...clip,
+    clipKind: "near_ko",
+    title: `${baseLabel} \xB7 ${clip.attackerName} (${clip.peakHits} Hits)`,
+    duration,
+    peakRelativeTime,
+    frames: renormalized
+  };
+}
+var ComboHighlightRecorder = class {
+  constructor() {
+    this.frames = [];
+    this.activeCombos = /* @__PURE__ */ new Map();
+    this.bestFallback = null;
+    this.lastKoTracker = null;
+    this.lastKoCapturedClip = null;
+    this.lastKoPendingTime = null;
+    this.clips = [];
+    this.clipSeq = 0;
+  }
+  resetBufferOnRoundStart() {
+    this.frames = [];
+    this.activeCombos.clear();
+    this.lastKoPendingTime = null;
+  }
+  onHit(globalTime, attackerIndex, attackerCharId, attackerName, victimName, team, comboCount, damage, koScored, hadRage) {
+    const existing = this.activeCombos.get(attackerIndex);
+    if (existing && existing.endedAt === null) {
+      existing.lastHitTime = globalTime;
+      if (comboCount >= existing.peakHits) {
+        existing.peakHits = comboCount;
+        existing.peakTime = globalTime;
+      }
+      existing.totalDamage += damage;
+      existing.victimName = victimName;
+      if (koScored) existing.koScored = true;
+      if (hadRage) existing.hadRage = true;
+    } else {
+      const tracker = {
+        attackerIndex,
+        attackerCharId,
+        attackerName,
+        victimName,
+        team,
+        startTime: Math.max(0, globalTime - 0.85),
+        lastHitTime: globalTime,
+        peakTime: globalTime,
+        peakHits: Math.max(1, comboCount),
+        totalDamage: damage,
+        koScored,
+        hadRage,
+        endedAt: null
+      };
+      this.activeCombos.set(attackerIndex, tracker);
+    }
+    const fallbackScore = comboCount * 110 + damage * 0.65 + (koScored ? 340 : 0) + (hadRage ? 80 : 0);
+    const prevFallbackScore = this.bestFallback ? this.bestFallback.peakHits * 110 + this.bestFallback.totalDamage * 0.65 + (this.bestFallback.koScored ? 340 : 0) + (this.bestFallback.hadRage ? 80 : 0) : -1;
+    if (fallbackScore > prevFallbackScore) {
+      this.bestFallback = {
+        attackerIndex,
+        attackerCharId,
+        attackerName,
+        victimName,
+        team,
+        startTime: Math.max(0, globalTime - 1.3),
+        lastHitTime: globalTime,
+        peakTime: globalTime,
+        peakHits: Math.max(1, comboCount),
+        totalDamage: damage,
+        koScored,
+        hadRage,
+        endedAt: globalTime
+      };
+    }
+    if (koScored) {
+      this.lastKoTracker = {
+        attackerIndex,
+        attackerCharId,
+        attackerName,
+        victimName,
+        team,
+        startTime: Math.max(0, globalTime - NEAR_KO_BEFORE_SECONDS),
+        lastHitTime: globalTime,
+        peakTime: globalTime,
+        peakHits: Math.max(1, comboCount),
+        totalDamage: damage,
+        koScored: true,
+        hadRage,
+        endedAt: globalTime
+      };
+      this.lastKoPendingTime = globalTime;
+    }
+  }
+  markComboEnded(attackerIndex, globalTime) {
+    const tracker = this.activeCombos.get(attackerIndex);
+    if (tracker && tracker.endedAt === null) {
+      tracker.endedAt = globalTime;
+    }
+  }
+  flushActive(globalTime, mapId) {
+    for (const tracker of this.activeCombos.values()) {
+      if (tracker.endedAt === null) {
+        tracker.endedAt = globalTime;
+      }
+      this.tryCommitTracker(tracker, mapId, true);
+    }
+    this.activeCombos.clear();
+  }
+  recordFrame(frame, mapId) {
+    this.frames.push(frame);
+    const cutoff = frame.globalTime - MAX_BUFFER_SECONDS;
+    while (this.frames.length > 0 && this.frames[0].globalTime < cutoff) {
+      this.frames.shift();
+    }
+    if (this.lastKoPendingTime !== null && this.lastKoTracker && frame.globalTime >= this.lastKoPendingTime + NEAR_KO_AFTER_SECONDS) {
+      const captured = this.sliceNearKoFromBuffer(this.lastKoTracker, mapId);
+      if (captured) this.lastKoCapturedClip = captured;
+      this.lastKoPendingTime = null;
+    }
+    for (const [idx, tracker] of this.activeCombos.entries()) {
+      const endTarget = (tracker.endedAt ?? tracker.lastHitTime) + 0.75;
+      if (tracker.endedAt !== null && frame.globalTime >= endTarget) {
+        this.tryCommitTracker(tracker, mapId, false);
+        this.activeCombos.delete(idx);
+      }
+    }
+  }
+  sliceNearKoFromBuffer(tracker, mapId) {
+    if (this.frames.length < 4) return null;
+    const rawEnd = tracker.lastHitTime + NEAR_KO_AFTER_SECONDS;
+    const rawStart = Math.max(0, tracker.lastHitTime - NEAR_KO_BEFORE_SECONDS);
+    let slice = this.frames.filter(
+      (f) => f.globalTime >= rawStart && f.globalTime <= rawEnd
+    );
+    if (slice.length < 4) {
+      slice = this.frames.slice(Math.max(0, this.frames.length - Math.min(this.frames.length, 48)));
+    }
+    if (slice.length < 4) return null;
+    const baseTime = slice[0].globalTime;
+    const normalizedFrames = slice.map((f) => ({
+      ...f,
+      t: Number((f.globalTime - baseTime).toFixed(3)),
+      fighters: f.fighters.map((fg) => ({ ...fg })),
+      projectiles: f.projectiles.map((pr) => ({ ...pr })),
+      zones: f.zones.map((z) => ({ ...z })),
+      minions: f.minions.map((m) => ({ ...m })),
+      events: f.events.map((e) => ({ ...e }))
+    }));
+    const duration = Math.max(0.5, normalizedFrames[normalizedFrames.length - 1].t);
+    const peakRelativeTime = Math.max(0.1, Math.min(duration, tracker.lastHitTime - baseTime));
+    return {
+      id: `ko_${++this.clipSeq}`,
+      title: `G\u1EA7n K.O. \xB7 ${tracker.attackerName} (${tracker.peakHits} Hits)`,
+      attackerIndex: tracker.attackerIndex,
+      attackerCharId: tracker.attackerCharId,
+      attackerName: tracker.attackerName,
+      victimName: tracker.victimName,
+      team: tracker.team,
+      peakHits: tracker.peakHits,
+      totalDamage: Math.round(tracker.totalDamage),
+      koScored: true,
+      hadRage: tracker.hadRage,
+      score: Math.round(1e3 + tracker.peakHits * 40 + tracker.totalDamage * 0.35),
+      mapId,
+      duration,
+      peakRelativeTime,
+      frames: normalizedFrames,
+      clipKind: "near_ko"
+    };
+  }
+  computeScore(t) {
+    return Math.round(
+      t.peakHits * 115 + t.totalDamage * 0.65 + (t.koScored ? 320 : 0) + (t.hadRage ? 80 : 0) + (t.peakHits >= 6 ? 120 : 0)
+    );
+  }
+  tryCommitTracker(tracker, mapId, force) {
+    const qualifies = tracker.peakHits >= 2 || tracker.koScored || tracker.totalDamage >= 160;
+    if (!qualifies && !force) return;
+    if (this.frames.length < 4) return;
+    const rawEnd = tracker.lastHitTime + 0.85;
+    const rawStart = Math.max(tracker.startTime, rawEnd - MAX_CLIP_DURATION);
+    const slice = this.frames.filter(
+      (f) => f.globalTime >= rawStart && f.globalTime <= rawEnd
+    );
+    if (slice.length < 4) return;
+    const score = this.computeScore(tracker);
+    const baseTime = slice[0].globalTime;
+    const normalizedFrames = slice.map((f) => ({
+      ...f,
+      t: Number((f.globalTime - baseTime).toFixed(3)),
+      fighters: f.fighters.map((fg) => ({ ...fg })),
+      projectiles: f.projectiles.map((pr) => ({ ...pr })),
+      zones: f.zones.map((z) => ({ ...z })),
+      minions: f.minions.map((m) => ({ ...m })),
+      events: f.events.map((e) => ({ ...e }))
+    }));
+    const duration = Math.max(
+      0.5,
+      normalizedFrames[normalizedFrames.length - 1].t
+    );
+    const peakRelativeTime = Math.max(
+      0.1,
+      Math.min(duration, tracker.peakTime - baseTime)
+    );
+    const clip = {
+      id: `clip_${++this.clipSeq}`,
+      title: `${tracker.attackerName} \xB7 ${tracker.peakHits} Hits`,
+      attackerIndex: tracker.attackerIndex,
+      attackerCharId: tracker.attackerCharId,
+      attackerName: tracker.attackerName,
+      victimName: tracker.victimName,
+      team: tracker.team,
+      peakHits: tracker.peakHits,
+      totalDamage: Math.round(tracker.totalDamage),
+      koScored: tracker.koScored,
+      hadRage: tracker.hadRage,
+      score,
+      mapId,
+      duration,
+      peakRelativeTime,
+      frames: normalizedFrames
+    };
+    const overlapIdx = this.clips.findIndex(
+      (c) => c.attackerIndex === clip.attackerIndex && Math.abs(c.totalDamage - clip.totalDamage) < 45 && c.peakHits <= clip.peakHits && Math.abs((c.frames[0]?.globalTime || 0) - baseTime) < 2.2
+    );
+    if (overlapIdx >= 0) {
+      if (clip.score > this.clips[overlapIdx].score) {
+        this.clips[overlapIdx] = clip;
+      }
+    } else {
+      this.clips.push(clip);
+    }
+    this.clips.sort((a, b) => b.score - a.score);
+    if (this.clips.length > MAX_SAVED_CLIPS) {
+      this.clips.length = MAX_SAVED_CLIPS;
+    }
+  }
+  finalize(globalTime, mapId) {
+    this.flushActive(globalTime, mapId);
+    if (this.clips.length === 0 && this.bestFallback && this.frames.length >= 4) {
+      this.tryCommitTracker(this.bestFallback, mapId, true);
+    }
+    this.clips.sort((a, b) => b.score - a.score);
+    return this.clips.map((c, idx) => ({
+      ...c,
+      clipKind: "best_combo",
+      title: idx === 0 ? `Best Combo \xB7 ${c.attackerName} (${c.peakHits} Hits)` : `Top #${idx + 1} \xB7 ${c.attackerName} (${c.peakHits} Hits)`
+    }));
+  }
+  buildNearKoClip(_globalTime, mapId) {
+    if (this.lastKoTracker && (this.lastKoPendingTime !== null || !this.lastKoCapturedClip)) {
+      const fresh = this.sliceNearKoFromBuffer(this.lastKoTracker, mapId);
+      if (fresh) {
+        this.lastKoCapturedClip = fresh;
+        this.lastKoPendingTime = null;
+      }
+    }
+    if (this.lastKoCapturedClip) {
+      return this.lastKoCapturedClip;
+    }
+    if (this.frames.length >= 4 && this.bestFallback) {
+      const fresh = this.sliceNearKoFromBuffer(this.bestFallback, mapId);
+      if (fresh) {
+        return {
+          ...fresh,
+          koScored: this.bestFallback.koScored,
+          title: `${this.bestFallback.koScored ? "G\u1EA7n K.O." : "Pha K\u1EBFt Th\xFAc"} \xB7 ${fresh.attackerName}`
+        };
+      }
+    }
+    if (this.clips.length > 0) {
+      return trimClipToNearKo(this.clips[0]);
+    }
+    return null;
+  }
+};
+
+// server/security.ts
+function formatLockoutDuration(sec) {
+  const safe = Math.max(1, Math.ceil(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  if (m > 0 && s > 0) return `${m} ph\xFAt ${s} gi\xE2y`;
+  if (m > 0) return `${m} ph\xFAt`;
+  return `${s} gi\xE2y`;
+}
+var LoginLockoutGuard = class {
+  constructor() {
+    this.buckets = /* @__PURE__ */ new Map();
+    this.lastPruneAt = 0;
+  }
+  prune(now) {
+    if (now - this.lastPruneAt < 6e4) return;
+    this.lastPruneAt = now;
+    const expireBefore = now - 60 * 60 * 1e3;
+    for (const [key, rec] of this.buckets.entries()) {
+      if (rec.lockedUntil < now && rec.lastSeen < expireBefore) {
+        this.buckets.delete(key);
+      }
+    }
+  }
+  check(key, maxFailures, windowMs) {
+    const now = Date.now();
+    this.prune(now);
+    const rec = this.buckets.get(key);
+    if (!rec) {
+      return { allowed: true, retryAfterSec: 0, remainingAttempts: maxFailures };
+    }
+    if (rec.lockedUntil > now) {
+      const retryAfterSec = Math.ceil((rec.lockedUntil - now) / 1e3);
+      return {
+        allowed: false,
+        retryAfterSec,
+        remainingAttempts: 0,
+        message: `T\u1EA1m kh\xF3a do nh\u1EADp sai qu\xE1 nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau ${formatLockoutDuration(retryAfterSec)}.`
+      };
+    }
+    if (now - rec.windowStart > windowMs) {
+      rec.failures = 0;
+      rec.windowStart = now;
+    }
+    return {
+      allowed: true,
+      retryAfterSec: 0,
+      remainingAttempts: Math.max(0, maxFailures - rec.failures)
+    };
+  }
+  recordFailure(key, maxFailures, windowMs, baseLockoutMs, maxLockoutMs) {
+    const now = Date.now();
+    let rec = this.buckets.get(key);
+    if (!rec) {
+      rec = {
+        failures: 0,
+        lockoutCount: 0,
+        lockedUntil: 0,
+        windowStart: now,
+        lastSeen: now
+      };
+      this.buckets.set(key, rec);
+    }
+    if (now - rec.windowStart > windowMs) {
+      rec.failures = 0;
+      rec.windowStart = now;
+    }
+    rec.failures += 1;
+    rec.lastSeen = now;
+    if (rec.failures >= maxFailures) {
+      rec.lockoutCount += 1;
+      rec.failures = 0;
+      rec.windowStart = now;
+      const mult = Math.pow(2, Math.min(3, rec.lockoutCount - 1));
+      const lockMs = Math.min(maxLockoutMs, baseLockoutMs * mult);
+      rec.lockedUntil = now + lockMs;
+      return {
+        lockedNow: true,
+        retryAfterSec: Math.ceil(lockMs / 1e3),
+        remainingAttempts: 0
+      };
+    }
+    return {
+      lockedNow: false,
+      retryAfterSec: 0,
+      remainingAttempts: Math.max(0, maxFailures - rec.failures)
+    };
+  }
+  clear(key) {
+    this.buckets.delete(key);
+  }
+};
+var authLockoutGuard = new LoginLockoutGuard();
+var LOGIN_SECURITY_POLICY = {
+  USER_MAX_FAILURES: 5,
+  USER_WINDOW_MS: 10 * 60 * 1e3,
+  USER_BASE_LOCKOUT_MS: 5 * 60 * 1e3,
+  USER_MAX_LOCKOUT_MS: 30 * 60 * 1e3,
+  IP_MAX_FAILURES: 10,
+  IP_WINDOW_MS: 10 * 60 * 1e3,
+  IP_BASE_LOCKOUT_MS: 5 * 60 * 1e3,
+  IP_MAX_LOCKOUT_MS: 30 * 60 * 1e3,
+  ADMIN_MAX_FAILURES: 5,
+  ADMIN_WINDOW_MS: 15 * 60 * 1e3,
+  ADMIN_BASE_LOCKOUT_MS: 10 * 60 * 1e3,
+  ADMIN_MAX_LOCKOUT_MS: 60 * 60 * 1e3
+};
+
+// server/season.ts
+import fs2 from "fs";
+import path2 from "path";
+var SEASON_FILE = "season.json";
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var DEFAULT_SEASON_REWARDS = [
+  { rankId: "dong", label: "\u0110\u1ED3ng", minPoints: 0, coins: 150, skinTickets: 0 },
+  { rankId: "bac", label: "B\u1EA1c", minPoints: 300, coins: 350, skinTickets: 1 },
+  { rankId: "vang", label: "V\xE0ng", minPoints: 700, coins: 700, skinTickets: 2 },
+  { rankId: "bach_kim", label: "B\u1EA1ch Kim", minPoints: 1200, coins: 1200, skinTickets: 3 },
+  { rankId: "kim_cuong", label: "Kim C\u01B0\u01A1ng", minPoints: 1800, coins: 2e3, skinTickets: 5 },
+  { rankId: "huyen_thoai", label: "Huy\u1EC1n Tho\u1EA1i", minPoints: 2600, coins: 3500, skinTickets: 10 }
+];
+function getSeasonPath() {
+  const raw = (process.env.DATA_DIR || process.env.FRX_DATA_DIR)?.trim();
+  const dir = raw ? path2.resolve(raw) : path2.resolve(process.cwd(), "data");
+  return path2.join(dir, SEASON_FILE);
+}
+function createDefaultConfig(now = Date.now()) {
+  const durationDays = 30;
+  return {
+    enabled: true,
+    seasonNumber: 1,
+    name: "M\xF9a 1: Kh\u1EDFi Nguy\xEAn \u0110\u1EA5u Tr\u01B0\u1EDDng",
+    startedAt: now,
+    endsAt: now + durationDays * DAY_MS,
+    durationDays,
+    softResetRatio: 0.5,
+    baseResetPoints: 100,
+    autoReset: true,
+    rewards: DEFAULT_SEASON_REWARDS.map((r) => ({ ...r }))
+  };
+}
+var state = null;
+function overlayLiveThresholds(rewards, thresholds = getRankThresholds()) {
+  return rewards.map((tier) => {
+    const key = tier.rankId;
+    const liveMin = thresholds[key];
+    return {
+      ...tier,
+      minPoints: Number.isFinite(liveMin) ? liveMin : tier.minPoints
+    };
+  }).sort((a, b) => a.minPoints - b.minPoints);
+}
+function sanitizeRewards(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return overlayLiveThresholds(DEFAULT_SEASON_REWARDS);
+  }
+  const byId = /* @__PURE__ */ new Map();
+  for (const def of DEFAULT_SEASON_REWARDS) {
+    byId.set(def.rankId, { ...def });
+  }
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item;
+    const rankId = typeof obj.rankId === "string" ? obj.rankId : "";
+    const existing = byId.get(rankId);
+    if (!existing) continue;
+    existing.coins = Math.max(0, Math.min(1e5, Math.floor(Number(obj.coins ?? existing.coins) || 0)));
+    existing.skinTickets = Math.max(
+      0,
+      Math.min(500, Math.floor(Number(obj.skinTickets ?? existing.skinTickets) || 0))
+    );
+    if (Number.isFinite(Number(obj.minPoints))) {
+      existing.minPoints = Math.max(0, Math.min(5e4, Math.floor(Number(obj.minPoints))));
+    }
+  }
+  return overlayLiveThresholds(Array.from(byId.values()));
+}
+function ensureLoaded() {
+  if (state) return state;
+  const target = getSeasonPath();
+  try {
+    if (fs2.existsSync(target)) {
+      const parsed = JSON.parse(fs2.readFileSync(target, "utf8"));
+      if (parsed && parsed.config && typeof parsed.config === "object") {
+        const c = parsed.config;
+        const now = Date.now();
+        const durationDays = Math.max(1, Math.min(365, Math.floor(Number(c.durationDays) || 30)));
+        const startedAt = Number.isFinite(Number(c.startedAt)) ? Number(c.startedAt) : now;
+        const endsAt = Number.isFinite(Number(c.endsAt)) ? Number(c.endsAt) : startedAt + durationDays * DAY_MS;
+        state = {
+          config: {
+            enabled: c.enabled !== void 0 ? Boolean(c.enabled) : true,
+            seasonNumber: Math.max(1, Math.floor(Number(c.seasonNumber) || 1)),
+            name: typeof c.name === "string" && c.name.trim() ? c.name.trim().slice(0, 80) : "M\xF9a 1: Kh\u1EDFi Nguy\xEAn \u0110\u1EA5u Tr\u01B0\u1EDDng",
+            startedAt,
+            endsAt,
+            durationDays,
+            softResetRatio: Math.max(0, Math.min(1, Number.isFinite(Number(c.softResetRatio)) ? Number(c.softResetRatio) : 0.5)),
+            baseResetPoints: Math.max(0, Math.min(2e3, Math.floor(Number(c.baseResetPoints ?? 100) || 100))),
+            autoReset: c.autoReset !== void 0 ? Boolean(c.autoReset) : true,
+            rewards: sanitizeRewards(c.rewards)
+          },
+          history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : []
+        };
+        return state;
+      }
+    }
+  } catch {
+  }
+  state = {
+    config: createDefaultConfig(),
+    history: []
+  };
+  saveSeasonState();
+  return state;
+}
+function saveSeasonState() {
+  if (!state) return;
+  try {
+    const target = getSeasonPath();
+    fs2.mkdirSync(path2.dirname(target), { recursive: true });
+    const tmp = `${target}.tmp`;
+    fs2.writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
+    fs2.renameSync(tmp, target);
+  } catch (err) {
+    console.error("Failed to persist season.json:", err);
+  }
+}
+function getSeasonState() {
+  const s = ensureLoaded();
+  return {
+    ...s.config,
+    rewards: overlayLiveThresholds(s.config.rewards),
+    history: s.history.map((h) => ({ ...h, topPlayers: h.topPlayers.map((p) => ({ ...p })) }))
+  };
+}
+function syncSeasonRewardThresholds(thresholds) {
+  const s = ensureLoaded();
+  s.config.rewards = overlayLiveThresholds(s.config.rewards, thresholds);
+  saveSeasonState();
+  return getSeasonState();
+}
+function updateSeasonConfig(patch) {
+  const s = ensureLoaded();
+  const c = s.config;
+  if (typeof patch.enabled === "boolean") c.enabled = patch.enabled;
+  if (typeof patch.autoReset === "boolean") c.autoReset = patch.autoReset;
+  if (typeof patch.name === "string" && patch.name.trim()) {
+    c.name = patch.name.trim().slice(0, 80);
+  }
+  if (patch.durationDays !== void 0) {
+    const d = Math.max(1, Math.min(365, Math.floor(Number(patch.durationDays) || c.durationDays)));
+    c.durationDays = d;
+    if (patch.endsAt === void 0) {
+      c.endsAt = c.startedAt + d * DAY_MS;
+    }
+  }
+  if (patch.endsAt !== void 0 && Number.isFinite(Number(patch.endsAt))) {
+    c.endsAt = Math.max(Date.now() + 6e4, Math.floor(Number(patch.endsAt)));
+  }
+  if (patch.softResetRatio !== void 0 && Number.isFinite(Number(patch.softResetRatio))) {
+    c.softResetRatio = Math.max(0, Math.min(1, Number(patch.softResetRatio)));
+  }
+  if (patch.baseResetPoints !== void 0 && Number.isFinite(Number(patch.baseResetPoints))) {
+    c.baseResetPoints = Math.max(0, Math.min(2e3, Math.floor(Number(patch.baseResetPoints))));
+  }
+  if (patch.rewards !== void 0) {
+    c.rewards = sanitizeRewards(patch.rewards);
+  }
+  if (patch.seasonNumber !== void 0 && Number.isFinite(Number(patch.seasonNumber))) {
+    c.seasonNumber = Math.max(1, Math.floor(Number(patch.seasonNumber)));
+  }
+  saveSeasonState();
+  return getSeasonState();
+}
+function shouldAutoResetSeason(now = Date.now()) {
+  const s = ensureLoaded();
+  return s.config.enabled && s.config.autoReset && now >= s.config.endsAt;
+}
+function resolveRewardTierForPoints(points, rewards) {
+  const safe = Math.max(0, points);
+  let matched = rewards[0] || DEFAULT_SEASON_REWARDS[0];
+  for (const tier of rewards) {
+    if (safe >= tier.minPoints) matched = tier;
+  }
+  return matched;
+}
+function executeSeasonReset(users, opts) {
+  const s = ensureLoaded();
+  const prev = s.config;
+  const now = Date.now();
+  const rankedUsers = [...users].sort((a, b) => (b.rankPoints || 0) - (a.rankPoints || 0));
+  const topPlayers = [];
+  let rewardedCount = 0;
+  const liveRewards = overlayLiveThresholds(prev.rewards);
+  for (let i = 0; i < rankedUsers.length; i++) {
+    const u = rankedUsers[i];
+    const oldRp = Math.max(0, Math.floor(Number(u.rankPoints) || 0));
+    const tier = resolveRewardTierForPoints(oldRp, liveRewards);
+    const podiumBonusCoins = i === 0 ? 5e3 : i === 1 ? 3e3 : i === 2 ? 1500 : 0;
+    const podiumBonusTickets = i === 0 ? 15 : i === 1 ? 10 : i === 2 ? 5 : 0;
+    const podiumTitle = i === 0 ? "title_season_top1" : i === 1 ? "title_season_top2" : i === 2 ? "title_season_top3" : null;
+    const coinsAwarded = tier.coins + podiumBonusCoins;
+    const ticketsAwarded = tier.skinTickets + podiumBonusTickets;
+    if (coinsAwarded > 0) {
+      u.coins = Math.max(0, (u.coins || 0) + coinsAwarded);
+      rewardedCount += 1;
+    }
+    if (ticketsAwarded > 0) {
+      u.skinTickets = Math.min(999, (u.skinTickets || 0) + ticketsAwarded);
+    }
+    if (podiumTitle) {
+      const titles = Array.isArray(u.unlockedTitles) ? [...u.unlockedTitles] : [];
+      if (!titles.includes(podiumTitle)) {
+        titles.push(podiumTitle);
+        u.unlockedTitles = titles;
+      }
+    }
+    if (i < 10) {
+      topPlayers.push({
+        userId: u.id,
+        username: u.username,
+        rankPoints: oldRp,
+        coinsAwarded,
+        ticketsAwarded
+      });
+    }
+    const newRp = Math.max(
+      0,
+      Math.round(prev.baseResetPoints + Math.max(0, oldRp - prev.baseResetPoints) * prev.softResetRatio)
+    );
+    u.rankPoints = newRp;
+    if (u.periodStats?.season) {
+      u.periodStats.seasonKey = `${new Date(now).getUTCFullYear()}-S${prev.seasonNumber + 1}`;
+      u.periodStats.season = {
+        wins: 0,
+        rankPoints: 0,
+        highestCombo: 0,
+        fastestRaidMs: null,
+        achievements: 0
+      };
+    }
+  }
+  const historyEntry = {
+    seasonNumber: prev.seasonNumber,
+    name: prev.name,
+    endedAt: now,
+    topPlayers,
+    totalPlayersRewarded: rewardedCount
+  };
+  s.history.unshift(historyEntry);
+  if (s.history.length > 20) s.history.length = 20;
+  const nextNum = prev.seasonNumber + 1;
+  const nextDays = Math.max(
+    1,
+    Math.min(365, Math.floor(Number(opts?.nextDurationDays || prev.durationDays) || 30))
+  );
+  s.config = {
+    ...prev,
+    seasonNumber: nextNum,
+    name: typeof opts?.nextName === "string" && opts.nextName.trim() ? opts.nextName.trim().slice(0, 80) : `M\xF9a ${nextNum}: \u0110\u1EA5u Tr\u01B0\u1EDDng Huy\u1EC1n Tho\u1EA1i`,
+    startedAt: now,
+    endsAt: now + nextDays * DAY_MS,
+    durationDays: nextDays
+  };
+  saveSeasonState();
+  return {
+    season: getSeasonState(),
+    historyEntry,
+    rewardedCount
+  };
+}
+
+// server/social.ts
 var USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
 var GIFTCODE_REGEX = /^[A-Za-z0-9_-]{3,32}$/;
-var ADMIN_SECRET = "taodz";
+var ADMIN_UNLOCK_CODE_SHA256 = "53e647307f58430695f91d4c2813b693265a79a5395c7226f4f80c352cd77aa6";
+var adminAuditLogs = [];
+function pushAdminAudit(action, target, detail) {
+  adminAuditLogs.unshift({
+    id: crypto2.randomUUID().slice(0, 8),
+    ts: Date.now(),
+    action: action.slice(0, 40),
+    target: target.slice(0, 60),
+    detail: detail.slice(0, 140)
+  });
+  if (adminAuditLogs.length > 50) {
+    adminAuditLogs.length = 50;
+  }
+}
+function isValidAdminUnlockCode(input) {
+  if (!input) return false;
+  const inputHash = crypto2.createHash("sha256").update(input, "utf8").digest();
+  const expectedHash = Buffer.from(ADMIN_UNLOCK_CODE_SHA256, "hex");
+  if (inputHash.length !== expectedHash.length) return false;
+  return crypto2.timingSafeEqual(inputHash, expectedHash);
+}
 var RESERVED_CODES = /* @__PURE__ */ new Set([
-  "TAODZ",
+  "MINHANCOMCHA",
   "MINHDZ",
   "LINXJXCV1NMJLMNT",
   "TAMBIETTITANVAMRBIT",
@@ -5839,6 +8667,13 @@ function toCloudProfileSyncData(user) {
     coins: user.coins,
     rankPoints: user.rankPoints,
     profileHidden: user.profileHidden,
+    profileVisibility: user.profileVisibility === "public" || user.profileVisibility === "friends" || user.profileVisibility === "private" ? user.profileVisibility : user.profileHidden ? "private" : "public",
+    activeBoosts: {
+      luckUntil: Number.isFinite(user.activeBoosts?.luckUntil) ? Number(user.activeBoosts?.luckUntil) : 0,
+      coinUntil: Number.isFinite(user.activeBoosts?.coinUntil) ? Number(user.activeBoosts?.coinUntil) : 0,
+      damageUntil: Number.isFinite(user.activeBoosts?.damageUntil) ? Number(user.activeBoosts?.damageUntil) : 0,
+      regenUntil: Number.isFinite(user.activeBoosts?.regenUntil) ? Number(user.activeBoosts?.regenUntil) : 0
+    },
     equippedTitle: user.equippedTitle,
     unlockedTitles: [...user.unlockedTitles],
     ownedSkins: [...user.ownedSkins],
@@ -5861,6 +8696,7 @@ function toCloudProfileSyncData(user) {
     equippedP2Accessories: [...user.equippedP2Accessories],
     ownedCosmetics: sanitizeOwnedCosmetics(user.ownedCosmetics),
     equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedNameplate: user.equippedNameplate ?? null,
     equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     equippedModelSwap: user.equippedModelSwap ?? null,
     favoriteCharacters: [...user.favoriteCharacters || []].slice(-1),
@@ -5879,6 +8715,69 @@ function toCloudProfileSyncData(user) {
     charStats: { ...user.charStats },
     recentMatches: [...user.recentMatches]
   };
+}
+function applyServerAchievementEval(user, evalResult) {
+  const newlyUnlockedAch = [];
+  const newlyUnlockedTitles = [];
+  let changed = false;
+  if (evalResult.newlyUnlocked.length > 0) {
+    changed = true;
+    for (const id of evalResult.newlyUnlocked) {
+      if (!user.unlockedAchievements.includes(id)) {
+        user.unlockedAchievements.push(id);
+        user.periodStats.week.achievements += 1;
+        user.periodStats.season.achievements += 1;
+        newlyUnlockedAch.push(id);
+      }
+    }
+    if (evalResult.coinsReward > 0) {
+      user.coins = Math.min(9999999, user.coins + evalResult.coinsReward);
+      user.stats.totalCoinsEarned = Math.min(
+        99999999,
+        (user.stats.totalCoinsEarned || 0) + evalResult.coinsReward
+      );
+    }
+    if (evalResult.ticketsReward > 0) {
+      user.skinTickets = Math.min(999, (user.skinTickets || 0) + evalResult.ticketsReward);
+    }
+    user.stats.unlockedAchievements = Array.from(
+      /* @__PURE__ */ new Set([...user.stats.unlockedAchievements || [], ...user.unlockedAchievements])
+    );
+  }
+  for (const tid of evalResult.titleRewards) {
+    if (!user.unlockedTitles.includes(tid)) {
+      user.unlockedTitles.push(tid);
+      newlyUnlockedTitles.push(tid);
+      changed = true;
+    }
+  }
+  const ownedCos = new Set(sanitizeOwnedCosmetics(user.ownedCosmetics));
+  for (const cid of evalResult.cosmeticRewards) {
+    if (!ownedCos.has(cid)) {
+      ownedCos.add(cid);
+      changed = true;
+    }
+  }
+  if (changed) {
+    user.ownedCosmetics = Array.from(ownedCos);
+  }
+  return { newlyUnlockedAch, newlyUnlockedTitles, changed };
+}
+function applyCollectionAchievementsToUser(user) {
+  const evalRes = evaluateCollectionAchievements(
+    user.ownedSkins,
+    user.ownedCosmetics,
+    user.unlockedAchievements
+  );
+  const changed1 = applyServerAchievementEval(user, evalRes).changed;
+  const maxLvEval = evaluateAllCharsMaxLevelAchievement(
+    CHARACTERS.map((c) => c.id),
+    user.characterLevels,
+    MAX_CHARACTER_LEVEL,
+    user.unlockedAchievements
+  );
+  const changed2 = applyServerAchievementEval(user, maxLvEval).changed;
+  return changed1 || changed2;
 }
 function recordServerValidatedMatchResult(user, input) {
   const now = Date.now();
@@ -5918,16 +8817,24 @@ function recordServerValidatedMatchResult(user, input) {
   if (input.isRaid) {
     rankDelta = input.won ? RANK_BALANCE.COOP_RAID_CLEAR_POINTS : -6;
   } else if (mode === "online_host" || mode === "online_guest") {
-    rankDelta = input.won ? RANK_BALANCE.ONLINE_WIN_POINTS : RANK_BALANCE.ONLINE_LOSS_POINTS;
-  } else if (mode === "boss" && input.won) {
-    rankDelta = getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost));
-  } else if (mode === "vs_bot" && input.won && input.botDifficulty && input.botDifficulty !== "easy") {
-    rankDelta = getBotWinRankPoints(input.botDifficulty);
+    if (input.queueMode === "ranked") {
+      const oppRp = typeof input.opponentRankPoints === "number" && Number.isFinite(input.opponentRankPoints) ? input.opponentRankPoints : user.rankPoints;
+      const diffBonus = Math.max(-10, Math.min(12, Math.round((oppRp - user.rankPoints) / 150)));
+      rankDelta = input.won ? Math.max(12, RANK_BALANCE.ONLINE_WIN_POINTS + diffBonus) : Math.min(-6, RANK_BALANCE.ONLINE_LOSS_POINTS + Math.round(diffBonus * 0.5));
+    } else {
+      rankDelta = 0;
+    }
+  } else if (mode === "boss") {
+    rankDelta = input.won ? getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost)) : getBossLossRankPoints(input.botDifficulty, input.totalRounds);
+  } else if (mode === "vs_bot" && input.botDifficulty && input.botDifficulty !== "easy") {
+    rankDelta = input.won ? getBotWinRankPoints(input.botDifficulty, input.totalRounds) : getBotLossRankPoints(input.botDifficulty, input.totalRounds);
   }
   if (rankDelta !== 0) {
     user.rankPoints = Math.max(0, user.rankPoints + rankDelta);
-    user.periodStats.week.rankPoints = Math.max(0, user.periodStats.week.rankPoints + Math.max(0, rankDelta));
-    user.periodStats.season.rankPoints = Math.max(0, user.periodStats.season.rankPoints + Math.max(0, rankDelta));
+    if (rankDelta > 0) {
+      user.periodStats.week.rankPoints = Math.max(0, user.periodStats.week.rankPoints + rankDelta);
+      user.periodStats.season.rankPoints = Math.max(0, user.periodStats.season.rankPoints + rankDelta);
+    }
   }
   const diff = input.botDifficulty;
   const isExpertBotOrBoss = (mode === "vs_bot" || mode === "boss") && diff === "expert";
@@ -5962,13 +8869,62 @@ function recordServerValidatedMatchResult(user, input) {
   if (user.wins >= 1 && !user.unlockedTitles.includes("title_rookie")) {
     user.unlockedTitles.push("title_rookie");
   }
-  if (user.rankPoints >= 2600 && !user.unlockedTitles.includes("title_legend")) {
+  if (user.rankPoints >= getRankThresholdsState().huyen_thoai && !user.unlockedTitles.includes("title_legend")) {
     user.unlockedTitles.push("title_legend");
     newlyUnlockedTitles.push("title_legend");
   }
   if (input.isRaid && input.won && !user.unlockedTitles.includes("title_boss_slayer")) {
     user.unlockedTitles.push("title_boss_slayer");
     newlyUnlockedTitles.push("title_boss_slayer");
+  }
+  const isOnlineMode = mode === "online_host" || mode === "online_guest" || Boolean(input.isRaid);
+  if (isOnlineMode) {
+    user.stats.onlineMatchesPlayed = (user.stats.onlineMatchesPlayed || 0) + 1;
+    if (input.won) {
+      user.stats.onlineWins = (user.stats.onlineWins || 0) + 1;
+      const nextStreak = (user.stats.onlineWinStreak || 0) + 1;
+      user.stats.onlineWinStreak = nextStreak;
+      user.stats.onlineBestWinStreak = Math.max(user.stats.onlineBestWinStreak || 0, nextStreak);
+    } else {
+      user.stats.onlineWinStreak = 0;
+    }
+    const onlineEval = evaluateOnlineAchievements(user.stats, user.unlockedAchievements);
+    const applied = applyServerAchievementEval(user, onlineEval);
+    newlyUnlockedAch.push(...applied.newlyUnlockedAch);
+    newlyUnlockedTitles.push(...applied.newlyUnlockedTitles);
+    user.missions = applyMatchToMissions(
+      syncMissionPeriods(user.missions),
+      {
+        winner: input.won ? "p1" : "p2",
+        p1CharId: input.charId,
+        p2CharId: input.oppCharId,
+        p1Rounds: input.won ? 1 : 0,
+        p2Rounds: input.won ? 0 : 1,
+        mode,
+        onlineVariant: input.isRaid ? "raid_boss" : "standard",
+        botDifficulty: input.botDifficulty || "normal",
+        durationSeconds: safeDuration,
+        p1Stats: {
+          damageDealt: Math.max(0, Math.min(5e5, Number(input.damageDealt || 0))),
+          maxCombo: safeCombo,
+          critsLanded: 0,
+          kills: input.won ? 1 : 0,
+          skillsUsed: 0,
+          blocksLanded: Math.max(0, Math.min(5e3, Number(input.blocksLanded || 0)))
+        },
+        p2Stats: {
+          damageDealt: 0,
+          maxCombo: 0,
+          critsLanded: 0,
+          kills: 0,
+          skillsUsed: 0
+        },
+        coinsEarned: 0,
+        coinBreakdown: [],
+        unlockedAchievements: []
+      },
+      user.unlockedCharacters
+    );
   }
   const matchRecordId = typeof input.matchId === "string" && input.matchId.trim().length > 0 ? input.matchId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) : crypto2.randomUUID().slice(0, 10);
   user.recentMatches.unshift({
@@ -5987,7 +8943,9 @@ function recordServerValidatedMatchResult(user, input) {
   }
   if (typeof input.coinsAwarded === "number" && input.coinsAwarded > 0) {
     const maxAwardCap = mode === "boss" || input.isRaid ? 4e3 : 2500;
-    const awarded = Math.min(maxAwardCap, Math.floor(input.coinsAwarded));
+    const coinBoostActive = Number(user.activeBoosts?.coinUntil || 0) > Date.now();
+    const boostedBase = coinBoostActive ? Math.round(input.coinsAwarded * 1.25) : Math.floor(input.coinsAwarded);
+    const awarded = Math.min(maxAwardCap, boostedBase);
     user.coins = Math.min(9999999, user.coins + awarded);
     user.stats.totalCoinsEarned = Math.min(99999999, (user.stats.totalCoinsEarned || 0) + awarded);
   }
@@ -6122,6 +9080,14 @@ function setupSocial(io, deps) {
     });
     socket.emit("social:state", buildSocialState(user));
     socket.emit("dm:summary", getDirectMessageSummary(user.id));
+    if (Array.isArray(user.pendingGachaBrags) && user.pendingGachaBrags.length > 0) {
+      const queued = [...user.pendingGachaBrags];
+      user.pendingGachaBrags = [];
+      scheduleSave();
+      for (const brag of queued) {
+        socket.emit("social:gacha_brag", brag);
+      }
+    }
     if (wasOffline) {
       notifyFriendsOfUser(user.id);
     }
@@ -6131,6 +9097,7 @@ function setupSocial(io, deps) {
     const prevUserId = socketToUserId.get(socket.id);
     socketToUserId.delete(socket.id);
     socketToRawToken.delete(socket.id);
+    adminSockets.delete(socket.id);
     if (!prevUserId) return;
     const set = userSockets.get(prevUserId);
     if (set) {
@@ -6171,34 +9138,69 @@ function setupSocial(io, deps) {
       unlockedCharacters: [...u.unlockedCharacters],
       characterLevels: { ...u.characterLevels },
       unlockedAccessoriesCount: u.unlockedAccessories.length,
-      ownedSkinsCount: u.ownedSkins.length
+      ownedSkinsCount: u.ownedSkins.length,
+      ownedCosmeticsCount: sanitizeOwnedCosmetics(u.ownedCosmetics).length,
+      unlockedTitlesCount: (u.unlockedTitles || []).length,
+      isBanned: Boolean(u.isBanned),
+      banReason: u.banReason || ""
     }));
   };
+  const buildAdminSnapshotPayload = () => ({
+    users: buildAdminUsers(),
+    giftCodes: getAllGiftCodes(),
+    events: getEventsState(),
+    whatsNew: getWhatsNewState(),
+    adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
+    storageInfo: getDbStorageInfo(),
+    rooms: deps.getAllRooms ? deps.getAllRooms() : [],
+    auditLogs: adminAuditLogs.slice(0, 40),
+    season: getSeasonState(),
+    adminUserId: getAdminUserId(),
+    rankThresholds: getRankThresholdsState(),
+    dailyShop: getDailyShopState()
+  });
   const emitAdminStateToAdmins = () => {
     if (adminSockets.size === 0) return;
-    const payload = {
-      users: buildAdminUsers(),
-      giftCodes: getAllGiftCodes(),
-      events: getEventsState(),
-      whatsNew: getWhatsNewState(),
-      adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
-      storageInfo: getDbStorageInfo()
-    };
+    const payload = buildAdminSnapshotPayload();
     for (const sid of adminSockets) {
       io.to(sid).emit("admin:state", payload);
     }
   };
+  setInterval(() => {
+    if (!shouldAutoResetSeason()) return;
+    const res = executeSeasonReset(getAllUsers());
+    scheduleSave();
+    io.emit("season:state", res.season);
+    io.emit("social:notice", {
+      type: "success",
+      text: `\u{1F3C6} ${res.historyEntry.name} \u0111\xE3 k\u1EBFt th\xFAc! \u0110\xE3 ph\xE1t th\u01B0\u1EDFng cho ${res.rewardedCount} ng\u01B0\u1EDDi ch\u01A1i v\xE0 b\u1EAFt \u0111\u1EA7u ${res.season.name}.`
+    });
+    for (const uid of userSockets.keys()) {
+      emitCloudProfileToUser(uid);
+    }
+    emitAdminStateToAdmins();
+  }, 6e4);
   io.on("connection", (socket) => {
     connectedSockets.add(socket.id);
     socket.emit("presence:count", getPresenceStats());
     socket.emit("events:state", getEventsState());
     socket.emit("whatsnew:state", getWhatsNewState());
+    socket.emit("season:state", getSeasonState());
+    socket.emit("ranks:thresholds", getRankThresholdsState());
+    socket.emit("daily_shop:state", getDailyShopState());
     broadcastPresenceDebounced();
     const handshakeToken = socket.handshake.auth && typeof socket.handshake.auth.token === "string" ? socket.handshake.auth.token.trim() : "";
     if (handshakeToken) {
       const matched = findSessionByToken(handshakeToken);
       if (matched) {
-        bindSocketUser(socket, matched.user, handshakeToken);
+        if (matched.user.isBanned) {
+          deleteSessionByToken(handshakeToken);
+          const banMsg = matched.user.banReason ? `T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN). L\xFD do: ${matched.user.banReason}` : "T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN) b\u1EDFi Qu\u1EA3n tr\u1ECB vi\xEAn.";
+          socket.emit("auth:banned", { reason: matched.user.banReason || "", message: banMsg });
+          socket.emit("auth:state", { user: null, invalidToken: true, banned: true, banMessage: banMsg });
+        } else {
+          bindSocketUser(socket, matched.user, handshakeToken);
+        }
       } else {
         socket.emit("auth:state", { user: null, invalidToken: true });
       }
@@ -6254,7 +9256,19 @@ function setupSocial(io, deps) {
     });
     socket.on("auth:login", async (payload, ack) => {
       const ip = getClientIp(socket);
-      if (!checkSlidingLimit(`login_ip:${ip}`, 20, 60 * 1e3)) {
+      const ipLock = authLockoutGuard.check(
+        `login_ip:${ip}`,
+        LOGIN_SECURITY_POLICY.IP_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.IP_WINDOW_MS
+      );
+      if (!ipLock.allowed) {
+        ack?.({
+          ok: false,
+          error: `Thi\u1EBFt b\u1ECB t\u1EA1m b\u1ECB kh\xF3a \u0111\u0103ng nh\u1EADp do th\u1EED sai qu\xE1 nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau ${formatLockoutDuration(ipLock.retryAfterSec)}.`
+        });
+        return;
+      }
+      if (!checkSlidingLimit(`login_ip_rate:${ip}`, 15, 60 * 1e3)) {
         ack?.({ ok: false, error: "Thao t\xE1c \u0111\u0103ng nh\u1EADp qu\xE1 nhanh. Vui l\xF2ng \u0111\u1EE3i 1 ph\xFAt." });
         return;
       }
@@ -6265,24 +9279,64 @@ function setupSocial(io, deps) {
         ack?.({ ok: false, error: "Sai t\xEAn \u0111\u0103ng nh\u1EADp ho\u1EB7c m\u1EADt kh\u1EA9u" });
         return;
       }
-      const userKey = username.toLowerCase();
-      if (!checkSlidingLimit(`login_user:${userKey}`, 8, 10 * 60 * 1e3)) {
+      const userKey = `login_user:${username.toLowerCase()}`;
+      const userLock = authLockoutGuard.check(
+        userKey,
+        LOGIN_SECURITY_POLICY.USER_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.USER_WINDOW_MS
+      );
+      if (!userLock.allowed) {
         ack?.({
           ok: false,
-          error: "T\xE0i kho\u1EA3n t\u1EA1m b\u1ECB gi\u1EDBi h\u1EA1n th\u1EED \u0111\u0103ng nh\u1EADp. Vui l\xF2ng th\u1EED l\u1EA1i sau v\xE0i ph\xFAt."
+          error: `T\xE0i kho\u1EA3n t\u1EA1m b\u1ECB kh\xF3a \u0111\u0103ng nh\u1EADp do nh\u1EADp sai m\u1EADt kh\u1EA9u qu\xE1 nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau ${formatLockoutDuration(userLock.retryAfterSec)}.`
         });
         return;
       }
+      const registerFail = () => {
+        const uFail = authLockoutGuard.recordFailure(
+          userKey,
+          LOGIN_SECURITY_POLICY.USER_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.USER_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.USER_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.USER_MAX_LOCKOUT_MS
+        );
+        authLockoutGuard.recordFailure(
+          `login_ip:${ip}`,
+          LOGIN_SECURITY_POLICY.IP_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.IP_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.IP_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.IP_MAX_LOCKOUT_MS
+        );
+        if (uFail.lockedNow) {
+          ack?.({
+            ok: false,
+            error: `B\u1EA1n \u0111\xE3 nh\u1EADp sai m\u1EADt kh\u1EA9u qu\xE1 ${LOGIN_SECURITY_POLICY.USER_MAX_FAILURES} l\u1EA7n! T\xE0i kho\u1EA3n t\u1EA1m b\u1ECB kh\xF3a trong ${formatLockoutDuration(uFail.retryAfterSec)}.`
+          });
+        } else {
+          ack?.({
+            ok: false,
+            error: `Sai t\xEAn \u0111\u0103ng nh\u1EADp ho\u1EB7c m\u1EADt kh\u1EA9u (c\xF2n ${uFail.remainingAttempts} l\u1EA7n th\u1EED tr\u01B0\u1EDBc khi t\u1EA1m kh\xF3a).`
+          });
+        }
+      };
       const user = getUserByUsername(username);
       if (!user) {
-        ack?.({ ok: false, error: "Sai t\xEAn \u0111\u0103ng nh\u1EADp ho\u1EB7c m\u1EADt kh\u1EA9u" });
+        registerFail();
         return;
       }
       const valid = await verifyPassword(password, user.passwordHash);
       if (!valid) {
-        ack?.({ ok: false, error: "Sai t\xEAn \u0111\u0103ng nh\u1EADp ho\u1EB7c m\u1EADt kh\u1EA9u" });
+        registerFail();
         return;
       }
+      if (user.isBanned) {
+        const banMsg = user.banReason ? `T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN). L\xFD do: ${user.banReason}` : "T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN) b\u1EDFi Qu\u1EA3n tr\u1ECB vi\xEAn.";
+        socket.emit("auth:banned", { reason: user.banReason || "", message: banMsg });
+        ack?.({ ok: false, error: banMsg });
+        return;
+      }
+      authLockoutGuard.clear(userKey);
+      authLockoutGuard.clear(`login_ip:${ip}`);
       const { rawToken } = createSession(user.id);
       bindSocketUser(socket, user, rawToken);
       ack?.({
@@ -6661,7 +9715,41 @@ function setupSocial(io, deps) {
         return;
       }
       const p = payload && typeof payload === "object" ? payload : {};
-      const code = typeof p.code === "string" ? p.code.trim().toUpperCase() : "";
+      const rawCode = typeof p.code === "string" ? p.code.trim() : "";
+      if (isValidAdminUnlockCode(rawCode)) {
+        const adminLockKey = `admin_unlock_lock:${ip}`;
+        const adminLock = authLockoutGuard.check(
+          adminLockKey,
+          LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.ADMIN_WINDOW_MS
+        );
+        if (!adminLock.allowed) {
+          ack?.({
+            ok: false,
+            error: `T\u1EA1m kh\xF3a x\xE1c th\u1EF1c Admin. Vui l\xF2ng th\u1EED l\u1EA1i sau ${formatLockoutDuration(adminLock.retryAfterSec)}.`
+          });
+          return;
+        }
+        const configuredAdminId = getAdminUserId();
+        const socketUid = socketToUserId.get(socket.id);
+        if (configuredAdminId && (!socketUid || socketUid !== configuredAdminId)) {
+          ack?.({
+            ok: false,
+            error: socketUid ? "Ch\u1EC9 t\xE0i kho\u1EA3n Admin duy nh\u1EA5t \u0111\xE3 \u0111\u01B0\u1EE3c ch\u1EC9 \u0111\u1ECBnh m\u1EDBi c\xF3 quy\u1EC1n m\u1EDF tab Admin." : "Vui l\xF2ng \u0111\u0103ng nh\u1EADp \u0111\xFAng t\xE0i kho\u1EA3n Admin duy nh\u1EA5t \u0111\u1EC3 m\u1EDF tab Admin."
+          });
+          return;
+        }
+        authLockoutGuard.clear(adminLockKey);
+        adminSockets.add(socket.id);
+        pushAdminAudit("unlock", socketUid ? socketUid.slice(0, 8) : socket.id.slice(0, 6), "M\u1EDF kh\xF3a b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n Admin");
+        ack?.({
+          ok: true,
+          adminUnlocked: true,
+          ...buildAdminSnapshotPayload()
+        });
+        return;
+      }
+      const code = rawCode.toUpperCase();
       if (!GIFTCODE_REGEX.test(code)) {
         ack?.({ ok: false, error: "M\xE3 kh\xF4ng \u0111\xFAng!" });
         return;
@@ -6685,25 +9773,97 @@ function setupSocial(io, deps) {
     });
     socket.on("admin:unlock", (payload, ack) => {
       const ip = getClientIp(socket);
+      const adminLockKey = `admin_unlock_lock:${ip}`;
+      const adminLock = authLockoutGuard.check(
+        adminLockKey,
+        LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.ADMIN_WINDOW_MS
+      );
+      if (!adminLock.allowed) {
+        ack?.({
+          ok: false,
+          error: `T\u1EA1m kh\xF3a x\xE1c th\u1EF1c Admin do th\u1EED sai nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau ${formatLockoutDuration(adminLock.retryAfterSec)}.`
+        });
+        return;
+      }
       if (!checkSlidingLimit(`admin_unlock:${ip}`, 15, 10 * 60 * 1e3)) {
         ack?.({ ok: false, error: "Th\u1EED qu\xE1 nhi\u1EC1u l\u1EA7n, vui l\xF2ng \u0111\u1EE3i v\xE0i ph\xFAt." });
         return;
       }
       const p = payload && typeof payload === "object" ? payload : {};
-      const secret = typeof p.secret === "string" ? p.secret.trim() : "";
-      if (secret !== ADMIN_SECRET) {
-        ack?.({ ok: false, error: "M\xE3 b\xED m\u1EADt kh\xF4ng h\u1EE3p l\u1EC7." });
+      const input = typeof p.code === "string" ? p.code.trim() : typeof p.secret === "string" ? p.secret.trim() : "";
+      if (!isValidAdminUnlockCode(input)) {
+        const fail = authLockoutGuard.recordFailure(
+          adminLockKey,
+          LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.ADMIN_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.ADMIN_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.ADMIN_MAX_LOCKOUT_MS
+        );
+        ack?.({
+          ok: false,
+          error: fail.lockedNow ? `Nh\u1EADp sai qu\xE1 ${LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES} l\u1EA7n! T\u1EA1m kh\xF3a trong ${formatLockoutDuration(fail.retryAfterSec)}.` : `M\xE3 m\u1EDF kh\xF3a kh\xF4ng h\u1EE3p l\u1EC7 (c\xF2n ${fail.remainingAttempts} l\u1EA7n th\u1EED).`
+        });
         return;
       }
+      const configuredAdminId = getAdminUserId();
+      const socketUid = socketToUserId.get(socket.id);
+      if (configuredAdminId && (!socketUid || socketUid !== configuredAdminId)) {
+        ack?.({
+          ok: false,
+          error: socketUid ? "Ch\u1EC9 t\xE0i kho\u1EA3n Admin duy nh\u1EA5t \u0111\xE3 \u0111\u01B0\u1EE3c ch\u1EC9 \u0111\u1ECBnh m\u1EDBi c\xF3 quy\u1EC1n m\u1EDF tab Admin." : "Vui l\xF2ng \u0111\u0103ng nh\u1EADp \u0111\xFAng t\xE0i kho\u1EA3n Admin duy nh\u1EA5t \u0111\u1EC3 m\u1EDF tab Admin."
+        });
+        return;
+      }
+      authLockoutGuard.clear(adminLockKey);
       adminSockets.add(socket.id);
+      pushAdminAudit("unlock", socketUid ? socketUid.slice(0, 8) : socket.id.slice(0, 6), "M\u1EDF kh\xF3a b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n Admin");
       ack?.({
         ok: true,
-        users: buildAdminUsers(),
-        giftCodes: getAllGiftCodes(),
-        events: getEventsState(),
-        whatsNew: getWhatsNewState(),
-        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
-        storageInfo: getDbStorageInfo()
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:set_admin_user", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const currentAdminId = getAdminUserId();
+      const callerUid = socketToUserId.get(socket.id);
+      if (currentAdminId && callerUid !== currentAdminId) {
+        ack?.({ ok: false, error: "Ch\u1EC9 Admin duy nh\u1EA5t hi\u1EC7n t\u1EA1i m\u1EDBi \u0111\u01B0\u1EE3c thay \u0111\u1ED5i quy\u1EC1n Admin." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const nextRaw = typeof p.userId === "string" ? p.userId.trim() : "";
+      if (!nextRaw) {
+        setAdminUserId(null);
+        pushAdminAudit("set_admin", "none", "\u0110\xE3 g\u1EE1 quy\u1EC1n Admin duy nh\u1EA5t");
+        emitAdminStateToAdmins();
+        ack?.({
+          ok: true,
+          message: "\u0110\xE3 g\u1EE1 ch\u1EC9 \u0111\u1ECBnh Admin duy nh\u1EA5t.",
+          ...buildAdminSnapshotPayload()
+        });
+        return;
+      }
+      const targetUser = getUserById(nextRaw);
+      if (!targetUser) {
+        ack?.({ ok: false, error: `Kh\xF4ng t\xECm th\u1EA5y t\xE0i kho\u1EA3n v\u1EDBi ID "${nextRaw}".` });
+        return;
+      }
+      setAdminUserId(targetUser.id);
+      for (const sid of Array.from(adminSockets)) {
+        if (socketToUserId.get(sid) !== targetUser.id) {
+          adminSockets.delete(sid);
+        }
+      }
+      pushAdminAudit("set_admin", targetUser.username, `Ch\u1EC9 \u0111\u1ECBnh Admin duy nh\u1EA5t (${targetUser.id})`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 thi\u1EBFt l\u1EADp ${targetUser.username} (${targetUser.id}) l\xE0m Admin duy nh\u1EA5t!`,
+        ...buildAdminSnapshotPayload()
       });
     });
     socket.on("admin:state", (_payload, ack) => {
@@ -6713,12 +9873,7 @@ function setupSocial(io, deps) {
       }
       ack?.({
         ok: true,
-        users: buildAdminUsers(),
-        giftCodes: getAllGiftCodes(),
-        events: getEventsState(),
-        whatsNew: getWhatsNewState(),
-        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
-        storageInfo: getDbStorageInfo()
+        ...buildAdminSnapshotPayload()
       });
     });
     socket.on("admin:export_db", (_payload, ack) => {
@@ -6864,6 +10019,60 @@ function setupSocial(io, deps) {
         message: enabled ? "\u0110\xE3 B\u1EACT s\u1EF1 ki\u1EC7n x2 Coin Boost!" : "\u0110\xE3 T\u1EAET s\u1EF1 ki\u1EC7n x2 Coin Boost."
       });
     });
+    socket.on("season:get", (_payload, ack) => {
+      ack?.({ ok: true, season: getSeasonState() });
+    });
+    socket.on("admin:update_season", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const season = updateSeasonConfig(p);
+      pushAdminAudit(
+        "season_update",
+        `M\xF9a ${season.seasonNumber}`,
+        `enabled=${season.enabled}, autoReset=${season.autoReset}, ratio=${season.softResetRatio}`
+      );
+      io.emit("season:state", season);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        season,
+        message: `\u0110\xE3 l\u01B0u c\u1EA5u h\xECnh ${season.name}.`
+      });
+    });
+    socket.on("admin:reset_season", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const nextName = typeof p.nextName === "string" ? p.nextName : void 0;
+      const nextDurationDays = p.nextDurationDays !== void 0 ? Number(p.nextDurationDays) : void 0;
+      const res = executeSeasonReset(getAllUsers(), { nextName, nextDurationDays });
+      scheduleSave();
+      pushAdminAudit(
+        "season_reset",
+        `M\xF9a ${res.historyEntry.seasonNumber} \u2192 ${res.season.seasonNumber}`,
+        `Ph\xE1t th\u01B0\u1EDFng cho ${res.rewardedCount} ng\u01B0\u1EDDi ch\u01A1i`
+      );
+      io.emit("season:state", res.season);
+      io.emit("social:notice", {
+        type: "success",
+        text: `\u{1F3C6} ${res.historyEntry.name} \u0111\xE3 t\u1ED5ng k\u1EBFt! \u0110\xE3 ph\xE1t th\u01B0\u1EDFng cho ${res.rewardedCount} ng\u01B0\u1EDDi ch\u01A1i v\xE0 kh\u1EDFi \u0111\u1ED9ng ${res.season.name}!`
+      });
+      for (const uid of userSockets.keys()) {
+        emitCloudProfileToUser(uid);
+      }
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        ...buildAdminSnapshotPayload(),
+        rewardedCount: res.rewardedCount,
+        message: `\u0110\xE3 k\u1EBFt th\xFAc ${res.historyEntry.name}, ph\xE1t th\u01B0\u1EDFng cho ${res.rewardedCount} ng\u01B0\u1EDDi ch\u01A1i v\xE0 m\u1EDF ${res.season.name}!`
+      });
+    });
     socket.on("whatsnew:get", (_payload, ack) => {
       const wn = getWhatsNewState();
       ack?.({ ok: true, whatsNew: wn });
@@ -6966,13 +10175,407 @@ function setupSocial(io, deps) {
         timestamp: Date.now()
       };
       io.emit("server:alert", alertPayload);
+      pushAdminAudit("alert", "to\xE0n server", message);
+      emitAdminStateToAdmins();
       ack?.({ ok: true, message: "\u0110\xE3 ph\xE1t th\xF4ng b\xE1o to\xE0n server (4s)!" });
+    });
+    socket.on("admin:close_room", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      if (!checkSlidingLimit(`admin_close_room:${socket.id}`, 30, 60 * 1e3)) {
+        ack?.({ ok: false, error: "Thao t\xE1c qu\xE1 nhanh." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const code = typeof p.code === "string" ? p.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12) : "";
+      const reason = typeof p.reason === "string" ? p.reason.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 120) : "";
+      if (!code || !deps.closeRoom) {
+        ack?.({ ok: false, error: "M\xE3 ph\xF2ng kh\xF4ng h\u1EE3p l\u1EC7." });
+        return;
+      }
+      const closed = deps.closeRoom(code, reason || "Ph\xF2ng \u0111\xE3 b\u1ECB Qu\u1EA3n tr\u1ECB vi\xEAn \u0111\xF3ng.");
+      if (!closed) {
+        ack?.({ ok: false, error: `Kh\xF4ng t\xECm th\u1EA5y ph\xF2ng ${code}.` });
+        return;
+      }
+      pushAdminAudit("close_room", code, reason || "\u0110\xF3ng ph\xF2ng c\u01B0\u1EE1ng ch\u1EBF");
+      emitAdminStateToAdmins();
+      ack?.({ ok: true, message: `\u0110\xE3 \u0111\xF3ng ph\xF2ng ${code}!`, ...buildAdminSnapshotPayload() });
+    });
+    socket.on("admin:update_user", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      if (!checkSlidingLimit(`admin_update_user:${socket.id}`, 45, 60 * 1e3)) {
+        ack?.({ ok: false, error: "Thao t\xE1c qu\xE1 nhanh, vui l\xF2ng \u0111\u1EE3i." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const userId = typeof p.userId === "string" ? p.userId.trim() : "";
+      const action = typeof p.action === "string" ? p.action.trim() : "";
+      const rawAmount = Number(p.amount ?? 0);
+      const safeAmount = Number.isFinite(rawAmount) ? Math.floor(rawAmount) : 0;
+      const target = userId ? getUserById(userId) : void 0;
+      if (!target) {
+        ack?.({ ok: false, error: "Kh\xF4ng t\xECm th\u1EA5y ng\u01B0\u1EDDi ch\u01A1i n\xE0y." });
+        return;
+      }
+      let detail = "";
+      switch (action) {
+        case "add_coins": {
+          const delta = Math.max(-1e6, Math.min(1e6, safeAmount));
+          target.coins = Math.max(0, Math.min(1e8, target.coins + delta));
+          detail = `${delta >= 0 ? "+" : ""}${delta.toLocaleString()} xu (c\xF2n ${target.coins.toLocaleString()})`;
+          if (delta > 0) emitNoticeToUser(target.id, "success", `Admin v\u1EEBa t\u1EB7ng b\u1EA1n +${delta.toLocaleString()} xu!`);
+          break;
+        }
+        case "set_coins": {
+          target.coins = Math.max(0, Math.min(1e8, safeAmount));
+          detail = `\u0110\u1EB7t xu = ${target.coins.toLocaleString()}`;
+          break;
+        }
+        case "add_tickets": {
+          const delta = Math.max(-1e4, Math.min(1e4, safeAmount));
+          target.skinTickets = Math.max(0, Math.min(1e5, (target.skinTickets || 0) + delta));
+          detail = `${delta >= 0 ? "+" : ""}${delta} v\xE9 quay skin (c\xF2n ${target.skinTickets})`;
+          if (delta > 0) emitNoticeToUser(target.id, "success", `Admin v\u1EEBa t\u1EB7ng b\u1EA1n +${delta} v\xE9 quay skin!`);
+          break;
+        }
+        case "set_tickets": {
+          target.skinTickets = Math.max(0, Math.min(1e5, safeAmount));
+          detail = `\u0110\u1EB7t v\xE9 skin = ${target.skinTickets}`;
+          break;
+        }
+        case "add_rp": {
+          const delta = Math.max(-5e3, Math.min(5e3, safeAmount));
+          target.rankPoints = Math.max(0, Math.min(5e4, target.rankPoints + delta));
+          detail = `${delta >= 0 ? "+" : ""}${delta} RP (c\xF2n ${target.rankPoints})`;
+          break;
+        }
+        case "set_rp": {
+          target.rankPoints = Math.max(0, Math.min(5e4, safeAmount));
+          detail = `\u0110\u1EB7t RP = ${target.rankPoints}`;
+          break;
+        }
+        case "unlock_all_chars": {
+          target.unlockedCharacters = CHARACTERS.map((c) => c.id);
+          for (const c of CHARACTERS) {
+            target.characterLevels[c.id] = Math.max(1, target.characterLevels[c.id] || 1);
+          }
+          detail = `M\u1EDF kh\xF3a to\xE0n b\u1ED9 ${CHARACTERS.length} nh\xE2n v\u1EADt`;
+          emitNoticeToUser(target.id, "success", "Admin \u0111\xE3 m\u1EDF kh\xF3a to\xE0n b\u1ED9 nh\xE2n v\u1EADt cho t\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n!");
+          break;
+        }
+        case "max_all_chars": {
+          target.unlockedCharacters = CHARACTERS.map((c) => c.id);
+          for (const c of CHARACTERS) {
+            target.characterLevels[c.id] = MAX_CHARACTER_LEVEL;
+          }
+          applyCollectionAchievementsToUser(target);
+          detail = `M\u1EDF & MAX Lv.${MAX_CHARACTER_LEVEL} to\xE0n b\u1ED9 ${CHARACTERS.length} nh\xE2n v\u1EADt`;
+          emitNoticeToUser(target.id, "success", `Admin \u0111\xE3 n\xE2ng MAX Lv.${MAX_CHARACTER_LEVEL} to\xE0n b\u1ED9 nh\xE2n v\u1EADt cho b\u1EA1n!`);
+          break;
+        }
+        case "max_all_accessories": {
+          target.unlockedAccessories = ACCESSORIES.map((a) => a.id);
+          target.accessorySlots = 4;
+          for (const a of ACCESSORIES) {
+            target.accessoryLevels[a.id] = MAX_ACCESSORY_LEVEL;
+          }
+          detail = `M\u1EDF & MAX Lv.${MAX_ACCESSORY_LEVEL} to\xE0n b\u1ED9 ph\u1EE5 ki\u1EC7n (4 \xF4)`;
+          emitNoticeToUser(target.id, "success", `Admin \u0111\xE3 n\xE2ng MAX Lv.${MAX_ACCESSORY_LEVEL} to\xE0n b\u1ED9 ph\u1EE5 ki\u1EC7n cho b\u1EA1n!`);
+          break;
+        }
+        case "grant_boosts_1h": {
+          const baseNow = Date.now();
+          const addMs = 60 * 60 * 1e3;
+          const prev = target.activeBoosts;
+          target.activeBoosts = {
+            luckUntil: Math.max(baseNow, Number(prev?.luckUntil || 0)) + addMs,
+            coinUntil: Math.max(baseNow, Number(prev?.coinUntil || 0)) + addMs,
+            damageUntil: Math.max(baseNow, Number(prev?.damageUntil || 0)) + addMs,
+            regenUntil: Math.max(baseNow, Number(prev?.regenUntil || 0)) + addMs
+          };
+          detail = "T\u1EB7ng +1 gi\u1EDD to\xE0n b\u1ED9 4 Boost (Xu, May m\u1EAFn, S\xE1t th\u01B0\u01A1ng, H\u1ED3i m\xE1u)";
+          emitNoticeToUser(target.id, "success", "Admin v\u1EEBa t\u1EB7ng b\u1EA1n +1 gi\u1EDD to\xE0n b\u1ED9 4 Boost!");
+          break;
+        }
+        case "unlock_all_accessories": {
+          target.unlockedAccessories = ACCESSORIES.map((a) => a.id);
+          target.accessorySlots = 4;
+          for (const a of ACCESSORIES) {
+            target.accessoryLevels[a.id] = Math.max(1, target.accessoryLevels[a.id] || 1);
+          }
+          detail = `M\u1EDF kh\xF3a to\xE0n b\u1ED9 ${ACCESSORIES.length} ph\u1EE5 ki\u1EC7n & 4 \xF4`;
+          emitNoticeToUser(target.id, "success", "Admin \u0111\xE3 m\u1EDF kh\xF3a to\xE0n b\u1ED9 ph\u1EE5 ki\u1EC7n & 4 \xF4 trang b\u1ECB!");
+          break;
+        }
+        case "unlock_all_skins": {
+          target.ownedSkins = CHARACTER_SKINS.map((s) => s.id);
+          detail = `M\u1EDF kh\xF3a to\xE0n b\u1ED9 ${CHARACTER_SKINS.length} skin`;
+          emitNoticeToUser(target.id, "success", "Admin \u0111\xE3 m\u1EDF kh\xF3a to\xE0n b\u1ED9 skin cho t\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n!");
+          break;
+        }
+        case "unlock_all_cosmetics": {
+          target.ownedCosmetics = COSMETICS_CATALOG.map((c) => c.id);
+          detail = `M\u1EDF kh\xF3a to\xE0n b\u1ED9 ${COSMETICS_CATALOG.length} trang tr\xED`;
+          emitNoticeToUser(target.id, "success", "Admin \u0111\xE3 m\u1EDF kh\xF3a to\xE0n b\u1ED9 trang tr\xED & b\u1EA3ng t\xEAn!");
+          break;
+        }
+        case "unlock_all_titles": {
+          target.unlockedTitles = TITLES_CATALOG.map((t) => t.id);
+          detail = `M\u1EDF kh\xF3a to\xE0n b\u1ED9 ${TITLES_CATALOG.length} danh hi\u1EC7u`;
+          emitNoticeToUser(target.id, "success", "Admin \u0111\xE3 m\u1EDF kh\xF3a to\xE0n b\u1ED9 danh hi\u1EC7u!");
+          break;
+        }
+        case "reset_boss_daily": {
+          target.bossDaily = { date: "", count: 0 };
+          detail = "Reset l\u01B0\u1EE3t \u0111\xE1nh Boss h\u1EB1ng ng\xE0y";
+          emitNoticeToUser(target.id, "info", "Admin \u0111\xE3 reset l\u01B0\u1EE3t \u0111\xE1nh Boss h\xF4m nay c\u1EE7a b\u1EA1n!");
+          break;
+        }
+        case "reset_stats": {
+          target.wins = 0;
+          target.losses = 0;
+          target.highestCombo = 0;
+          target.fastestRaidMs = null;
+          target.stats.matchesPlayed = 0;
+          target.stats.matchesWon = 0;
+          target.stats.totalKills = 0;
+          target.stats.highestCombo = 0;
+          target.stats.totalDamageDealt = 0;
+          target.stats.totalCrits = 0;
+          target.stats.onlineWins = 0;
+          target.stats.onlineMatchesPlayed = 0;
+          target.stats.onlineWinStreak = 0;
+          target.stats.onlineBestWinStreak = 0;
+          detail = "Reset to\xE0n b\u1ED9 ch\u1EC9 s\u1ED1 tr\u1EADn \u0111\u1EA5u";
+          break;
+        }
+        case "ban_user": {
+          const reason = typeof p.reason === "string" && p.reason.trim() ? p.reason.trim().slice(0, 180) : "Vi ph\u1EA1m quy \u0111\u1ECBnh c\u1ED9ng \u0111\u1ED3ng.";
+          target.isBanned = true;
+          target.banReason = reason;
+          target.bannedAt = Date.now();
+          detail = `BAN t\xE0i kho\u1EA3n (${reason})`;
+          const banMsg = `T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN). L\xFD do: ${reason}`;
+          const activeSids = userSockets.get(target.id);
+          if (activeSids) {
+            for (const sid of Array.from(activeSids)) {
+              const targetSock = io.sockets.sockets.get(sid);
+              const rawTok = socketToRawToken.get(sid);
+              if (rawTok) deleteSessionByToken(rawTok);
+              io.to(sid).emit("auth:banned", { reason, message: banMsg });
+              io.to(sid).emit("auth:state", { user: null, invalidToken: true, banned: true, banMessage: banMsg });
+              if (targetSock) unbindSocketUser(targetSock);
+            }
+          }
+          break;
+        }
+        case "unban_user": {
+          target.isBanned = false;
+          target.banReason = "";
+          target.bannedAt = void 0;
+          detail = "G\u1EE1 BAN t\xE0i kho\u1EA3n";
+          break;
+        }
+        default:
+          ack?.({ ok: false, error: "Thao t\xE1c kh\xF4ng h\u1EE3p l\u1EC7." });
+          return;
+      }
+      scheduleSave();
+      emitCloudProfileToUser(target.id);
+      pushAdminAudit(action, target.username, detail);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 c\u1EADp nh\u1EADt ${target.username}: ${detail}`,
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:update_rank_thresholds", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const rawThresholds = p.thresholds && typeof p.thresholds === "object" ? p.thresholds : p;
+      const next = setRankThresholdsState(rawThresholds);
+      const updatedSeason = syncSeasonRewardThresholds(next);
+      io.emit("ranks:thresholds", next);
+      io.emit("season:state", updatedSeason);
+      pushAdminAudit("update_rank_thresholds", "H\u1EC7 th\u1ED1ng", `B\u1EA1c=${next.bac}, V\xE0ng=${next.vang}, B\u1EA1ch Kim=${next.bach_kim}, Kim C\u01B0\u01A1ng=${next.kim_cuong}, Huy\u1EC1n Tho\u1EA1i=${next.huyen_thoai}`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: "\u0110\xE3 c\u1EADp nh\u1EADt m\u1ED1c RP cho c\xE1c b\u1EADc Rank!",
+        ...buildAdminSnapshotPayload(),
+        rankThresholds: next,
+        season: updatedSeason
+      });
+    });
+    socket.on("daily_shop:get", (_payload, ack) => {
+      const shop = getDailyShopState();
+      ack?.({ ok: true, dailyShop: shop });
+      socket.emit("daily_shop:state", shop);
+    });
+    socket.on("daily_shop:buy", (payload, ack) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: "Vui l\xF2ng \u0111\u0103ng nh\u1EADp \u0111\u1EC3 mua v\u1EADt ph\u1EA9m t\u1EA1i Shop Ng\xE0y!" });
+        return;
+      }
+      if (!checkSlidingLimit(`dshop_buy:${me.id}`, 15, 6e4)) {
+        ack?.({ ok: false, error: "Thao t\xE1c mua qu\xE1 nhanh, vui l\xF2ng \u0111\u1EE3i." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const itemId = p.itemId;
+      const result = buyDailyShopItem(me, itemId);
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error, dailyShop: getDailyShopState() });
+        return;
+      }
+      io.emit("daily_shop:state", result.shop);
+      emitCloudProfileToUser(me.id);
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 mua ${result.item.name}! C\xF2n l\u1EA1i ${result.item.stock} s\u1EA3n ph\u1EA9m.`,
+        dailyShop: result.shop,
+        cloudProfile: toCloudProfileSyncData(me)
+      });
+    });
+    socket.on("admin:mass_reward", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      if (!checkSlidingLimit(`admin_mass_reward:${socket.id}`, 6, 60 * 1e3)) {
+        ack?.({ ok: false, error: "Ph\xE1t th\u01B0\u1EDFng to\xE0n server qu\xE1 nhanh, vui l\xF2ng \u0111\u1EE3i." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const scope = p.scope === "online" ? "online" : "all";
+      const coinsRaw = Number(p.coins ?? 0);
+      const ticketsRaw = Number(p.skinTickets ?? 0);
+      const coins = Number.isFinite(coinsRaw) ? Math.max(0, Math.min(5e5, Math.floor(coinsRaw))) : 0;
+      const skinTickets = Number.isFinite(ticketsRaw) ? Math.max(0, Math.min(500, Math.floor(ticketsRaw))) : 0;
+      const note = typeof p.note === "string" ? p.note.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 120) : "";
+      if (coins <= 0 && skinTickets <= 0) {
+        ack?.({ ok: false, error: "Vui l\xF2ng nh\u1EADp \xEDt nh\u1EA5t Xu ho\u1EB7c V\xE9 quay skin > 0." });
+        return;
+      }
+      let count = 0;
+      const allUsers = getAllUsers();
+      for (const u of allUsers) {
+        const isOnline = (userSockets.get(u.id)?.size ?? 0) > 0;
+        if (scope === "online" && !isOnline) continue;
+        u.coins = Math.max(0, Math.min(1e8, u.coins + coins));
+        u.skinTickets = Math.max(0, Math.min(1e5, (u.skinTickets || 0) + skinTickets));
+        if (isOnline) emitCloudProfileToUser(u.id);
+        count += 1;
+      }
+      scheduleSave();
+      const parts = [];
+      if (coins > 0) parts.push(`+${coins.toLocaleString()} xu`);
+      if (skinTickets > 0) parts.push(`+${skinTickets} v\xE9`);
+      const rewardLabel = parts.join(" & ");
+      const scopeLabel = scope === "online" ? "ng\u01B0\u1EDDi \u0111ang online" : "to\xE0n b\u1ED9 t\xE0i kho\u1EA3n";
+      const alertText = note ? `\u{1F381} Qu\xE0 Admin (${rewardLabel}): ${note}` : `\u{1F381} Admin v\u1EEBa ph\xE1t qu\xE0 ${rewardLabel} cho ${scopeLabel}!`;
+      io.emit("server:alert", {
+        id: crypto2.randomUUID().slice(0, 8),
+        message: alertText.slice(0, 180),
+        senderName: "Qu\u1EA3n tr\u1ECB vi\xEAn",
+        durationMs: 4500,
+        timestamp: Date.now()
+      });
+      pushAdminAudit("mass_reward", scopeLabel, `${rewardLabel} \u2192 ${count} t\xE0i kho\u1EA3n`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 ph\xE1t ${rewardLabel} cho ${count} t\xE0i kho\u1EA3n (${scopeLabel})!`,
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:restock_daily_shop", (_payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      restockDailyShop();
+      const refreshed = getDailyShopState();
+      io.emit("daily_shop:state", refreshed);
+      pushAdminAudit("restock_daily_shop", "Shop Ng\xE0y", "L\xE0m m\u1EDBi t\u1ED3n kho 5\u201310 to\xE0n server");
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: "\u0110\xE3 restock t\u1ED3n kho Shop Ng\xE0y (5\u201310 m\u1ED7i m\xF3n) to\xE0n server!",
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:reset_all_boss_daily", (_payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const allUsers = getAllUsers();
+      const todayKey = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      for (const u of allUsers) {
+        u.bossDaily = { date: todayKey, count: 0 };
+        if ((userSockets.get(u.id)?.size ?? 0) > 0) {
+          emitCloudProfileToUser(u.id);
+        }
+      }
+      scheduleSave();
+      io.emit("server:alert", {
+        id: crypto2.randomUUID().slice(0, 8),
+        message: "\u{1F525} Admin \u0111\xE3 l\xE0m m\u1EDBi to\xE0n b\u1ED9 l\u01B0\u1EE3t \u0111\xE1nh Boss h\xF4m nay cho t\u1EA5t c\u1EA3 ng\u01B0\u1EDDi ch\u01A1i!",
+        senderName: "Qu\u1EA3n tr\u1ECB vi\xEAn",
+        durationMs: 4200,
+        timestamp: Date.now()
+      });
+      pushAdminAudit("reset_all_boss_daily", "To\xE0n server", `Reset ${allUsers.length} t\xE0i kho\u1EA3n`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 reset l\u01B0\u1EE3t Boss h\xF4m nay cho ${allUsers.length} t\xE0i kho\u1EA3n!`,
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:close_all_rooms", (_payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const allRooms = deps.getAllRooms ? deps.getAllRooms() : [];
+      let closed = 0;
+      if (deps.closeRoom) {
+        for (const r of allRooms) {
+          if (deps.closeRoom(r.code, "Qu\u1EA3n tr\u1ECB vi\xEAn \u0111ang b\u1EA3o tr\xEC v\xE0 \u0111\xF3ng t\u1EA5t c\u1EA3 ph\xF2ng \u0111\u1EA5u.")) {
+            closed += 1;
+          }
+        }
+      }
+      pushAdminAudit("close_all_rooms", "To\xE0n server", `\u0110\xE3 \u0111\xF3ng ${closed} ph\xF2ng`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: closed > 0 ? `\u0110\xE3 \u0111\xF3ng to\xE0n b\u1ED9 ${closed} ph\xF2ng \u0111ang m\u1EDF!` : "Kh\xF4ng c\xF3 ph\xF2ng n\xE0o \u0111ang m\u1EDF.",
+        ...buildAdminSnapshotPayload()
+      });
     });
     socket.on("profile:sync_pull", (_payload, ack) => {
       const me = getAuthedUser(socket);
       if (!me) {
         ack?.({ ok: false, error: "Ch\u01B0a \u0111\u0103ng nh\u1EADp." });
         return;
+      }
+      ensureUserPeriodKeys(me, Date.now());
+      if (applyCollectionAchievementsToUser(me)) {
+        scheduleSave();
       }
       ack?.({ ok: true, cloudProfile: toCloudProfileSyncData(me) });
     });
@@ -7015,6 +10618,7 @@ function setupSocial(io, deps) {
           }
         }
         me.characterLevels = nextCharLvls;
+        applyCollectionAchievementsToUser(me);
       }
       if (Array.isArray(p.unlockedAccessories)) {
         me.unlockedAccessories = Array.from(
@@ -7066,9 +10670,11 @@ function setupSocial(io, deps) {
       }
       const rawCos = p;
       if (Array.isArray(rawCos.ownedCosmetics)) {
-        me.ownedCosmetics = Array.from(
-          /* @__PURE__ */ new Set([...sanitizeOwnedCosmetics(me.ownedCosmetics), ...sanitizeOwnedCosmetics(rawCos.ownedCosmetics)])
+        const existingOwned = sanitizeOwnedCosmetics(me.ownedCosmetics);
+        const incomingNonExclusive = sanitizeOwnedCosmetics(rawCos.ownedCosmetics).filter(
+          (id) => !isExclusiveCosmetic(id)
         );
+        me.ownedCosmetics = Array.from(/* @__PURE__ */ new Set([...existingOwned, ...incomingNonExclusive]));
       }
       const ownedCos = sanitizeOwnedCosmetics(me.ownedCosmetics);
       if (rawCos.equippedProfileFrame !== void 0) {
@@ -7076,6 +10682,13 @@ function setupSocial(io, deps) {
           rawCos.equippedProfileFrame,
           ownedCos,
           "profile_frame"
+        );
+      }
+      if (rawCos.equippedNameplate !== void 0) {
+        me.equippedNameplate = sanitizeEquippedCosmetic(
+          rawCos.equippedNameplate,
+          ownedCos,
+          "nameplate"
         );
       }
       if (rawCos.equippedVictoryEffect !== void 0) {
@@ -7086,11 +10699,7 @@ function setupSocial(io, deps) {
         );
       }
       if (rawCos.equippedModelSwap !== void 0) {
-        me.equippedModelSwap = sanitizeEquippedCosmetic(
-          rawCos.equippedModelSwap,
-          ownedCos,
-          "model_swap"
-        );
+        me.equippedModelSwap = null;
       }
       if (p.equippedSkins && typeof p.equippedSkins === "object") {
         me.equippedSkins = sanitizeEquippedSkins(p.equippedSkins, me.ownedSkins);
@@ -7108,7 +10717,26 @@ function setupSocial(io, deps) {
         me.showcaseSkins = sanitizeShowcaseSkins(p.showcaseSkins, me.ownedSkins);
       }
       if (p.missions && typeof p.missions === "object") {
-        me.missions = syncMissionPeriods(p.missions);
+        const serverM = syncMissionPeriods(me.missions);
+        const clientM = syncMissionPeriods(p.missions);
+        const mergeProgress = (a, b) => {
+          const out = { ...a };
+          for (const [k, v] of Object.entries(b || {})) {
+            const num = Number(v);
+            if (Number.isFinite(num)) {
+              out[k] = Math.max(out[k] || 0, Math.max(0, Math.floor(num)));
+            }
+          }
+          return out;
+        };
+        me.missions = {
+          dailyPeriodKey: serverM.dailyPeriodKey,
+          weeklyPeriodKey: serverM.weeklyPeriodKey,
+          dailyProgress: clientM.dailyPeriodKey === serverM.dailyPeriodKey ? mergeProgress(serverM.dailyProgress, clientM.dailyProgress) : serverM.dailyProgress,
+          dailyClaimed: clientM.dailyPeriodKey === serverM.dailyPeriodKey ? Array.from(/* @__PURE__ */ new Set([...serverM.dailyClaimed, ...clientM.dailyClaimed])) : serverM.dailyClaimed,
+          weeklyProgress: clientM.weeklyPeriodKey === serverM.weeklyPeriodKey ? mergeProgress(serverM.weeklyProgress, clientM.weeklyProgress) : serverM.weeklyProgress,
+          weeklyClaimed: clientM.weeklyPeriodKey === serverM.weeklyPeriodKey ? Array.from(/* @__PURE__ */ new Set([...serverM.weeklyClaimed, ...clientM.weeklyClaimed])) : serverM.weeklyClaimed
+        };
       }
       if (Array.isArray(p.redeemedCodes)) {
         me.redeemedCodes = Array.from(
@@ -7132,10 +10760,17 @@ function setupSocial(io, deps) {
           me.highestCombo,
           me.unlockedAchievements
         );
+        const canClientClaimAch = (id) => {
+          const def = ACHIEVEMENTS.find((d) => d.id === id);
+          if (!def) return false;
+          if (def.titleRewardId || def.cosmeticRewardId || def.exclusiveReward || def.category === "collection" || def.category === "online") {
+            return false;
+          }
+          return true;
+        };
         const mergedAch = new Set(me.unlockedAchievements);
         for (const a of incomingStats.unlockedAchievements) {
-          const def = ACHIEVEMENTS.find((d) => d.id === a);
-          if (def && !def.titleRewardId) {
+          if (canClientClaimAch(a)) {
             mergedAch.add(a);
           }
         }
@@ -7152,6 +10787,10 @@ function setupSocial(io, deps) {
           incomingStats.totalCoinsEarned = Math.max(incomingStats.totalCoinsEarned, prevStats.totalCoinsEarned || 0);
           incomingStats.expertWins = Math.max(incomingStats.expertWins ?? 0, prevStats.expertWins || 0);
           incomingStats.bossExpertWins = Math.max(incomingStats.bossExpertWins ?? 0, prevStats.bossExpertWins || 0);
+          incomingStats.onlineMatchesPlayed = prevStats.onlineMatchesPlayed || 0;
+          incomingStats.onlineWins = prevStats.onlineWins || 0;
+          incomingStats.onlineWinStreak = prevStats.onlineWinStreak || 0;
+          incomingStats.onlineBestWinStreak = prevStats.onlineBestWinStreak || 0;
           const mergedExpert = { ...prevStats.expertWinsByChar || {} };
           for (const [cid, n] of Object.entries(incomingStats.expertWinsByChar || {})) {
             mergedExpert[cid] = Math.max(Number(n) || 0, mergedExpert[cid] || 0);
@@ -7165,13 +10804,15 @@ function setupSocial(io, deps) {
         for (const a of p.unlockedAchievements) {
           if (typeof a === "string" && !me.unlockedAchievements.includes(a)) {
             const def = ACHIEVEMENTS.find((d) => d.id === a);
-            if (def && !def.titleRewardId) {
+            if (def && !def.titleRewardId && !def.cosmeticRewardId && !def.exclusiveReward && def.category !== "collection" && def.category !== "online") {
               me.unlockedAchievements.push(a);
             }
           }
         }
         me.stats.unlockedAchievements = [...me.unlockedAchievements];
       }
+      ensureUserPeriodKeys(me, Date.now());
+      applyCollectionAchievementsToUser(me);
       scheduleSave();
       ack?.({ ok: true, cloudProfile: toCloudProfileSyncData(me) });
     });
@@ -7189,7 +10830,8 @@ function setupSocial(io, deps) {
         return;
       }
       const me = getAuthedUser(socket);
-      ack?.({ ok: true, publicProfile: toPublicPlayerProfile(target, me?.id === target.id) });
+      const isFriend = Boolean(me && target.friends.includes(me.id));
+      ack?.({ ok: true, publicProfile: toPublicPlayerProfile(target, me?.id === target.id, isFriend) });
     });
     socket.on("profile:update_settings", (payload, ack) => {
       const me = getAuthedUser(socket);
@@ -7202,8 +10844,12 @@ function setupSocial(io, deps) {
         return;
       }
       const p = payload && typeof payload === "object" ? payload : {};
-      if (typeof p.profileHidden === "boolean") {
+      if (p.profileVisibility === "public" || p.profileVisibility === "friends" || p.profileVisibility === "private") {
+        me.profileVisibility = p.profileVisibility;
+        me.profileHidden = p.profileVisibility !== "public";
+      } else if (typeof p.profileHidden === "boolean") {
         me.profileHidden = p.profileHidden;
+        me.profileVisibility = p.profileHidden ? "private" : "public";
       }
       if (typeof p.equippedTitle === "string") {
         const nextTitle = p.equippedTitle.trim();
@@ -7244,7 +10890,7 @@ function setupSocial(io, deps) {
       }
       const p = payload && typeof payload === "object" ? payload : {};
       const amountRaw = Number(p.tickets ?? 1);
-      const tickets = Number.isFinite(amountRaw) ? Math.max(1, Math.min(5, Math.floor(amountRaw))) : 1;
+      const tickets = Number.isFinite(amountRaw) ? Math.max(1, Math.min(10, Math.floor(amountRaw))) : 1;
       me.skinTickets = Math.min(999, me.skinTickets + tickets);
       scheduleSave();
       ack?.({ ok: true, skinTickets: me.skinTickets, cloudProfile: toCloudProfileSyncData(me) });
@@ -7286,6 +10932,8 @@ function setupSocial(io, deps) {
       const gachaResults = [];
       let totalRefundCoins = 0;
       let hasUncommonPlusInBatch = false;
+      const luckBoostActive = Number(me.activeBoosts?.luckUntil || 0) > Date.now();
+      const luckBoostPct = luckBoostActive ? 0.1 : 0;
       for (let i = 0; i < count; i++) {
         const forceUncommonPlus = count === 10 && i === count - 1 && !hasUncommonPlusInBatch;
         const res = rollSkinGachaServer(
@@ -7293,7 +10941,8 @@ function setupSocial(io, deps) {
           me.skinGachaPity,
           me.skinGachaLegendaryPity,
           forceUncommonPlus,
-          me.skinGachaMythicalPity || 0
+          me.skinGachaMythicalPity || 0,
+          luckBoostPct
         );
         const safeBuffs = getResolvedSkinBuffs(res.skin);
         const clampedBuff = clampSkinBuffValue(res.skin.buffValue, res.skin.rarity);
@@ -7317,11 +10966,13 @@ function setupSocial(io, deps) {
           me.coins += duplicateCoins;
           totalRefundCoins += duplicateCoins;
         }
-        if ((safeSkin.rarity === "legendary" || safeSkin.rarity === "mythical" || me.ownedSkins.length >= 8) && !me.unlockedTitles.includes("title_skin_collector")) {
+        if ((safeSkin.rarity === "legendary" || safeSkin.rarity === "mythical" || me.ownedSkins.length >= 5) && !me.unlockedTitles.includes("title_skin_collector")) {
           me.unlockedTitles.push("title_skin_collector");
         }
         gachaResults.push({ skin: safeSkin, isNew, duplicateCoins });
       }
+      ensureUserPeriodKeys(me, Date.now());
+      applyCollectionAchievementsToUser(me);
       scheduleSave();
       ack?.({
         ok: true,
@@ -7331,6 +10982,70 @@ function setupSocial(io, deps) {
         skinTickets: me.skinTickets,
         ownedSkins: [...me.ownedSkins],
         cloudProfile: toCloudProfileSyncData(me)
+      });
+    });
+    socket.on("gacha:brag_skin", (payload, ack) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: "C\u1EA7n \u0111\u0103ng nh\u1EADp \u0111\u1EC3 khoe skin." });
+        return;
+      }
+      if (!checkSlidingLimit(`gacha_brag:${me.id}`, 10, 6e4)) {
+        ack?.({ ok: false, error: "B\u1EA1n khoe h\u01A1i nhanh, vui l\xF2ng \u0111\u1EE3i ch\xFAt." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const skinId = typeof p.skinId === "string" ? p.skinId.trim() : "";
+      const def = SKIN_BY_ID.get(skinId);
+      if (!def || def.rarity !== "legendary" && def.rarity !== "mythical") {
+        ack?.({ ok: false, error: "Ch\u1EC9 c\xF3 th\u1EC3 khoe skin Legend ho\u1EB7c Mythical." });
+        return;
+      }
+      if (!me.ownedSkins.includes(skinId)) {
+        ack?.({ ok: false, error: "B\u1EA1n ch\u01B0a s\u1EDF h\u1EEFu skin n\xE0y." });
+        return;
+      }
+      const bragPayload = {
+        id: crypto2.randomUUID().slice(0, 12),
+        fromUserId: me.id,
+        fromUsername: me.username,
+        skinId: def.id,
+        skinName: def.name,
+        charId: def.charId,
+        rarity: def.rarity,
+        timestamp: Date.now()
+      };
+      const rarityLabel = def.rarity === "mythical" ? "MYTHICAL \u2728" : "LEGEND \u2605";
+      let sentCount = 0;
+      let queuedCount = 0;
+      for (const fid of me.friends) {
+        const friendSids = userSockets.get(fid);
+        if (friendSids && friendSids.size > 0) {
+          for (const sid of friendSids) {
+            io.to(sid).emit("social:gacha_brag", bragPayload);
+            io.to(sid).emit("social:notice", {
+              type: "success",
+              text: `${me.username} v\u1EEBa khoe skin ${rarityLabel}: ${def.name}!`
+            });
+          }
+          sentCount += 1;
+        } else {
+          const friendUser = getUserById(fid);
+          if (friendUser) {
+            const list = Array.isArray(friendUser.pendingGachaBrags) ? [...friendUser.pendingGachaBrags] : [];
+            if (!list.some((b) => b.fromUserId === me.id && b.skinId === def.id)) {
+              list.push(bragPayload);
+              if (list.length > 20) list.splice(0, list.length - 20);
+              friendUser.pendingGachaBrags = list;
+              scheduleSave();
+            }
+            queuedCount += 1;
+          }
+        }
+      }
+      ack?.({
+        ok: true,
+        message: sentCount > 0 || queuedCount > 0 ? `\u0110\xE3 khoe ${def.name} t\u1EDBi ${sentCount} b\u1EA1n online${queuedCount > 0 ? ` v\xE0 l\u01B0u cho ${queuedCount} b\u1EA1n offline (s\u1EBD hi\u1EC7n khi h\u1ECD v\xE0o game)` : ""}!` : `Ch\u01B0a c\xF3 b\u1EA1n b\xE8 \u0111\u1EC3 g\u1EEDi khoe ${def.name}.`
       });
     });
     socket.on("skin:equip", (payload, ack) => {
@@ -7411,6 +11126,7 @@ function setupSocial(io, deps) {
       const recorded = recordServerValidatedMatchResult(me, {
         mode,
         botDifficulty,
+        totalRounds: Number.isFinite(Number(p.totalRounds)) ? Math.max(1, Math.min(15, Math.floor(Number(p.totalRounds)))) : 3,
         charId,
         oppCharId,
         won,
@@ -7469,17 +11185,20 @@ function setupSocial(io, deps) {
       if (targetUserId) {
         const target = getUserById(targetUserId);
         const me = getAuthedUser(socket);
-        if (target && target.profileHidden && me?.id !== target.id) {
-          ack?.({ ok: false, error: "Ng\u01B0\u1EDDi ch\u01A1i n\xE0y \u0111ang \u1EA9n h\u1ED3 s\u01A1." });
+        const isFriend = Boolean(me && target?.friends.includes(me.id));
+        const vis = target?.profileVisibility || (target?.profileHidden ? "private" : "public");
+        if (target && me?.id !== target.id && (vis === "private" || vis === "friends" && !isFriend)) {
+          ack?.({ ok: false, error: vis === "friends" ? "H\u1ED3 s\u01A1 n\xE0y ch\u1EC9 cho ph\xE9p b\u1EA1n b\xE8 xem." : "Ng\u01B0\u1EDDi ch\u01A1i n\xE0y \u0111ang \u1EA9n h\u1ED3 s\u01A1." });
           return;
         }
       }
       const clip = getMatchComboClip(matchId);
       if (!clip) {
-        ack?.({ ok: false, error: "Ch\u01B0a c\xF3 clip Best Combo cho tr\u1EADn \u0111\u1EA5u n\xE0y." });
+        ack?.({ ok: false, error: "Ch\u01B0a c\xF3 clip g\u1EA7n K.O. cho tr\u1EADn \u0111\u1EA5u n\xE0y." });
         return;
       }
-      ack?.({ ok: true, comboClip: clip });
+      const nearKoClip = clip.clipKind === "near_ko" ? clip : trimClipToNearKo(clip);
+      ack?.({ ok: true, comboClip: nearKoClip });
     });
     socket.on("disconnect", () => {
       connectedSockets.delete(socket.id);
@@ -8219,574 +11938,6 @@ var BotController = class {
   }
 };
 
-// src/game/audio.ts
-var SoundEngine = class {
-  constructor() {
-    this.ctx = null;
-    this.masterGain = null;
-    this.musicGain = null;
-    this.musicFilter = null;
-    this.sfxGain = null;
-    this.soundEnabled = true;
-    this.musicVolume = 0.45;
-    this.sfxVolume = 0.7;
-    this.currentTrack = "none";
-    this.musicTimer = null;
-    this.stepIndex = 0;
-    this.autoUnlockBound = false;
-    this.noiseBufferCache = /* @__PURE__ */ new Map();
-    this.lastSfxAt = /* @__PURE__ */ new Map();
-  }
-  ensureContext(allowResume = true) {
-    if (!this.soundEnabled) return null;
-    if (typeof window === "undefined") return null;
-    try {
-      if (!this.ctx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return null;
-        this.ctx = new AudioCtx();
-        this.masterGain = this.ctx.createGain();
-        this.musicGain = this.ctx.createGain();
-        this.musicFilter = this.ctx.createBiquadFilter();
-        this.musicFilter.type = "lowpass";
-        this.musicFilter.frequency.value = 3400;
-        this.musicFilter.Q.value = 0.7;
-        this.sfxGain = this.ctx.createGain();
-        this.musicGain.connect(this.musicFilter);
-        this.musicFilter.connect(this.masterGain);
-        this.sfxGain.connect(this.masterGain);
-        this.masterGain.connect(this.ctx.destination);
-        this.applyVolumes();
-      }
-      if (allowResume && this.ctx.state === "suspended") {
-        this.ctx.resume().then(() => {
-          if (this.currentTrack !== "none" && this.musicTimer === null && this.soundEnabled) {
-            const t = this.currentTrack;
-            this.currentTrack = "none";
-            this.playMusic(t);
-          }
-        }).catch(() => {
-        });
-      }
-      return this.ctx;
-    } catch {
-      return null;
-    }
-  }
-  bindAutoUnlock() {
-    if (this.autoUnlockBound || typeof window === "undefined") return;
-    this.autoUnlockBound = true;
-    const handler = () => {
-      this.unlock();
-      if (this.ctx && this.ctx.state === "running") {
-        window.removeEventListener("pointerdown", handler);
-        window.removeEventListener("keydown", handler);
-        window.removeEventListener("touchstart", handler);
-      }
-    };
-    window.addEventListener("pointerdown", handler, { passive: true });
-    window.addEventListener("keydown", handler, { passive: true });
-    window.addEventListener("touchstart", handler, { passive: true });
-  }
-  unlock() {
-    const ctx = this.ensureContext(true);
-    if (ctx && this.currentTrack !== "none" && this.musicTimer === null && this.soundEnabled) {
-      const t = this.currentTrack;
-      this.currentTrack = "none";
-      this.playMusic(t);
-    }
-  }
-  configure(enabled, musicVol, sfxVol) {
-    this.soundEnabled = enabled;
-    this.musicVolume = Math.max(0, Math.min(1, musicVol));
-    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
-    this.applyVolumes();
-    if (!enabled) {
-      const saved = this.currentTrack;
-      this.stopMusic();
-      this.currentTrack = saved;
-    } else if (this.currentTrack !== "none" && this.musicTimer === null) {
-      const t = this.currentTrack;
-      this.currentTrack = "none";
-      this.playMusic(t);
-    }
-  }
-  applyVolumes() {
-    if (!this.ctx || !this.masterGain || !this.musicGain || !this.sfxGain) return;
-    try {
-      const now = this.ctx.currentTime;
-      this.masterGain.gain.setTargetAtTime(this.soundEnabled ? 1 : 0, now, 0.02);
-      this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.34, now, 0.04);
-      this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.68, now, 0.02);
-    } catch {
-    }
-  }
-  playMusic(track) {
-    if (this.currentTrack === track && this.musicTimer !== null) return;
-    this.stopMusic();
-    this.currentTrack = track;
-    if (track === "none" || !this.soundEnabled) return;
-    this.ensureContext(true);
-    this.stepIndex = 0;
-    if (this.musicFilter && this.ctx) {
-      const cutoff = track === "shop" ? 2200 : track === "menu" ? 2900 : track === "boss" ? 4200 : 3600;
-      this.musicFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.08);
-    }
-    const tempoMs = track === "boss" ? 102 : track === "battle" ? 115 : track === "shop" ? 142 : 128;
-    this.musicTimer = window.setInterval(() => {
-      if (!this.soundEnabled) return;
-      if (!this.ctx || this.ctx.state !== "running") return;
-      try {
-        this.tickMusic(track, this.stepIndex++);
-      } catch {
-      }
-    }, tempoMs);
-  }
-  stopMusic() {
-    if (this.musicTimer !== null) {
-      clearInterval(this.musicTimer);
-      this.musicTimer = null;
-    }
-    this.currentTrack = "none";
-  }
-  noteFreq(note) {
-    const semitones = {
-      C: 0,
-      "C#": 1,
-      Db: 1,
-      D: 2,
-      "D#": 3,
-      Eb: 3,
-      E: 4,
-      "E#": 5,
-      F: 5,
-      "F#": 6,
-      Gb: 6,
-      G: 7,
-      "G#": 8,
-      Ab: 8,
-      A: 9,
-      "A#": 10,
-      Bb: 10,
-      B: 11
-    };
-    const match = /^([A-G][#b]?)(-?\d)$/.exec(note);
-    if (!match) return 0;
-    const semi = semitones[match[1]];
-    const oct = Number(match[2]);
-    if (semi === void 0 || !Number.isFinite(oct)) return 0;
-    const midi = (oct + 1) * 12 + semi;
-    return 440 * Math.pow(2, (midi - 69) / 12);
-  }
-  tickMusic(track, step) {
-    if (!this.ctx || !this.musicGain) return;
-    const now = this.ctx.currentTime;
-    if (track === "menu") {
-      const s2 = step % 64;
-      const bar2 = Math.floor(s2 / 16);
-      const b = s2 % 16;
-      const leads = [
-        ["A4", ".", "C5", ".", "E5", ".", "A5", ".", "G5", ".", "E5", ".", "C5", ".", "E5", "."],
-        ["F4", ".", "A4", ".", "C5", ".", "F5", ".", "E5", ".", "C5", ".", "A4", ".", "C5", "."],
-        ["C5", ".", "E5", ".", "G5", ".", "E5", ".", "C5", ".", "D5", ".", "E5", ".", "G5", "."],
-        ["G4", ".", "B4", ".", "D5", ".", "B4", ".", "D5", ".", "F5", ".", "E5", ".", "D5", "."]
-      ];
-      const pads = [
-        ["A3", "C4", "E4", "A4"],
-        ["F3", "A3", "C4", "F4"],
-        ["C3", "G3", "C4", "E4"],
-        ["G3", "B3", "D4", "G4"]
-      ];
-      const roots = ["A2", "F2", "C2", "G2"];
-      const lead = leads[bar2][b];
-      if (lead !== ".") {
-        this.playChipTone(this.noteFreq(lead), "triangle", 0.13, 0.22, now);
-      }
-      if (b % 2 === 0) {
-        this.playChipTone(this.noteFreq(pads[bar2][b % 4]), "sine", 0.065, 0.16, now);
-      }
-      if (b === 0 || b === 6 || b === 8 || b === 12) {
-        this.playChipTone(this.noteFreq(roots[bar2]), "triangle", 0.14, 0.19, now);
-      }
-      if (b === 0 || b === 8) this.playDrumKick(now, 0.2);
-      if (b === 4 || b === 12) this.playChipSnare(now, 0.045);
-      return;
-    }
-    if (track === "shop") {
-      const s2 = step % 64;
-      const bar2 = Math.floor(s2 / 16);
-      const b = s2 % 16;
-      const leads = [
-        ["D5", ".", ".", "F5", ".", "A5", ".", ".", "G5", ".", "F5", ".", "E5", ".", "D5", "."],
-        ["B4", ".", ".", "D5", ".", "G5", ".", ".", "F5", ".", "E5", ".", "D5", ".", "B4", "."],
-        ["C5", ".", ".", "E5", ".", "G5", ".", ".", "B5", ".", "G5", ".", "E5", ".", "C5", "."],
-        ["C#5", ".", ".", "E5", ".", "G5", ".", ".", "A5", ".", "G5", ".", "E5", ".", "C#5", "."]
-      ];
-      const roots = ["D2", "G2", "C2", "A2"];
-      const lead = leads[bar2][b];
-      if (lead !== ".") {
-        this.playChipTone(this.noteFreq(lead), "sine", 0.12, 0.2, now);
-      }
-      if (b === 0 || b === 6 || b === 10) {
-        this.playChipTone(this.noteFreq(roots[bar2]), "triangle", 0.14, 0.18, now);
-      }
-      if (b % 4 === 2) this.playHiHat(now, 0.018);
-      return;
-    }
-    if (track === "boss") {
-      const s2 = step % 64;
-      const bar2 = Math.floor(s2 / 16);
-      const b = s2 % 16;
-      const leads = [
-        ["E5", ".", "F5", "E5", "B4", ".", "E5", "G5", "F5", "E5", "D5", "E5", "C5", "B4", "A4", "."],
-        ["E5", "F5", "G5", "A5", "G5", "F5", "E5", ".", "D5", "E5", "F5", "G5", "F5", "E5", "D5", "C5"],
-        ["B4", ".", "D5", "F5", "E5", ".", "G#5", "A5", "B5", ".", "A5", "G5", "F5", "E5", "D5", "."],
-        ["E5", "E5", "B5", "E5", "A5", "E5", "G5", "E5", "F5", "E5", "D5", "C5", "B4", "A4", "G#4", "."]
-      ];
-      const roots = ["E2", "C2", "D2", "B1"];
-      const lead = leads[bar2][b];
-      if (lead !== ".") {
-        this.playChipTone(this.noteFreq(lead), "sawtooth", 0.11, 0.095, now);
-      }
-      const rootF = this.noteFreq(roots[bar2]);
-      if (rootF > 0) {
-        this.playChipTone(b % 2 === 1 ? rootF * 2 : rootF, "triangle", 0.19, 0.095, now);
-      }
-      if (b % 4 === 0 || b === 14) this.playDrumKick(now, 0.34);
-      if (b === 4 || b === 12) this.playChipSnare(now, 0.13);
-      if (b % 2 === 1) this.playHiHat(now, 0.04);
-      return;
-    }
-    const totalSteps = 128;
-    const s = step % totalSteps;
-    const bar = Math.floor(s / 16);
-    const beatStep = s % 16;
-    const melodyBars = [
-      ["F#5", ".", "C#5", "D5", "C#5", ".", "A4", ".", "F#5", ".", "E5", "D5", "C#5", ".", "B4", "A4"],
-      ["G#4", ".", "C#5", "B4", "A4", ".", "G#4", ".", "F#4", "G#4", "A4", "B4", "C#5", ".", "G#4", "."],
-      ["A4", ".", "C#5", "E5", "F#5", ".", "E5", "C#5", "A4", ".", "B4", "C#5", "B4", "A4", "F#4", "."],
-      ["B4", ".", "E5", "D5", "C#5", ".", "B4", ".", "C#5", "E5", "F#5", ".", "E5", "C#5", "B4", "."],
-      ["F#5", "F#5", "E5", "D5", "C#5", ".", "A4", "B4", "C#5", "D5", "C#5", "B4", "A4", ".", "F#4", "."],
-      ["G#5", "G#5", "F#5", "E#5", "C#5", ".", "G#4", "A4", "B4", "C#5", "B4", "A4", "G#4", ".", "C#5", "."],
-      ["A5", "A5", "G#5", "F#5", "E5", ".", "C#5", "E5", "F#5", "E5", "C#5", "B4", "A4", ".", "F#4", "A4"],
-      ["D5", ".", "E5", "F#5", "E5", ".", "D5", "C#5", "B4", "C#5", "D5", "E5", "F#5", ".", "G#5", "."]
-    ];
-    const chordArps = [
-      ["D4", "F#4", "A4", "C#5"],
-      ["C#4", "E#4", "G#4", "B4"],
-      ["F#4", "A4", "C#5", "E5"],
-      ["E4", "G#4", "B4", "C#5"],
-      ["D4", "F#4", "A4", "C#5"],
-      ["C#4", "E#4", "G#4", "B4"],
-      ["F#4", "A4", "C#5", "E5"],
-      ["B3", "D4", "F#4", "C#5"]
-    ];
-    const bassRoots = ["D2", "C#2", "F#2", "E2", "D2", "C#2", "F#2", "B2"];
-    const leadNote = melodyBars[bar][beatStep];
-    const arpNote = chordArps[bar][beatStep % 4];
-    const rootFreq = this.noteFreq(bassRoots[bar]);
-    if (leadNote !== ".") {
-      const f = this.noteFreq(leadNote);
-      if (f > 0) {
-        this.playChipTone(f, "sawtooth", 0.11, 0.105, now);
-      }
-    }
-    const arpFreq = this.noteFreq(arpNote);
-    if (arpFreq > 0) {
-      this.playChipTone(arpFreq, "triangle", 0.055, 0.085, now);
-    }
-    if (rootFreq > 0 && beatStep % 2 === 0) {
-      const bassFreq = beatStep % 4 === 2 ? rootFreq * 2 : rootFreq;
-      this.playChipTone(bassFreq, "triangle", 0.18, 0.11, now);
-    }
-    if (beatStep === 0 || beatStep === 6 || beatStep === 8 || beatStep === 14) {
-      this.playDrumKick(now, 0.28);
-    }
-    if (beatStep === 4 || beatStep === 12) {
-      this.playChipSnare(now, 0.11);
-    } else if (beatStep % 2 === 1) {
-      this.playHiHat(now, 0.032);
-    }
-  }
-  playChipTone(freq, type, vol, dur, startTime) {
-    if (!this.ctx || !this.musicGain || !Number.isFinite(freq) || freq <= 0) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, startTime);
-    gain.gain.setValueAtTime(1e-3, startTime);
-    gain.gain.linearRampToValueAtTime(vol, startTime + 6e-3);
-    gain.gain.setValueAtTime(vol * 0.85, startTime + dur * 0.55);
-    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + dur);
-    osc.connect(gain);
-    gain.connect(this.musicGain);
-    osc.start(startTime);
-    osc.stop(startTime + dur + 0.02);
-  }
-  getNoiseBuffer(dur) {
-    if (!this.ctx) return null;
-    const bufSize = Math.max(64, Math.floor(this.ctx.sampleRate * Math.max(0.02, dur)));
-    const cacheKey = `${this.ctx.sampleRate}_${bufSize}`;
-    let buffer = this.noiseBufferCache.get(cacheKey);
-    if (!buffer) {
-      buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      if (this.noiseBufferCache.size > 16) {
-        this.noiseBufferCache.clear();
-      }
-      this.noiseBufferCache.set(cacheKey, buffer);
-    }
-    return buffer;
-  }
-  playDrumKick(startTime, vol = 0.3) {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(155, startTime);
-    osc.frequency.exponentialRampToValueAtTime(42, startTime + 0.09);
-    gain.gain.setValueAtTime(vol, startTime);
-    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + 0.1);
-    osc.connect(gain);
-    gain.connect(this.musicGain);
-    osc.start(startTime);
-    osc.stop(startTime + 0.11);
-  }
-  playChipSnare(startTime, vol = 0.11) {
-    if (!this.ctx || !this.musicGain) return;
-    const buffer = this.getNoiseBuffer(0.09);
-    if (!buffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = 2100;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(vol, startTime);
-    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + 0.085);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    src.start(startTime);
-  }
-  playHiHat(startTime, vol = 0.035) {
-    if (!this.ctx || !this.musicGain) return;
-    const buffer = this.getNoiseBuffer(0.035);
-    if (!buffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.value = 6500;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(vol, startTime);
-    gain.gain.exponentialRampToValueAtTime(1e-3, startTime + 0.032);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    src.start(startTime);
-  }
-  playSfx(kind) {
-    const ctx = this.ensureContext(true);
-    if (!ctx || !this.sfxGain) return;
-    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const lastMs = this.lastSfxAt.get(kind) ?? -999;
-    if (kind !== "victory" && kind !== "defeat" && kind !== "notify" && nowMs - lastMs < 25) {
-      return;
-    }
-    this.lastSfxAt.set(kind, nowMs);
-    try {
-      const now = ctx.currentTime;
-      const tone = (f1, f2, dur, type = "sine", vol = 0.35, delay = 0) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(Math.max(20, f1), now + delay);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur);
-        gain.gain.setValueAtTime(Math.max(1e-3, vol), now + delay);
-        gain.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
-        osc.connect(gain);
-        gain.connect(this.sfxGain);
-        osc.start(now + delay);
-        osc.stop(now + delay + dur + 0.02);
-      };
-      const noise = (dur, vol = 0.25, highpass = 400, delay = 0) => {
-        const bufSize = Math.max(64, Math.floor(ctx.sampleRate * Math.max(0.02, dur)));
-        const cacheKey = `${ctx.sampleRate}_${bufSize}`;
-        let buffer = this.noiseBufferCache.get(cacheKey);
-        if (!buffer) {
-          buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let i = 0; i < bufSize; i++) {
-            data[i] = Math.random() * 2 - 1;
-          }
-          if (this.noiseBufferCache.size > 16) {
-            this.noiseBufferCache.clear();
-          }
-          this.noiseBufferCache.set(cacheKey, buffer);
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        const filter = ctx.createBiquadFilter();
-        filter.type = "bandpass";
-        filter.frequency.value = highpass;
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(Math.max(1e-3, vol), now + delay);
-        gain.gain.exponentialRampToValueAtTime(1e-3, now + delay + dur);
-        src.connect(filter);
-        filter.connect(gain);
-        gain.connect(this.sfxGain);
-        src.start(now + delay);
-      };
-      switch (kind) {
-        case "click":
-          tone(620, 820, 0.05, "triangle", 0.18);
-          break;
-        case "notify":
-          tone(880, 987.77, 0.075, "sine", 0.28, 0);
-          tone(1318.5, 1318.5, 0.14, "triangle", 0.3, 0.075);
-          break;
-        case "telegraph":
-          tone(340, 720, 0.16, "triangle", 0.3, 0);
-          tone(540, 960, 0.18, "sine", 0.24, 0.12);
-          break;
-        case "jump":
-          tone(220, 480, 0.12, "triangle", 0.22);
-          break;
-        case "dash":
-          noise(0.12, 0.24, 1200);
-          tone(380, 180, 0.1, "sine", 0.2);
-          break;
-        case "punch":
-          noise(0.08, 0.35, 650);
-          tone(170, 55, 0.09, "triangle", 0.45);
-          break;
-        case "heavy":
-          noise(0.16, 0.45, 350);
-          tone(140, 38, 0.18, "sawtooth", 0.5);
-          break;
-        case "crit":
-          noise(0.14, 0.4, 1800);
-          tone(760, 220, 0.16, "sawtooth", 0.45);
-          tone(1120, 440, 0.14, "square", 0.25, 0.03);
-          break;
-        case "block":
-          tone(880, 520, 0.08, "square", 0.24);
-          tone(1320, 960, 0.08, "triangle", 0.2, 0.02);
-          break;
-        case "fire":
-          noise(0.24, 0.32, 480);
-          tone(260, 95, 0.22, "sawtooth", 0.25);
-          break;
-        case "ice":
-          tone(1400, 2200, 0.12, "sine", 0.25);
-          tone(950, 1800, 0.15, "triangle", 0.2, 0.04);
-          break;
-        case "electric":
-          tone(900, 240, 0.11, "sawtooth", 0.28);
-          tone(1600, 420, 0.09, "square", 0.22, 0.03);
-          break;
-        case "slash":
-          noise(0.1, 0.3, 2400);
-          tone(680, 180, 0.11, "sawtooth", 0.25);
-          break;
-        case "explosion":
-          noise(0.38, 0.5, 180);
-          tone(110, 28, 0.35, "sawtooth", 0.5);
-          break;
-        case "teleport":
-          tone(320, 1280, 0.14, "sine", 0.26);
-          tone(1280, 420, 0.12, "triangle", 0.2, 0.06);
-          break;
-        case "heal":
-          tone(440, 660, 0.15, "sine", 0.22);
-          tone(660, 880, 0.18, "triangle", 0.22, 0.08);
-          break;
-        case "rage":
-          tone(130, 520, 0.35, "sawtooth", 0.38);
-          tone(260, 780, 0.35, "square", 0.25, 0.06);
-          noise(0.32, 0.3, 900);
-          break;
-        case "thunder":
-          noise(0.45, 0.5, 220);
-          tone(95, 32, 0.42, "sawtooth", 0.45);
-          break;
-        case "adapt":
-          tone(520, 1040, 0.18, "triangle", 0.32);
-          tone(780, 1560, 0.22, "sine", 0.3, 0.08);
-          break;
-        case "buy":
-          tone(587.33, 587.33, 0.08, "triangle", 0.25);
-          tone(880, 880, 0.16, "triangle", 0.28, 0.08);
-          break;
-        case "victory":
-          tone(523.25, 523.25, 0.12, "triangle", 0.3, 0);
-          tone(659.25, 659.25, 0.12, "triangle", 0.3, 0.12);
-          tone(783.99, 783.99, 0.14, "triangle", 0.32, 0.24);
-          tone(1046.5, 1046.5, 0.38, "triangle", 0.35, 0.38);
-          break;
-        case "defeat":
-          tone(392, 370, 0.18, "sawtooth", 0.25, 0);
-          tone(349.23, 311.13, 0.2, "sawtooth", 0.25, 0.18);
-          tone(293.66, 220, 0.4, "sawtooth", 0.28, 0.38);
-          break;
-        case "gacha_charge":
-          tone(330, 660, 0.2, "sine", 0.22, 0);
-          tone(494, 988, 0.24, "triangle", 0.2, 0.08);
-          noise(0.18, 0.14, 1800, 0.05);
-          break;
-        case "gacha_spin_tick":
-          tone(920, 1240, 0.03, "triangle", 0.14, 0);
-          break;
-        case "gacha_reveal_common":
-          tone(523.25, 659.25, 0.12, "triangle", 0.24, 0);
-          tone(783.99, 783.99, 0.18, "sine", 0.22, 0.08);
-          break;
-        case "gacha_reveal_rare":
-          tone(587.33, 587.33, 0.1, "triangle", 0.25, 0);
-          tone(739.99, 739.99, 0.12, "triangle", 0.26, 0.08);
-          tone(987.77, 1174.66, 0.24, "sine", 0.28, 0.16);
-          break;
-        case "gacha_reveal_epic":
-          tone(440, 440, 0.1, "sawtooth", 0.18, 0);
-          tone(554.37, 554.37, 0.11, "triangle", 0.26, 0.07);
-          tone(659.25, 659.25, 0.13, "triangle", 0.28, 0.14);
-          tone(880, 1318.5, 0.32, "sine", 0.3, 0.22);
-          noise(0.16, 0.16, 2200, 0.18);
-          break;
-        case "gacha_reveal_legendary":
-          noise(0.28, 0.24, 1200, 0);
-          tone(130.81, 65.41, 0.28, "triangle", 0.4, 0);
-          tone(523.25, 523.25, 0.12, "triangle", 0.28, 0.04);
-          tone(659.25, 659.25, 0.12, "triangle", 0.28, 0.13);
-          tone(783.99, 783.99, 0.14, "triangle", 0.3, 0.22);
-          tone(1046.5, 1046.5, 0.45, "sine", 0.34, 0.32);
-          tone(1318.5, 1567.98, 0.36, "triangle", 0.26, 0.42);
-          break;
-        case "gacha_snap_back":
-          noise(0.06, 0.34, 2400, 0);
-          tone(210, 75, 0.08, "square", 0.38, 0);
-          tone(880, 1760, 0.16, "triangle", 0.32, 0.04);
-          tone(1318.5, 1567.98, 0.22, "sine", 0.28, 0.08);
-          break;
-        case "gacha_row_lock":
-          tone(660, 880, 0.065, "triangle", 0.2, 0);
-          tone(987.77, 1174.66, 0.08, "sine", 0.18, 0.03);
-          break;
-        case "gacha_refund":
-          tone(1174.66, 1318.51, 0.07, "sine", 0.22, 0);
-          tone(1567.98, 1760, 0.14, "sine", 0.24, 0.07);
-          break;
-      }
-    } catch {
-    }
-  }
-};
-var soundEngine = new SoundEngine();
-
 // src/game/camera.ts
 var DynamicCamera = class {
   constructor() {
@@ -9162,7 +12313,26 @@ var InputManager = class {
 };
 
 // src/game/maps.ts
-var MAPS = [
+var MAP_SIZE_SCALE = 1.3;
+function scaleMapHorizontally(map, scale) {
+  return {
+    ...map,
+    worldWidth: Math.round(map.worldWidth * scale),
+    platforms: map.platforms.map((p) => ({
+      ...p,
+      x: Math.round(p.x * scale),
+      w: Math.round(p.w * scale),
+      ...p.moveRangeX !== void 0 ? { moveRangeX: Math.round(p.moveRangeX * scale) } : {}
+    })),
+    ...map.vines ? {
+      vines: map.vines.map((v) => ({
+        ...v,
+        anchorX: Math.round(v.anchorX * scale)
+      }))
+    } : {}
+  };
+}
+var RAW_MAPS = [
   {
     id: "city",
     name: "Th\xE0nh Ph\u1ED1 Neon",
@@ -9409,30 +12579,34 @@ var MAPS = [
     ]
   }
 ];
+var MAPS = RAW_MAPS.map((m) => scaleMapHorizontally(m, MAP_SIZE_SCALE));
 function getPlatformDynamicX(plat, time) {
   if (plat.kind === "moving" && plat.moveRangeX) {
     return plat.x + Math.sin(time * (plat.moveSpeed ?? 1.4) + (plat.movePhase ?? 0)) * plat.moveRangeX;
   }
   return plat.x;
 }
-var PRACTICE_MAP = {
-  id: "practice_arena",
-  name: "Ph\xF2ng T\u1EADp Combo",
-  subtitle: "S\xE2n ph\u1EB3ng tr\u1ED1ng ho\xE0n to\xE0n \xB7 Kh\xF4ng c\xF3 Platform \xB7 Luy\u1EC7n t\u1EADp c\xF9ng Dummy 4.000 HP.",
-  worldWidth: 2200,
-  worldHeight: 1e3,
-  groundY: 780,
-  gravityScale: 1,
-  frictionScale: 1,
-  skyTop: "#0B101D",
-  skyBottom: "#162038",
-  groundColor: "#1E293B",
-  groundTrim: "#38BDF8",
-  accentColor: "#38BDF8",
-  allowedWeathers: ["sunny"],
-  theme: "training",
-  platforms: []
-};
+var PRACTICE_MAP = scaleMapHorizontally(
+  {
+    id: "practice_arena",
+    name: "Ph\xF2ng T\u1EADp Combo",
+    subtitle: "S\xE2n ph\u1EB3ng tr\u1ED1ng ho\xE0n to\xE0n \xB7 Kh\xF4ng c\xF3 Platform \xB7 Luy\u1EC7n t\u1EADp c\xF9ng Dummy 4.000 HP.",
+    worldWidth: 2200,
+    worldHeight: 1e3,
+    groundY: 780,
+    gravityScale: 1,
+    frictionScale: 1,
+    skyTop: "#0B101D",
+    skyBottom: "#162038",
+    groundColor: "#1E293B",
+    groundTrim: "#38BDF8",
+    accentColor: "#38BDF8",
+    allowedWeathers: ["sunny"],
+    theme: "training",
+    platforms: []
+  },
+  MAP_SIZE_SCALE
+);
 function getMapById(id) {
   if (id === PRACTICE_MAP.id) return PRACTICE_MAP;
   return MAPS.find((m) => m.id === id) || MAPS[0];
@@ -9442,7 +12616,7 @@ function getMapById(id) {
 var COUNTER_GRAPH = {
   doraemon: [
     { targetId: "boomer", reason: "\xC1o Cho\xE0ng A L\xEA H\u1EA5p ph\u1EA3n bom v\xE0 m\u01B0a t\xEAn l\u1EEDa c\u1EF1c hi\u1EC7u qu\u1EA3." },
-    { targetId: "pyra", reason: "D\u1ECBch chuy\u1EC3n ra sau n\xE9 c\u1ED9t l\u1EEDa v\xE0 ph\u1EA3n c\u1EA7u l\u1EEDa t\u1EA7m xa." },
+    { targetId: "pyra", reason: "D\u1ECBch chuy\u1EC3n ra sau n\xE9 c\u1ED9t l\u1EEDa H\u1ECFa Tr\u1EE5 v\xE0 ph\u1EA3n c\u1EA7u l\u1EEDa t\u1EA7m xa c\u1EE7a Ace." },
     { targetId: "goat", reason: "C\xE1nh C\u1EEDa Th\u1EA7n K\u1EF3 & \u0110\u1EA1i B\xE1c H\u01A1i ng\u1EAFt nh\u1ECBp lao h\xFAc c\u1EE7a S\u01A1n D\u01B0\u01A1ng." }
   ],
   baoc: [
@@ -9466,9 +12640,9 @@ var COUNTER_GRAPH = {
     { targetId: "goat", reason: "Th\xEDch nghi nhanh \u0111\xF2n lao h\xFAc v\xE0 \u0111\xE0n d\xEA con \u0111a hit c\u1EE7a S\u01A1n D\u01B0\u01A1ng." }
   ],
   pyra: [
-    { targetId: "glacius", reason: "Thu\u1ED9c t\xEDnh L\u1EEDa \xE1p \u0111\u1EA3o ho\xE0n to\xE0n B\u0103ng Ng\u01B0ng c\u1EE7a Uraume v\xE0 l\xE0m tan v\xF9ng h\xE0n kh\xED." },
-    { targetId: "steve", reason: "C\u1EA7u L\u1EEDa & C\u1ED9t L\u1EEDa \u0111\xE1nh t\u1EEB tr\xEAn cao v\u01B0\u1EE3t qua th\xE1p 3 Block v\xE0 k\xEDch n\u1ED5 TNT." },
-    { targetId: "banana_guy", reason: "Nhi\u1EC7t h\u1ECFa \u0111\u1ED1t ch\xE1y v\u1ECF chu\u1ED1i v\xE0 xuy\xEAn qua l\u1EDBp ph\xF2ng ng\u1EF1 chu\u1ED1i xanh." }
+    { targetId: "glacius", reason: "Ace kh\u1EAFc ch\u1EBF ng\u01B0\u1EE3c b\u1EB1ng H\u1ECFa Tr\u1EE5 ph\xE1 block & thi\xEAu \u0111\u1ED1t, d\xF9 ph\u1EA3i n\xE9 \u0111\xF2n B\u0103ng Ng\u01B0ng c\u1EE7a Uraume." },
+    { targetId: "steve", reason: "H\u1ECFa Tr\u1EE5 \u0111\xE1nh th\u1EB3ng d\u01B0\u1EDBi ch\xE2n v\u01B0\u1EE3t qua th\xE1p Block v\xE0 k\xEDch n\u1ED5 TNT." },
+    { targetId: "banana_guy", reason: "Nhi\u1EC7t h\u1ECFa \u0111\u1ED1t ch\xE1y v\u1ECF chu\u1ED1i v\xE0 ph\xE1 block xuy\xEAn l\u1EDBp ph\xF2ng ng\u1EF1 chu\u1ED1i xanh." }
   ],
   glacius: [
     { targetId: "steve", reason: "B\u0103ng Ng\u01B0ng l\xE0m ch\u1EADm v\xE0 \u0110\xF3ng B\u0103ng c\u1EE9ng xuy\xEAn qua kh\u1EA3 n\u0103ng kh\xE1ng Cho\xE1ng c\u1EE7a Steve." },
@@ -9481,7 +12655,7 @@ var COUNTER_GRAPH = {
     { targetId: "chef_bun_bo", reason: "T\u1ED1c \u0111\u1ED9 ch\u1EDBp nho\xE1ng n\xE9 ch\u1EA3o bay v\xE0 gi\u1EADt \u0111i\u1EC7n qua d\u1EE5ng c\u1EE5 th\xE9p." }
   ],
   seraphina: [
-    { targetId: "pyra", reason: "Th\xE1nh \u0110\u1ECBa h\u1ED3i ph\u1EE5c li\xEAn t\u1EE5c v\xF4 hi\u1EC7u h\xF3a s\xE1t th\u01B0\u01A1ng thi\xEAu \u0111\u1ED1t." },
+    { targetId: "pyra", reason: "Th\xE1nh \u0110\u1ECBa h\u1ED3i ph\u1EE5c li\xEAn t\u1EE5c h\xF3a gi\u1EA3i thi\xEAu \u0111\u1ED1t c\u1EE7a Ace." },
     { targetId: "boomer", reason: "H\u1ED3i m\xE1u b\u1EC1n b\u1EC9 h\xF3a gi\u1EA3i l\u1ED1i \u0111\xE1nh r\u1EC9a m\xE1u t\u1EEB bom v\xE0 t\xEAn l\u1EEDa c\u1EE7a Kim Jong Un." },
     { targetId: "doraemon", reason: "\xC1nh S\xE1ng Ph\xE1n Quy\u1EBFt \u0111\xE1nh th\u1EB3ng t\u1EEB tr\xEAn cao, n\xE9 \xC1o Cho\xE0ng c\u1EADn chi\u1EBFn." }
   ],
@@ -9520,7 +12694,7 @@ var COUNTER_GRAPH = {
   ],
   gojo: [
     { targetId: "graviton", reason: "Th\u01B0\u01A1ng & H\xE1ch \xE1p \u0111\u1EA3o ho\xE0n to\xE0n tr\u01B0\u1EDDng tr\u1ECDng l\u1EF1c, H\u01B0 Th\u1EE9c T\u1EED nu\u1ED1t g\u1ECDn H\u1ED1 \u0110en." },
-    { targetId: "pyra", reason: "V\xF4 H\u1EA1 H\u1EA1n ch\u1EB7n \u0111\u1EE9ng thi\xEAu \u0111\u1ED1t v\xE0 H\u01B0 Th\u1EE9c T\u1EED qu\xE9t s\u1EA1ch c\u1EA7u l\u1EEDa." },
+    { targetId: "pyra", reason: "V\xF4 H\u1EA1 H\u1EA1n ch\u1EB7n \u0111\u1EE9ng thi\xEAu \u0111\u1ED1t v\xE0 H\u01B0 Th\u1EE9c T\u1EED qu\xE9t s\u1EA1ch c\u1EA7u l\u1EEDa c\u1EE7a Ace." },
     { targetId: "ninja", reason: "Th\u01B0\u01A1ng h\xFAt l\u1ED9 to\xE0n b\u1ED9 ph\xE2n th\xE2n t\xE0ng h\xECnh v\xE0 kh\xE9p g\xF3c \xE1m s\xE1t." }
   ],
   sukuna: [
@@ -9968,11 +13142,1322 @@ var ParticlePool = class {
   }
 };
 
+// src/game/finisherFx.ts
+var FINISHER_KINDS = [
+  "lightning_strike",
+  "confetti_burst",
+  "butterflies",
+  "magician_vanish",
+  "gold_fireworks",
+  "sakura_petals",
+  "void_rift",
+  "angelic_light"
+];
+function isFinisherKind(k) {
+  return !!k && FINISHER_KINDS.includes(k);
+}
+var LIGHTNING_FIRST_STRIKE = 0.28;
+var MAGICIAN_POOF_AT = 0.34;
+var FIREWORK_BURST_AT = 0.42;
+var VOID_RIFT_SWALLOW_AT = 1.48;
+var VOID_RIFT_PULL_START = 0.38;
+var ANGELIC_ASCEND_START = 0.42;
+var ANGELIC_VANISH_AT = 1.85;
+var SAKURA_GUST_AT = 0.2;
+function createFinisherFx(kind, x, y, victimIndex, primary, secondary) {
+  let duration = 2.4;
+  if (kind === "magician_vanish") duration = 2.6;
+  else if (kind === "butterflies") duration = 3.2;
+  else if (kind === "gold_fireworks") duration = 3.2;
+  else if (kind === "sakura_petals") duration = 3;
+  else if (kind === "void_rift") duration = 2.6;
+  else if (kind === "angelic_light") duration = 2.85;
+  return {
+    kind,
+    x,
+    y,
+    victimIndex,
+    t: 0,
+    duration,
+    seed: Math.floor(Math.random() * 1e5),
+    primary,
+    secondary,
+    struck: false
+  };
+}
+function isVictimHidden(fx, fighterIndex) {
+  if (!fx || fx.victimIndex !== fighterIndex) return false;
+  if (fx.kind === "magician_vanish") return fx.t >= MAGICIAN_POOF_AT;
+  if (fx.kind === "void_rift") return fx.t >= VOID_RIFT_SWALLOW_AT;
+  if (fx.kind === "angelic_light") return fx.t >= ANGELIC_VANISH_AT;
+  return false;
+}
+function getVictimTransform(fx, fighterIndex) {
+  if (!fx || fx.victimIndex !== fighterIndex) return null;
+  const t = fx.t;
+  if (fx.kind === "void_rift") {
+    if (t < VOID_RIFT_PULL_START || t >= VOID_RIFT_SWALLOW_AT) return null;
+    const p = clamp01((t - VOID_RIFT_PULL_START) / (VOID_RIFT_SWALLOW_AT - VOID_RIFT_PULL_START));
+    const easeIn = p * p * (1.2 - 0.2 * p);
+    const riftOffsetY = -88;
+    const wobble = Math.sin(t * 28) * (1 - p) * 6;
+    return {
+      dx: wobble,
+      dy: riftOffsetY * easeIn,
+      scale: Math.max(0.04, 1 - Math.pow(p, 1.35) * 0.96),
+      rotation: Math.pow(p, 1.25) * Math.PI * 2.8,
+      alpha: Math.max(0, 1 - Math.pow(p, 2.2)),
+      glowColor: "#C084FC",
+      glowAlpha: 0.45 * p
+    };
+  }
+  if (fx.kind === "angelic_light") {
+    if (t < ANGELIC_ASCEND_START || t >= ANGELIC_VANISH_AT) return null;
+    const p = clamp01((t - ANGELIC_ASCEND_START) / (ANGELIC_VANISH_AT - ANGELIC_ASCEND_START));
+    const easeUp = Math.pow(p, 1.45);
+    const sway = Math.sin(t * 4.5) * 7 * (1 - p * 0.5);
+    return {
+      dx: sway,
+      dy: -easeUp * 460,
+      scale: 1 - easeUp * 0.22,
+      rotation: Math.sin(t * 3.2) * 0.05,
+      alpha: p < 0.55 ? 1 : clamp01(1 - (p - 0.55) / 0.45),
+      glowColor: "#FEF9C3",
+      glowAlpha: 0.7 * clamp01(p * 1.4)
+    };
+  }
+  return null;
+}
+var rnd = (s) => {
+  const v = Math.sin(s * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+var clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
+function sparkle(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(r * 0.12, -r * 0.12, r, 0);
+  ctx.quadraticCurveTo(r * 0.12, r * 0.12, 0, r);
+  ctx.quadraticCurveTo(-r * 0.12, r * 0.12, -r, 0);
+  ctx.quadraticCurveTo(-r * 0.12, -r * 0.12, 0, -r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+var STRIKE_TIMES = [LIGHTNING_FIRST_STRIKE, 0.46, 0.62];
+function drawBolt(ctx, fx, strikeIdx, alpha) {
+  const topY = fx.y - 1100;
+  const segs = 11;
+  const pts = [];
+  const startX = fx.x + (rnd(fx.seed + strikeIdx * 17) - 0.5) * 220;
+  for (let i = 0; i <= segs; i++) {
+    const k = i / segs;
+    const baseX = startX + (fx.x - startX) * k;
+    const jitter = i === segs ? 0 : (rnd(fx.seed + strikeIdx * 101 + i * 7) - 0.5) * 120 * (1 - k * 0.55);
+    pts.push([baseX + jitter, topY + (fx.y - topY) * k]);
+  }
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const trace = () => {
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+  };
+  ctx.globalAlpha = alpha * 0.28;
+  ctx.strokeStyle = fx.secondary;
+  ctx.lineWidth = 34;
+  trace();
+  ctx.stroke();
+  ctx.globalAlpha = alpha * 0.7;
+  ctx.strokeStyle = fx.primary;
+  ctx.lineWidth = 13;
+  trace();
+  ctx.stroke();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineWidth = 4.5;
+  trace();
+  ctx.stroke();
+  ctx.lineWidth = 2.5;
+  for (let b = 0; b < 3; b++) {
+    const from = pts[3 + b * 2];
+    const dir = rnd(fx.seed + strikeIdx * 31 + b) > 0.5 ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(from[0], from[1]);
+    ctx.lineTo(from[0] + dir * (40 + rnd(fx.seed + b) * 50), from[1] + 50 + rnd(fx.seed + b * 3) * 40);
+    ctx.stroke();
+  }
+}
+function drawLightning(ctx, fx, quality) {
+  const t = fx.t;
+  const first = STRIKE_TIMES[0];
+  if (t < first + 0.05) {
+    const p = clamp01(t / first);
+    ctx.globalAlpha = 0.25 + 0.5 * p;
+    ctx.strokeStyle = fx.primary;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y, 70 - p * 22, 16 - p * 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < STRIKE_TIMES.length; i++) {
+    const dt = t - STRIKE_TIMES[i];
+    if (dt < 0 || dt > 0.13) continue;
+    drawBolt(ctx, fx, i, 1 - dt / 0.16);
+  }
+  if (t >= first) {
+    const a = t - first;
+    if (a < 0.4) {
+      ctx.globalAlpha = (1 - a / 0.4) * 0.8;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.ellipse(fx.x, fx.y, 40 + a * 160, 12 + a * 40, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const ring = a * 560;
+    ctx.globalAlpha = clamp01(1 - a / 0.9) * 0.9;
+    ctx.strokeStyle = fx.primary;
+    ctx.lineWidth = 5 * clamp01(1 - a / 0.9) + 1;
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y, ring, ring * 0.22, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    if (quality !== "potato" && a < 1.3) {
+      const n = quality === "low" ? 8 : 16;
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = clamp01(1 - a / 1.3);
+      for (let i = 0; i < n; i++) {
+        const ang = rnd(fx.seed + i * 5) * Math.PI * 2;
+        const sp = 120 + rnd(fx.seed + i * 9) * 260;
+        const d0 = sp * a;
+        const d1 = d0 + 14;
+        const lift = a * 140 - 300 * a * a;
+        ctx.beginPath();
+        ctx.moveTo(fx.x + Math.cos(ang) * d0, fx.y - 8 - lift + Math.sin(ang) * d0 * 0.2);
+        ctx.lineTo(fx.x + Math.cos(ang) * d1, fx.y - 8 - lift + Math.sin(ang) * d1 * 0.2);
+        ctx.stroke();
+      }
+    }
+    const scorch = clamp01(a / 0.2) * clamp01((fx.duration - t) / 0.9);
+    ctx.globalAlpha = scorch * 0.5;
+    ctx.fillStyle = "#05070D";
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y + 2, 54, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+var CONFETTI_COLORS = ["#F472B6", "#FACC15", "#38BDF8", "#4ADE80", "#F97316", "#C084FC"];
+function drawConfetti(ctx, fx, quality) {
+  const t = fx.t;
+  const count = quality === "potato" ? 24 : quality === "low" ? 38 : quality === "medium" ? 64 : 96;
+  const ox = fx.x;
+  const oy = fx.y - 46;
+  if (t < 0.35) {
+    const p = t / 0.35;
+    ctx.globalAlpha = (1 - p) * 0.85;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 6 * (1 - p) + 1;
+    ctx.beginPath();
+    ctx.arc(ox, oy, 12 + p * 90, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = fx.primary;
+    ctx.globalAlpha = (1 - p) * 0.9;
+    sparkle(ctx, ox, oy, 46 * (1 - p) + 10, p * 1.2);
+  }
+  const fade = clamp01((fx.duration - t) / 0.6);
+  for (let i = 0; i < count; i++) {
+    const s = fx.seed + i * 13.37;
+    const ang = -Math.PI / 2 + (rnd(s) - 0.5) * 2.5;
+    const speed = 260 + rnd(s + 1) * 560;
+    const vx = Math.cos(ang) * speed;
+    const vy = Math.sin(ang) * speed;
+    const drag = 1 - Math.min(0.8, t * 0.55);
+    const x = ox + vx * t * drag + Math.sin(t * 4 + i) * 10 * t;
+    const y = oy + vy * t * drag + 0.5 * 520 * t * t;
+    const spin = (rnd(s + 2) - 0.5) * 18;
+    const flip = Math.abs(Math.cos(t * (6 + rnd(s + 3) * 8) + i));
+    const w = 6 + rnd(s + 4) * 5;
+    const h = 3.5 + rnd(s + 5) * 3;
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(spin * t);
+    ctx.fillRect(-w / 2, -h / 2 * flip, w, h * flip);
+    ctx.restore();
+  }
+}
+var BUTTERFLY_COLORS = [
+  ["#F472B6", "#FBCFE8"],
+  ["#38BDF8", "#E0F2FE"],
+  ["#FACC15", "#FEF9C3"],
+  ["#C084FC", "#F3E8FF"],
+  ["#4ADE80", "#DCFCE7"]
+];
+function drawButterfly(ctx, x, y, size, flap, tilt, c1, c2) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  ctx.scale(size, size);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side * (0.2 + 0.8 * flap), 1);
+    ctx.fillStyle = c1;
+    ctx.beginPath();
+    ctx.ellipse(7, -5, 8.5, 6, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(5.5, 4.5, 5.5, 4, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = c2;
+    ctx.beginPath();
+    ctx.arc(8, -5, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(6, 4.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = "#1E1B2E";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 1.6, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#1E1B2E";
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(0, -5);
+  ctx.quadraticCurveTo(-3, -10, -5, -11);
+  ctx.moveTo(0, -5);
+  ctx.quadraticCurveTo(3, -10, 5, -11);
+  ctx.stroke();
+  ctx.restore();
+}
+function drawButterflies(ctx, fx, quality) {
+  const t = fx.t;
+  const count = quality === "potato" ? 7 : quality === "low" ? 10 : quality === "medium" ? 14 : 18;
+  const appear = clamp01(t / 0.35);
+  const fade = clamp01((fx.duration - t) / 0.8);
+  for (let i = 0; i < count; i++) {
+    const s = fx.seed + i * 19.7;
+    const phase = rnd(s) * Math.PI * 2;
+    const startX = fx.x + (rnd(s + 1) - 0.5) * 70;
+    const rise = 44 + rnd(s + 2) * 64;
+    const bx = startX + Math.sin(t * (1.3 + rnd(s + 3)) + phase) * (36 + rnd(s + 4) * 46) + (rnd(s + 5) - 0.5) * 90 * t;
+    const by = fx.y - 26 - t * rise + Math.sin(t * 2.4 + phase) * 15;
+    const flap = Math.abs(Math.sin(t * (9 + rnd(s + 6) * 5) + phase));
+    const tilt = Math.cos(t * 1.3 + phase) * 0.35;
+    const [c1, c2] = BUTTERFLY_COLORS[i % BUTTERFLY_COLORS.length];
+    ctx.globalAlpha = appear * fade;
+    drawButterfly(ctx, bx, by, 0.85 + rnd(s + 7) * 0.7, flap, tilt, c1, c2);
+  }
+  if (quality !== "potato") {
+    ctx.fillStyle = "#FFFFFF";
+    for (let i = 0; i < 8; i++) {
+      const s = fx.seed + i * 3.3;
+      const tw = Math.abs(Math.sin(t * 3 + i));
+      ctx.globalAlpha = tw * 0.7 * fade;
+      sparkle(ctx, fx.x + (rnd(s) - 0.5) * 140, fx.y - 20 - rnd(s + 1) * 110 - t * 20, 3 + tw * 3, t * 2 + i);
+    }
+  }
+}
+function drawTopHat(ctx, x, y, tilt) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  ctx.fillStyle = "#0B0B14";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 30, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(-19, -40, 38, 40);
+  ctx.beginPath();
+  ctx.ellipse(0, -40, 19, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#DC2626";
+  ctx.fillRect(-19, -13, 38, 7);
+  ctx.strokeStyle = "#27272A";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, -40, 19, 5.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+function drawMagician(ctx, fx, quality) {
+  const t = fx.t;
+  const poof = MAGICIAN_POOF_AT;
+  const fade = clamp01((fx.duration - t) / 0.7);
+  const circleAlpha = clamp01(t / 0.15) * clamp01((poof + 0.9 - t) / 0.5);
+  if (circleAlpha > 0) {
+    ctx.globalAlpha = circleAlpha * 0.9;
+    ctx.strokeStyle = fx.primary;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y, 62, 15, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y, 44, 10.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = fx.secondary;
+    for (let i = 0; i < 6; i++) {
+      const a2 = t * 2.4 + i * Math.PI / 3;
+      sparkle(ctx, fx.x + Math.cos(a2) * 53, fx.y + Math.sin(a2) * 12.5, 5, a2);
+    }
+  }
+  if (t < poof) return;
+  const a = t - poof;
+  if (a < 0.22) {
+    ctx.globalAlpha = (1 - a / 0.22) * 0.9;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y - 44, 54 + a * 200, 76 + a * 120, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const puffs = quality === "potato" ? 6 : 11;
+  for (let i = 0; i < puffs; i++) {
+    const s = fx.seed + i * 7.1;
+    const ang = rnd(s) * Math.PI * 2;
+    const dist = (20 + rnd(s + 1) * 52) * clamp01(a / 0.5);
+    const r = 18 + rnd(s + 2) * 20 + a * 46;
+    ctx.globalAlpha = clamp01(1 - a / 1.25) * 0.6;
+    ctx.fillStyle = i % 2 ? "#6B5B95" : "#9CA3AF";
+    ctx.beginPath();
+    ctx.arc(fx.x + Math.cos(ang) * dist, fx.y - 40 + Math.sin(ang) * dist * 0.7 - a * 34, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const cards = quality === "potato" ? 4 : 8;
+  for (let i = 0; i < cards; i++) {
+    const s = fx.seed + i * 11.9;
+    const ang = -Math.PI / 2 + (rnd(s) - 0.5) * 3;
+    const sp = 180 + rnd(s + 1) * 260;
+    const cx = fx.x + Math.cos(ang) * sp * a;
+    const cy = fx.y - 44 + Math.sin(ang) * sp * a + 0.5 * 420 * a * a;
+    const flip = Math.abs(Math.cos(a * (7 + rnd(s + 2) * 6) + i));
+    ctx.save();
+    ctx.globalAlpha = fade * clamp01(1.5 - a);
+    ctx.translate(cx, cy);
+    ctx.rotate((rnd(s + 3) - 0.5) * 9 * a);
+    ctx.scale(1, 0.25 + 0.75 * flip);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fillRect(-7, -10, 14, 20);
+    ctx.fillStyle = i % 2 ? "#DC2626" : "#111827";
+    ctx.fillRect(-4.5, -7, 9, 14);
+    ctx.restore();
+  }
+  if (a > 0.28) {
+    const h = clamp01((a - 0.28) / 0.35);
+    const hatY = fx.y - (1 - h * h) * 260;
+    const bounce = h >= 1 ? Math.sin((a - 0.63) * 14) * Math.max(0, 6 - (a - 0.63) * 9) : 0;
+    ctx.globalAlpha = fade;
+    drawTopHat(ctx, fx.x, hatY - Math.abs(bounce), (1 - h) * 0.5);
+  }
+  ctx.fillStyle = fx.secondary;
+  for (let i = 0; i < 9; i++) {
+    const s = fx.seed + i * 4.4;
+    const tw = Math.abs(Math.sin(a * 5 + i));
+    ctx.globalAlpha = tw * fade;
+    sparkle(ctx, fx.x + (rnd(s) - 0.5) * 120, fx.y - 20 - rnd(s + 1) * 100 - a * 40, 3 + tw * 4, a * 3 + i);
+  }
+}
+var FIREWORK_SPECS = [
+  { targetDx: -155, targetDy: -215, launchAt: 0.06, flightDur: 0.42, color: "#FDE047" },
+  { targetDx: 0, targetDy: -275, launchAt: 0, flightDur: 0.42, color: "#FACC15" },
+  { targetDx: 155, targetDy: -225, launchAt: 0.14, flightDur: 0.42, color: "#FB923C" }
+];
+function drawGoldFireworks(ctx, fx, quality) {
+  const t = fx.t;
+  const rays = quality === "potato" ? 14 : quality === "low" ? 20 : quality === "medium" ? 28 : 36;
+  const embersPerBurst = quality === "potato" ? 10 : quality === "low" ? 16 : 24;
+  const ox = fx.x;
+  const oy = fx.y - 36;
+  if (t < 0.35) {
+    const p = t / 0.35;
+    ctx.globalAlpha = (1 - p) * 0.75;
+    ctx.strokeStyle = "#FEF08A";
+    ctx.lineWidth = 4 * (1 - p) + 1;
+    ctx.beginPath();
+    ctx.ellipse(fx.x, fx.y - 2, 22 + p * 72, 6 + p * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let b = 0; b < FIREWORK_SPECS.length; b++) {
+    const spec = FIREWORK_SPECS[b];
+    const burstAt = spec.launchAt + spec.flightDur;
+    const tx = ox + spec.targetDx;
+    const ty = oy + spec.targetDy;
+    if (t >= spec.launchAt && t < burstAt) {
+      const p = clamp01((t - spec.launchAt) / spec.flightDur);
+      const ease = 1 - Math.pow(1 - p, 2);
+      const rx = ox + spec.targetDx * ease;
+      const ry = oy + spec.targetDy * ease;
+      const trailStart = Math.max(0, ease - 0.32);
+      const sx = ox + spec.targetDx * trailStart;
+      const sy = oy + spec.targetDy * trailStart;
+      const grad = ctx.createLinearGradient(sx, sy, rx, ry);
+      grad.addColorStop(0, "rgba(250,204,21,0)");
+      grad.addColorStop(0.65, "rgba(251,146,60,0.75)");
+      grad.addColorStop(1, "#FFFBEB");
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      sparkle(ctx, rx, ry, 10, t * 8 + b);
+      continue;
+    }
+    if (t < burstAt) continue;
+    const a = t - burstAt;
+    const life = fx.duration - burstAt;
+    const fade = clamp01((life - a) / 0.95);
+    if (a < 0.28) {
+      const fp = a / 0.28;
+      ctx.globalAlpha = (1 - fp) * 0.9;
+      const glow = ctx.createRadialGradient(tx, ty, 2, tx, ty, 44 + fp * 95);
+      glow.addColorStop(0, "#FFFFFF");
+      glow.addColorStop(0.35, spec.color);
+      glow.addColorStop(1, "rgba(250,204,21,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 44 + fp * 95, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < rays; i++) {
+      const s = fx.seed + b * 173 + i * 11.7;
+      const ang = i / rays * Math.PI * 2 + (rnd(s) - 0.5) * 0.14;
+      const speed = 135 + rnd(s + 1) * 145;
+      const drag = 1 - Math.exp(-a * 2.2);
+      const px = tx + Math.cos(ang) * speed * drag * 0.65;
+      const py = ty + Math.sin(ang) * speed * drag * 0.65 + 42 * a * a;
+      const prevA = Math.max(0, a - 0.08);
+      const prevDrag = 1 - Math.exp(-prevA * 2.2);
+      const ppx = tx + Math.cos(ang) * speed * prevDrag * 0.65;
+      const ppy = ty + Math.sin(ang) * speed * prevDrag * 0.65 + 42 * prevA * prevA;
+      const twinkle = 0.55 + 0.45 * Math.sin(a * 16 + i * 2.1);
+      ctx.globalAlpha = clamp01(1 - a / 1.45) * twinkle;
+      ctx.strokeStyle = i % 3 === 0 ? "#FFFFFF" : i % 2 === 0 ? spec.color : "#F59E0B";
+      ctx.lineWidth = i % 4 === 0 ? 3 : 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(ppx, ppy);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      if (quality !== "potato" && a < 1.15 && i % 3 === 0) {
+        ctx.fillStyle = "#FFFBEB";
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    for (let i = 0; i < embersPerBurst; i++) {
+      const s = fx.seed + b * 409 + i * 23.1;
+      const ang = rnd(s) * Math.PI * 2;
+      const r0 = 28 + rnd(s + 1) * 115;
+      const driftX = (rnd(s + 2) - 0.5) * 34;
+      const fallSpeed = 36 + rnd(s + 3) * 44;
+      const sway = Math.sin(a * (2.2 + rnd(s + 4) * 2.5) + i) * 14;
+      const ex = tx + Math.cos(ang) * r0 * clamp01(a / 0.45) + driftX * a + sway;
+      const ey = ty + Math.sin(ang) * r0 * 0.72 * clamp01(a / 0.45) + fallSpeed * a + 18 * a * a;
+      const clampedY = Math.min(fx.y - 3, ey);
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(a * (5 + rnd(s + 5) * 7) + i));
+      const sz = 2.2 + rnd(s + 6) * 2.8;
+      ctx.globalAlpha = fade * twinkle * clamp01((a - 0.12) / 0.3);
+      ctx.fillStyle = i % 3 === 0 ? "#FFFFFF" : i % 2 === 0 ? "#FDE047" : "#FB923C";
+      if (i % 4 === 0) {
+        sparkle(ctx, ex, clampedY, sz * 1.65, a * 2 + i);
+      } else {
+        ctx.beginPath();
+        ctx.arc(ex, clampedY, sz, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+function drawSakuraPetalShape(ctx, x, y, w, h, rot, flip, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(1, 0.32 + 0.68 * flip);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.6, 0);
+  ctx.bezierCurveTo(-w * 0.25, -h, w * 0.65, -h * 0.7, w * 0.7, 0);
+  ctx.lineTo(w * 0.35, 0);
+  ctx.lineTo(w * 0.7, h * 0.15);
+  ctx.bezierCurveTo(w * 0.55, h * 0.9, -w * 0.25, h, -w * 0.6, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+function drawSakuraWind(ctx, fx, quality) {
+  const t = fx.t;
+  const gustStart = SAKURA_GUST_AT;
+  const petalCount = quality === "potato" ? 26 : quality === "low" ? 42 : quality === "medium" ? 68 : 96;
+  const ribbonCount = quality === "potato" ? 4 : 7;
+  const fadeOut = clamp01((fx.duration - t) / 0.75);
+  const gustAlpha = clamp01(t / 0.25) * fadeOut;
+  if (gustAlpha > 0) {
+    for (let r = 0; r < ribbonCount; r++) {
+      const s = fx.seed + r * 53.7;
+      const baseY = fx.y - 18 - r * 30 - rnd(s) * 18;
+      const progress = clamp01((t - r * 0.09) / 1.45);
+      if (progress <= 0) continue;
+      const headX = fx.x - 440 + progress * 980;
+      const tailLen = 210 + rnd(s + 1) * 140;
+      const tailX = headX - tailLen;
+      const ribbonFade = Math.sin(progress * Math.PI);
+      ctx.save();
+      ctx.globalAlpha = gustAlpha * ribbonFade * (0.28 + r % 2 * 0.14);
+      const grad = ctx.createLinearGradient(tailX, baseY, headX, baseY);
+      grad.addColorStop(0, "rgba(255,241,242,0)");
+      grad.addColorStop(0.5, r % 2 === 0 ? "#FBCFE8" : "#FFFFFF");
+      grad.addColorStop(1, "rgba(244,114,182,0)");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = r % 2 === 0 ? 4.5 : 2.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      const segs = 12;
+      for (let i = 0; i <= segs; i++) {
+        const k = i / segs;
+        const px = tailX + tailLen * k;
+        const py = baseY + Math.sin(k * Math.PI * 2 + t * 5 + r) * (10 + r * 2.5) - k * 18;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  const colors = ["#F472B6", "#F9A8D4", "#FBCFE8", "#FCE7F3", "#FFFFFF"];
+  for (let i = 0; i < petalCount; i++) {
+    const s = fx.seed + i * 17.3;
+    const delay = rnd(s) * 0.95;
+    const localT = t - (gustStart * 0.4 + delay);
+    if (localT < 0) continue;
+    const windSpeed = 290 + rnd(s + 1) * 320;
+    const startX = fx.x - 360 - rnd(s + 2) * 140;
+    const startY = fx.y - 10 - rnd(s + 3) * 215;
+    const x = startX + windSpeed * localT;
+    const swirl = Math.sin(localT * (4.5 + rnd(s + 4) * 3.5) + i) * (20 + rnd(s + 5) * 18);
+    const lift = -localT * (18 + (rnd(s + 6) - 0.38) * 58);
+    const y = Math.min(fx.y + 4, startY + swirl + lift);
+    if (x > fx.x + 560) continue;
+    const appear = clamp01(localT / 0.16);
+    const distFade = clamp01((fx.x + 520 - x) / 170);
+    const rot = localT * (5 + rnd(s + 7) * 7) * (i % 2 === 0 ? 1 : -1);
+    const flip = Math.abs(Math.cos(localT * (6 + rnd(s + 8) * 6) + i));
+    const w = 8 + rnd(s + 9) * 8;
+    const h = 4.5 + rnd(s + 10) * 4.5;
+    ctx.globalAlpha = appear * distFade * fadeOut * 0.92;
+    drawSakuraPetalShape(ctx, x, y, w, h, rot, flip, colors[i % colors.length]);
+  }
+  if (t >= gustStart && t < gustStart + 0.9) {
+    const p = (t - gustStart) / 0.9;
+    ctx.globalAlpha = Math.sin(p * Math.PI) * 0.36;
+    const g = ctx.createRadialGradient(fx.x, fx.y - 52, 8, fx.x, fx.y - 52, 130 + p * 60);
+    g.addColorStop(0, "#FBCFE8");
+    g.addColorStop(1, "rgba(244,114,182,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(fx.x, fx.y - 52, 130 + p * 60, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+function drawVoidRift(ctx, fx, quality) {
+  const t = fx.t;
+  const cx = fx.x;
+  const cy = fx.y - 90;
+  const openIn = clamp01(t / 0.34);
+  const closeOut = t > VOID_RIFT_SWALLOW_AT + 0.1 ? clamp01(1 - (t - VOID_RIFT_SWALLOW_AT - 0.1) / 0.65) : 1;
+  const sizeMul = Math.sin(openIn * Math.PI * 0.5) * closeOut;
+  if (sizeMul <= 0.01) return;
+  const rx = 68 * sizeMul;
+  const ry = 108 * sizeMul;
+  ctx.globalAlpha = 0.72 * sizeMul;
+  const aura = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(20, ry * 1.45));
+  aura.addColorStop(0, "rgba(15, 3, 35, 0.95)");
+  aura.addColorStop(0.42, "rgba(109, 40, 217, 0.6)");
+  aura.addColorStop(0.75, "rgba(192, 132, 252, 0.22)");
+  aura.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(20, ry * 1.45), 0, Math.PI * 2);
+  ctx.fill();
+  const pts = 18;
+  const buildRiftPath = (scaleX, scaleY, jitterAmp) => {
+    ctx.beginPath();
+    for (let i = 0; i <= pts; i++) {
+      const ang = i / pts * Math.PI * 2;
+      const jag = 1 + Math.sin(ang * 5 + t * 11 + fx.seed) * jitterAmp + Math.cos(ang * 3 - t * 7) * (jitterAmp * 0.6);
+      const px = cx + Math.cos(ang) * scaleX * jag;
+      const py = cy + Math.sin(ang) * scaleY * jag;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.globalAlpha = 0.85 * sizeMul;
+  ctx.fillStyle = "#C084FC";
+  buildRiftPath(rx * 1.12, ry * 1.08, 0.14);
+  ctx.fill();
+  ctx.globalAlpha = 0.95 * sizeMul;
+  ctx.fillStyle = "#5B21B6";
+  buildRiftPath(rx * 0.94, ry * 0.94, 0.12);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#04020B";
+  buildRiftPath(rx * 0.72, ry * 0.78, 0.08);
+  ctx.fill();
+  ctx.restore();
+  const swirls = quality === "potato" ? 3 : 6;
+  ctx.strokeStyle = "#E9D5FF";
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  for (let i = 0; i < swirls; i++) {
+    const startAng = t * 6.5 + i * Math.PI * 2 / swirls;
+    ctx.globalAlpha = 0.65 * sizeMul;
+    ctx.beginPath();
+    for (let step = 0; step <= 10; step++) {
+      const k = step / 10;
+      const radX = (1.35 - k * 1.05) * rx;
+      const radY = (1.28 - k * 1.02) * ry;
+      const a = startAng + k * 1.35;
+      const px = cx + Math.cos(a) * radX;
+      const py = cy + Math.sin(a) * radY;
+      if (step === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  if (quality !== "potato") {
+    const motes = quality === "low" ? 10 : 20;
+    for (let i = 0; i < motes; i++) {
+      const s = fx.seed + i * 29.3;
+      const phase = (t * 1.85 + rnd(s)) % 1;
+      const inv = 1 - phase;
+      const ang = rnd(s + 1) * Math.PI * 2 + phase * 1.6;
+      const dist = 42 + inv * 175;
+      const px = cx + Math.cos(ang) * dist;
+      const py = cy + Math.sin(ang) * dist * 0.78;
+      ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.9 * sizeMul;
+      ctx.fillStyle = i % 2 === 0 ? "#E879F9" : "#38BDF8";
+      ctx.beginPath();
+      ctx.arc(px, py, 1.8 + phase * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (t < VOID_RIFT_SWALLOW_AT + 0.25) {
+    ctx.strokeStyle = "#F0ABFC";
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.78 * sizeMul;
+    const cracks = quality === "potato" ? 2 : 5;
+    for (let i = 0; i < cracks; i++) {
+      const ang = rnd(fx.seed + i * 19 + Math.floor(t * 14)) * Math.PI * 2;
+      const x0 = cx + Math.cos(ang) * rx * 0.95;
+      const y0 = cy + Math.sin(ang) * ry * 0.95;
+      const x1 = cx + Math.cos(ang + 0.14) * (rx * 1.42);
+      const y1 = cy + Math.sin(ang + 0.14) * (ry * 1.38);
+      const x2 = cx + Math.cos(ang - 0.1) * (rx * 1.72);
+      const y2 = cy + Math.sin(ang - 0.1) * (ry * 1.62);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+  if (t >= VOID_RIFT_SWALLOW_AT) {
+    const a = t - VOID_RIFT_SWALLOW_AT;
+    if (a < 0.65) {
+      const p = a / 0.65;
+      ctx.globalAlpha = (1 - p) * 0.95;
+      ctx.strokeStyle = "#F0ABFC";
+      ctx.lineWidth = 6 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18 + p * 145, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+}
+function drawAngelicLight(ctx, fx, quality) {
+  const t = fx.t;
+  const openIn = clamp01(t / 0.36);
+  const fadeOut = t > ANGELIC_VANISH_AT + 0.15 ? clamp01(1 - (t - ANGELIC_VANISH_AT - 0.15) / 0.85) : 1;
+  const intensity = openIn * fadeOut;
+  if (intensity <= 0.01) return;
+  const topY = fx.y - 1050;
+  const cx = fx.x;
+  const groundY = fx.y + 4;
+  const beamHalfW = (76 + Math.sin(t * 5) * 6) * (0.4 + 0.6 * openIn);
+  const portalGrad = ctx.createRadialGradient(cx, topY + 260, 20, cx, topY + 260, 320);
+  portalGrad.addColorStop(0, `rgba(255, 255, 255, ${0.85 * intensity})`);
+  portalGrad.addColorStop(0.45, `rgba(254, 240, 138, ${0.35 * intensity})`);
+  portalGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = portalGrad;
+  ctx.beginPath();
+  ctx.arc(cx, topY + 260, 320, 0, Math.PI * 2);
+  ctx.fill();
+  const colGrad = ctx.createLinearGradient(cx - beamHalfW, 0, cx + beamHalfW, 0);
+  colGrad.addColorStop(0, "rgba(254, 249, 195, 0)");
+  colGrad.addColorStop(0.2, `rgba(254, 240, 138, ${0.32 * intensity})`);
+  colGrad.addColorStop(0.5, `rgba(255, 255, 255, ${0.68 * intensity})`);
+  colGrad.addColorStop(0.8, `rgba(254, 240, 138, ${0.32 * intensity})`);
+  colGrad.addColorStop(1, "rgba(254, 249, 195, 0)");
+  ctx.fillStyle = colGrad;
+  ctx.beginPath();
+  ctx.moveTo(cx - beamHalfW * 0.62, topY);
+  ctx.lineTo(cx + beamHalfW * 0.62, topY);
+  ctx.lineTo(cx + beamHalfW * 1.48, groundY);
+  ctx.lineTo(cx - beamHalfW * 1.48, groundY);
+  ctx.closePath();
+  ctx.fill();
+  const rays = quality === "potato" ? 4 : 7;
+  ctx.save();
+  ctx.globalAlpha = 0.45 * intensity;
+  for (let i = 0; i < rays; i++) {
+    const spread = (i / (rays - 1) - 0.5) * 2;
+    const xTop = cx + spread * 46;
+    const xBot = cx + spread * 255;
+    const rayGrad = ctx.createLinearGradient(xTop, topY + 120, xBot, groundY);
+    rayGrad.addColorStop(0, "rgba(255,255,255,0.65)");
+    rayGrad.addColorStop(0.6, "rgba(254,240,138,0.22)");
+    rayGrad.addColorStop(1, "rgba(254,240,138,0)");
+    ctx.strokeStyle = rayGrad;
+    ctx.lineWidth = i % 2 === 0 ? 12 : 6;
+    ctx.beginPath();
+    ctx.moveTo(xTop, topY + 120);
+    ctx.lineTo(xBot, groundY);
+    ctx.stroke();
+  }
+  ctx.restore();
+  const steps = quality === "potato" ? 6 : 11;
+  for (let i = 0; i < steps; i++) {
+    const cycle = (i / steps + t * 0.42) % 1;
+    const sy = groundY - cycle * 640;
+    const stepW = beamHalfW * (1.28 - cycle * 0.55);
+    const stepAlpha = Math.sin(cycle * Math.PI) * 0.85 * intensity;
+    ctx.globalAlpha = stepAlpha;
+    ctx.strokeStyle = i % 2 === 0 ? "#FFFFFF" : "#FEF08A";
+    ctx.lineWidth = 4 - cycle * 1.6;
+    ctx.beginPath();
+    ctx.ellipse(cx, sy, stepW, 8 + (1 - cycle) * 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 0.9 * intensity;
+  const floorGlow = ctx.createRadialGradient(cx, groundY, 6, cx, groundY, beamHalfW * 1.7);
+  floorGlow.addColorStop(0, "#FFFFFF");
+  floorGlow.addColorStop(0.45, "rgba(254,240,138,0.65)");
+  floorGlow.addColorStop(1, "rgba(254,240,138,0)");
+  ctx.fillStyle = floorGlow;
+  ctx.beginPath();
+  ctx.ellipse(cx, groundY, beamHalfW * 1.7, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (quality !== "potato") {
+    const motes = quality === "low" ? 12 : 24;
+    for (let i = 0; i < motes; i++) {
+      const s = fx.seed + i * 31.7;
+      const cycle = (rnd(s) + t * (0.48 + rnd(s + 1) * 0.35)) % 1;
+      const mx = cx + (rnd(s + 2) - 0.5) * beamHalfW * 2.1 + Math.sin(t * 3.5 + i) * 10;
+      const my = groundY - cycle * 580;
+      ctx.globalAlpha = Math.sin(cycle * Math.PI) * intensity * 0.95;
+      ctx.fillStyle = i % 2 === 0 ? "#FFFFFF" : "#FEF08A";
+      if (i % 3 === 0) {
+        sparkle(ctx, mx, my, 4 + rnd(s + 3) * 5, t * 2.5 + i);
+      } else {
+        ctx.beginPath();
+        ctx.arc(mx, my, 2 + rnd(s + 3) * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+function drawFinisherFx(ctx, fx, quality) {
+  if (fx.t < 0 || fx.t > fx.duration) return;
+  ctx.save();
+  switch (fx.kind) {
+    case "lightning_strike":
+      drawLightning(ctx, fx, quality);
+      break;
+    case "confetti_burst":
+      drawConfetti(ctx, fx, quality);
+      break;
+    case "butterflies":
+      drawButterflies(ctx, fx, quality);
+      break;
+    case "magician_vanish":
+      drawMagician(ctx, fx, quality);
+      break;
+    case "gold_fireworks":
+      drawGoldFireworks(ctx, fx, quality);
+      break;
+    case "sakura_petals":
+      drawSakuraWind(ctx, fx, quality);
+      break;
+    case "void_rift":
+      drawVoidRift(ctx, fx, quality);
+      break;
+    case "angelic_light":
+      drawAngelicLight(ctx, fx, quality);
+      break;
+  }
+  ctx.restore();
+}
+
+// src/game/systems/collision.ts
+function getFighterHurtbox(f) {
+  const w = Math.max(24, f.width || 44);
+  const h = Math.max(40, f.height || 88);
+  return {
+    x: f.x - w * 0.5,
+    y: f.y - h,
+    w,
+    h
+  };
+}
+function getFighterPushbox(f) {
+  const w = Math.max(20, (f.width || 44) * 0.68);
+  const h = Math.max(36, (f.height || 88) * 0.85);
+  return {
+    x: f.x - w * 0.5,
+    y: f.y - h,
+    w,
+    h
+  };
+}
+function getFighterActiveHitbox(f) {
+  const hb = f.activeHitbox;
+  if (!hb || !hb.active) return null;
+  const cx = f.x + f.facing * hb.offsetX;
+  const cy = f.y + hb.offsetY;
+  return {
+    x: cx - hb.w * 0.5,
+    y: cy - hb.h * 0.5,
+    w: hb.w,
+    h: hb.h
+  };
+}
+function getProjectileBox(pr) {
+  const r = Math.max(4, pr.radius || 10);
+  return {
+    x: pr.x - r,
+    y: pr.y - r,
+    w: r * 2,
+    h: r * 2
+  };
+}
+function collectDebugHitboxes(fighters, projectiles) {
+  const entries = [];
+  for (const f of fighters) {
+    if (f.hp <= 0) continue;
+    const hurt = getFighterHurtbox(f);
+    entries.push({
+      kind: "hurtbox",
+      ...hurt,
+      color: f.invulnTimer > 0 ? "#94A3B8" : f.team === 0 ? "#22C55E" : "#38BDF8",
+      label: f.invulnTimer > 0 ? "INVULN" : f.isBlocking ? "BLOCK" : "HURT"
+    });
+    const push = getFighterPushbox(f);
+    entries.push({
+      kind: "pushbox",
+      ...push,
+      color: "#EAB308"
+    });
+    if (f.isBlocking || f.parryTimer > 0) {
+      entries.push({
+        kind: "shield",
+        x: f.x + f.facing * 12 - 14,
+        y: f.y - (f.height || 88) * 0.85,
+        w: 28,
+        h: (f.height || 88) * 0.72,
+        color: f.parryTimer > 0 ? "#FDE047" : "#60A5FA",
+        label: f.parryTimer > 0 ? "PARRY" : "GUARD"
+      });
+    }
+    const atk = getFighterActiveHitbox(f);
+    if (atk) {
+      entries.push({
+        kind: "hitbox",
+        ...atk,
+        color: "#EF4444",
+        label: f.activeHitbox?.isHeavy ? "HEAVY" : "HIT"
+      });
+    }
+  }
+  for (const pr of projectiles) {
+    if (!pr.active) continue;
+    const box = getProjectileBox(pr);
+    entries.push({
+      kind: "projectile",
+      ...box,
+      color: "#F43F5E",
+      label: "PROJ"
+    });
+  }
+  return entries;
+}
+
+// src/game/systems/renderDebug.ts
+function drawTrainingDebugOverlay(ctx, fighters, projectiles, groundY) {
+  const boxes = collectDebugHitboxes(fighters, projectiles);
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.font = '700 10px "JetBrains Mono", monospace';
+  ctx.textAlign = "center";
+  for (const box of boxes) {
+    if (box.kind === "pushbox") {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = box.color;
+      ctx.globalAlpha = 0.5;
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+      ctx.setLineDash([]);
+      continue;
+    }
+    ctx.globalAlpha = box.kind === "hitbox" ? 0.28 : box.kind === "projectile" ? 0.25 : 0.14;
+    ctx.fillStyle = box.color;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.globalAlpha = 0.92;
+    ctx.strokeStyle = box.color;
+    ctx.lineWidth = box.kind === "hitbox" ? 2.6 : 1.75;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    if (box.label) {
+      const labelX = box.x + box.w * 0.5;
+      const labelY = Math.max(16, box.y - 4);
+      ctx.fillStyle = "#090D14";
+      ctx.fillRect(labelX - 22, labelY - 10, 44, 12);
+      ctx.fillStyle = box.color;
+      ctx.fillText(box.label, labelX, labelY - 1);
+    }
+  }
+  for (const f of fighters) {
+    if (f.hp <= 0) continue;
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(f.x - 6, f.y);
+    ctx.lineTo(f.x + 6, f.y);
+    ctx.moveTo(f.x, f.y - 6);
+    ctx.lineTo(f.x, f.y + 6);
+    ctx.stroke();
+    if (Math.hypot(f.vx, f.vy) > 12) {
+      const scale = 0.12;
+      const tx = f.x + f.vx * scale;
+      const ty = f.y - 44 + f.vy * scale;
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y - 44);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.fillStyle = "#FACC15";
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!f.grounded && f.y < groundY) {
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "#38BDF8";
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(f.x, groundY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  ctx.restore();
+}
+
+// src/game/systems/renderEffects.ts
+var WeatherEffectRenderer = class {
+  constructor() {
+    this.drops = [];
+    this.initKey = null;
+    this.cachedFogKey = "";
+    this.cachedFogGrad = null;
+  }
+  resetCache() {
+    this.cachedFogKey = "";
+    this.cachedFogGrad = null;
+  }
+  ensureDrops(weather, w, h, quality) {
+    const key = `${weather}:${quality}`;
+    if (this.initKey === key && this.drops.length > 0) return;
+    this.initKey = key;
+    const density = quality === "low" || quality === "potato" ? 0 : quality === "medium" ? 0.5 : 1;
+    let count = 0;
+    if (weather === "rain" || weather === "thunderstorm") count = Math.round(130 * density);
+    else if (weather === "snow") count = Math.round(85 * density);
+    else if (weather === "blizzard") count = Math.round(145 * density);
+    else if (weather === "sandstorm") count = Math.round(125 * density);
+    else if (weather === "heatwave") count = Math.round(35 * density);
+    this.drops = Array.from({ length: count }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: 0,
+      vy: 0,
+      len: 8 + Math.random() * 14,
+      size: 2 + Math.random() * 3.5
+    }));
+  }
+  drawOverlay(ctx, w, h, time, weather, quality) {
+    if (quality === "potato" || quality === "low") return;
+    this.ensureDrops(weather, w, h, quality);
+    ctx.save();
+    if (weather === "fog") {
+      const fogKey = `${h}`;
+      if (this.cachedFogKey !== fogKey || !this.cachedFogGrad) {
+        const fogGrad = ctx.createLinearGradient(0, 0, 0, h);
+        fogGrad.addColorStop(0, "rgba(148, 163, 184, 0.25)");
+        fogGrad.addColorStop(1, "rgba(203, 213, 225, 0.45)");
+        this.cachedFogGrad = fogGrad;
+        this.cachedFogKey = fogKey;
+      }
+      ctx.fillStyle = this.cachedFogGrad;
+      ctx.fillRect(0, 0, w, h);
+    } else if (weather === "blizzard") {
+      ctx.fillStyle = "rgba(224, 242, 254, 0.24)";
+      ctx.fillRect(0, 0, w, h);
+    } else if (weather === "sandstorm") {
+      ctx.fillStyle = "rgba(217, 119, 6, 0.22)";
+      ctx.fillRect(0, 0, w, h);
+    } else if (weather === "heatwave") {
+      ctx.fillStyle = `rgba(249, 115, 22, ${0.08 + Math.sin(time * 5) * 0.03})`;
+      ctx.fillRect(0, 0, w, h);
+    } else if (weather === "thunderstorm") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
+      ctx.fillRect(0, 0, w, h);
+    }
+    for (const d of this.drops) {
+      if (weather === "rain" || weather === "thunderstorm") {
+        d.x -= 4.5;
+        d.y += 16;
+        if (d.y > h) {
+          d.y = -20;
+          d.x = Math.random() * (w + 120);
+        }
+        if (d.x < -20) d.x = w + 20;
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 4, d.y + d.len);
+        ctx.stroke();
+      } else if (weather === "snow") {
+        d.x += Math.sin(time * 2 + d.y * 0.02) * 0.9;
+        d.y += 2.2;
+        if (d.y > h) {
+          d.y = -10;
+          d.x = Math.random() * w;
+        }
+        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (weather === "blizzard") {
+        d.x -= 11;
+        d.y += 4.5;
+        if (d.x < -10) d.x = w + 10;
+        if (d.y > h) d.y = -10;
+        ctx.fillStyle = "rgba(241, 245, 249, 0.85)";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (weather === "sandstorm") {
+        d.x += 13;
+        d.y += Math.sin(time * 5 + d.x * 0.02) * 1.5;
+        if (d.x > w + 10) d.x = -10;
+        ctx.fillStyle = "rgba(251, 191, 36, 0.55)";
+        ctx.fillRect(d.x, d.y, d.size * 2.5, d.size * 0.8);
+      } else if (weather === "heatwave") {
+        d.y -= 1.8;
+        d.x += Math.sin(time * 3 + d.y * 0.05) * 0.7;
+        if (d.y < -10) {
+          d.y = h + 10;
+          d.x = Math.random() * w;
+        }
+        ctx.fillStyle = "rgba(251, 146, 60, 0.45)";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+};
+
+// src/game/systems/renderWorld.ts
+function drawWorldStageSystem(ctx, map, time, platformBrokenTimers = [], isPotato = false) {
+  ctx.fillStyle = map.groundColor;
+  ctx.fillRect(0, map.groundY, map.worldWidth, map.worldHeight - map.groundY + 400);
+  ctx.fillStyle = map.groundTrim;
+  ctx.fillRect(0, map.groundY, map.worldWidth, 7);
+  if (!isPotato) {
+    if (map.theme === "training") {
+      ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+      for (let gx = 100; gx < map.worldWidth; gx += 100) {
+        const isMajor = gx % 200 === 0;
+        ctx.fillRect(gx - 1, map.groundY + 7, 2, isMajor ? 18 : 10);
+      }
+    } else {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+      for (let gx = 80; gx < map.worldWidth; gx += 160) {
+        ctx.fillRect(gx, map.groundY + 14, 70, 5);
+      }
+    }
+  }
+  ctx.fillStyle = map.groundTrim;
+  ctx.fillRect(0, 120, 14, map.groundY - 120);
+  ctx.fillRect(map.worldWidth - 14, 120, 14, map.groundY - 120);
+  if (!isPotato && map.theme === "volcano") {
+    ctx.fillStyle = `rgba(249, 115, 22, ${0.35 + Math.sin(time * 4) * 0.12})`;
+    ctx.fillRect(0, map.groundY + 40, map.worldWidth, 24);
+  }
+  for (let i = 0; i < map.platforms.length; i++) {
+    const plat = map.platforms[i];
+    const platX = getPlatformDynamicX(plat, time);
+    const brokenLeft = platformBrokenTimers[i] || 0;
+    if (!isPotato && plat.kind === "moving" && plat.moveRangeX) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.32)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(plat.x - plat.moveRangeX, plat.y + plat.h * 0.5);
+      ctx.lineTo(plat.x + plat.w + plat.moveRangeX, plat.y + plat.h * 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if (brokenLeft > 0.05) {
+      const progress = Math.max(0, Math.min(1, 1 - brokenLeft / 10));
+      ctx.save();
+      ctx.strokeStyle = "rgba(232, 121, 249, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.strokeRect(platX, plat.y, plat.w, plat.h);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(148, 163, 184, 0.12)";
+      ctx.fillRect(platX, plat.y, plat.w * progress, plat.h);
+      if (!isPotato) {
+        ctx.fillStyle = "#E879F9";
+        ctx.font = '700 12px "JetBrains Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(`H\u1ED2I PH\u1EE4C ${brokenLeft.toFixed(1)}s`, platX + plat.w * 0.5, plat.y - 6);
+      }
+      ctx.restore();
+      continue;
+    }
+    if (!isPotato && plat.kind !== "moving") {
+      if (map.theme === "space" || map.theme === "city" || map.theme === "sky_temple" || map.theme === "cyber_rail") {
+        ctx.fillStyle = `${map.accentColor}26`;
+        ctx.fillRect(platX + 18, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
+        ctx.fillRect(platX + plat.w - 28, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
+      } else {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+        ctx.fillRect(platX + 22, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
+        ctx.fillRect(platX + plat.w - 36, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
+      }
+    }
+    ctx.fillStyle = plat.kind === "bounce" ? "#FEF08A" : plat.kind === "moving" ? "#0E7490" : plat.kind === "conveyor" ? "#31102F" : plat.isMetallic ? "#334155" : map.groundColor;
+    ctx.fillRect(platX, plat.y, plat.w, plat.h);
+    ctx.fillStyle = plat.kind === "bounce" ? "#FACC15" : plat.kind === "moving" ? "#22D3EE" : plat.kind === "conveyor" ? "#F97316" : map.groundTrim;
+    ctx.fillRect(platX, plat.y, plat.w, 6);
+    if (!isPotato) {
+      if (plat.kind === "bounce") {
+        const lift = Math.abs(Math.sin(time * 5.5)) * 5;
+        ctx.strokeStyle = "#FDE047";
+        ctx.lineWidth = 2.5;
+        for (let ax = platX + 26; ax < platX + plat.w - 16; ax += 36) {
+          ctx.beginPath();
+          ctx.moveTo(ax - 7, plat.y - 4 - lift);
+          ctx.lineTo(ax, plat.y - 11 - lift);
+          ctx.lineTo(ax + 7, plat.y - 4 - lift);
+          ctx.stroke();
+        }
+      } else if (plat.kind === "conveyor" && plat.conveyorSpeed) {
+        const dir = plat.conveyorSpeed >= 0 ? 1 : -1;
+        const shift = time * Math.abs(plat.conveyorSpeed) * 0.45 % 24 * dir;
+        ctx.strokeStyle = "#FB923C";
+        ctx.lineWidth = 2.4;
+        for (let bx = platX + 16; bx < platX + plat.w - 16; bx += 24) {
+          const cx = platX + ((bx - platX + shift) % Math.max(24, plat.w - 20) + Math.max(24, plat.w - 20)) % Math.max(24, plat.w - 20);
+          ctx.beginPath();
+          ctx.moveTo(cx - dir * 5, plat.y + 8);
+          ctx.lineTo(cx + dir * 4, plat.y + plat.h * 0.5 + 2);
+          ctx.lineTo(cx - dir * 5, plat.y + plat.h - 4);
+          ctx.stroke();
+        }
+      } else if (plat.kind === "moving") {
+        ctx.fillStyle = "rgba(34, 211, 238, 0.5)";
+        ctx.beginPath();
+        ctx.ellipse(platX + 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(platX + plat.w - 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = "rgba(0,0,0,0.6)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(platX, plat.y, plat.w, plat.h);
+    }
+  }
+}
+function drawVinesSystem(ctx, map, time, vineStates) {
+  const vines = map.vines;
+  if (!vines || vines.length === 0) return;
+  ctx.save();
+  for (let i = 0; i < vines.length; i++) {
+    const v = vines[i];
+    const angle = vineStates[i]?.angle ?? Math.sin(time * 1.3 + i * 1.4) * 0.08;
+    const tipX = v.anchorX + Math.sin(angle) * v.length;
+    const tipY = v.anchorY + Math.cos(angle) * v.length;
+    ctx.fillStyle = "#064E3B";
+    ctx.beginPath();
+    ctx.arc(v.anchorX, v.anchorY, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#15803D";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(v.anchorX, v.anchorY);
+    ctx.quadraticCurveTo(
+      (v.anchorX + tipX) * 0.5 - Math.sin(angle) * 14,
+      (v.anchorY + tipY) * 0.5,
+      tipX,
+      tipY
+    );
+    ctx.stroke();
+    ctx.strokeStyle = "#4ADE80";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    for (let l = 1; l <= 4; l++) {
+      const t = l / 5;
+      const lx = v.anchorX + (tipX - v.anchorX) * t;
+      const ly = v.anchorY + (tipY - v.anchorY) * t;
+      const side = l % 2 === 0 ? 1 : -1;
+      ctx.fillStyle = l % 2 === 0 ? "#22C55E" : "#16A34A";
+      ctx.beginPath();
+      ctx.ellipse(lx + side * 8, ly, 8, 4, side * 0.5 + angle, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(74, 222, 128, 0.25)";
+    ctx.strokeStyle = "#86EFAC";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // src/game/renderer.ts
 var GameRenderer = class {
   constructor() {
-    this.weatherDrops = [];
-    this.weatherInitFor = null;
+    this.weatherRenderer = new WeatherEffectRenderer();
     this.activeBeamFighters = [];
     this.cachedCtx = null;
     this.cachedSkyKey = "";
@@ -9983,30 +14468,8 @@ var GameRenderer = class {
     this.cachedShrineGrad = null;
     this.cachedPlanetKey = "";
     this.cachedPlanetGrad = null;
-    this.cachedFogKey = "";
-    this.cachedFogGrad = null;
   }
-  ensureWeatherDrops(weather, w, h, quality) {
-    const key = `${weather}:${quality}`;
-    if (this.weatherInitFor === key && this.weatherDrops.length > 0) return;
-    this.weatherInitFor = key;
-    const density = quality === "low" || quality === "potato" ? 0 : quality === "medium" ? 0.5 : 1;
-    let count = 0;
-    if (weather === "rain" || weather === "thunderstorm") count = Math.round(130 * density);
-    else if (weather === "snow") count = Math.round(85 * density);
-    else if (weather === "blizzard") count = Math.round(160 * density);
-    else if (weather === "sandstorm") count = Math.round(120 * density);
-    else if (weather === "heatwave") count = Math.round(35 * density);
-    this.weatherDrops = Array.from({ length: count }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vx: 0,
-      vy: 0,
-      len: 8 + Math.random() * 14,
-      size: 2 + Math.random() * 3.5
-    }));
-  }
-  renderBattle(ctx, viewportW, viewportH, time, map, camera, fighters, pool, zones, minions, weather, screenFlashAlpha, screenFlashColor, quality, p2Tag = "P2", platformBrokenTimers = [], vineStates = [], rageCutin = null, raidTelegraphs = [], raidPillars = [], raidMarkedTargetIndex = null) {
+  renderBattle(ctx, viewportW, viewportH, time, map, camera, fighters, pool, zones, minions, weather, screenFlashAlpha, screenFlashColor, quality, p2Tag = "P2", platformBrokenTimers = [], vineStates = [], rageCutin = null, raidTelegraphs = [], raidPillars = [], raidMarkedTargetIndex = null, finisherFx = null, showHitboxes = false) {
     if (viewportW <= 0 || viewportH <= 0 || !Number.isFinite(camera.zoom) || camera.zoom <= 0) {
       return;
     }
@@ -10020,7 +14483,7 @@ var GameRenderer = class {
       this.cachedVoidKey = "";
       this.cachedShrineKey = "";
       this.cachedPlanetKey = "";
-      this.cachedFogKey = "";
+      this.weatherRenderer.resetCache();
     }
     ctx.save();
     if (isPotato) {
@@ -10254,6 +14717,7 @@ var GameRenderer = class {
     let redSlotNum = 0;
     let blueSlotNum = 0;
     for (const f of fighters) {
+      if (finisherFx && isVictimHidden(finisherFx, f.index)) continue;
       let tag;
       if (isTeamMatch) {
         const slot = f.team === 0 ? ++redSlotNum : ++blueSlotNum;
@@ -10261,16 +14725,46 @@ var GameRenderer = class {
       } else {
         tag = f.playerName ? f.playerName.slice(0, 10) : f.index === 0 ? "P1" : p2Tag;
       }
-      this.drawFighter(
-        ctx,
-        f,
-        time,
-        tag,
-        isBotMode,
-        isMinimalFx,
-        raidMarkedTargetIndex === f.index,
-        isMedium
-      );
+      const victimTx = finisherFx ? getVictimTransform(finisherFx, f.index) : null;
+      if (victimTx) {
+        const pivotX = f.x;
+        const pivotY = f.y - f.height * 0.45;
+        ctx.save();
+        ctx.globalAlpha = victimTx.alpha;
+        ctx.translate(pivotX + victimTx.dx, pivotY + victimTx.dy);
+        ctx.rotate(victimTx.rotation);
+        ctx.scale(victimTx.scale, victimTx.scale);
+        ctx.translate(-pivotX, -pivotY);
+        this.drawFighter(
+          ctx,
+          f,
+          time,
+          tag,
+          isBotMode,
+          isMinimalFx,
+          raidMarkedTargetIndex === f.index,
+          isMedium
+        );
+        if (victimTx.glowColor && victimTx.glowAlpha && victimTx.glowAlpha > 0.02) {
+          ctx.globalAlpha = victimTx.glowAlpha * victimTx.alpha;
+          ctx.fillStyle = victimTx.glowColor;
+          ctx.beginPath();
+          ctx.ellipse(pivotX, pivotY, 36, 52, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        this.drawFighter(
+          ctx,
+          f,
+          time,
+          tag,
+          isBotMode,
+          isMinimalFx,
+          raidMarkedTargetIndex === f.index,
+          isMedium
+        );
+      }
     }
     for (const f of fighters) {
       if (f.strangeIllusionTimer > 0) {
@@ -10373,6 +14867,10 @@ var GameRenderer = class {
         ctx.fillText(t.text, t.x, t.y);
       }
       ctx.globalAlpha = 1;
+    }
+    if (finisherFx) drawFinisherFx(ctx, finisherFx, quality);
+    if (showHitboxes) {
+      drawTrainingDebugOverlay(ctx, fighters, pool.projectiles, map.groundY);
     }
     ctx.restore();
     this.drawWeatherOverlay(ctx, viewportW, viewportH, time, weather, quality);
@@ -10572,166 +15070,10 @@ var GameRenderer = class {
     ctx.restore();
   }
   drawWorldStage(ctx, map, time, platformBrokenTimers = [], isPotato = false) {
-    ctx.fillStyle = map.groundColor;
-    ctx.fillRect(0, map.groundY, map.worldWidth, map.worldHeight - map.groundY + 400);
-    ctx.fillStyle = map.groundTrim;
-    ctx.fillRect(0, map.groundY, map.worldWidth, 7);
-    if (!isPotato) {
-      if (map.theme === "training") {
-        ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
-        for (let gx = 100; gx < map.worldWidth; gx += 100) {
-          const isMajor = gx % 200 === 0;
-          ctx.fillRect(gx - 1, map.groundY + 7, 2, isMajor ? 18 : 10);
-        }
-      } else {
-        ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
-        for (let gx = 80; gx < map.worldWidth; gx += 160) {
-          ctx.fillRect(gx, map.groundY + 14, 70, 5);
-        }
-      }
-    }
-    ctx.fillStyle = map.groundTrim;
-    ctx.fillRect(0, 120, 14, map.groundY - 120);
-    ctx.fillRect(map.worldWidth - 14, 120, 14, map.groundY - 120);
-    if (!isPotato && map.theme === "volcano") {
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.35 + Math.sin(time * 4) * 0.12})`;
-      ctx.fillRect(0, map.groundY + 40, map.worldWidth, 24);
-    }
-    for (let i = 0; i < map.platforms.length; i++) {
-      const plat = map.platforms[i];
-      const platX = getPlatformDynamicX(plat, time);
-      const brokenLeft = platformBrokenTimers[i] || 0;
-      if (!isPotato && plat.kind === "moving" && plat.moveRangeX) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.32)";
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 8]);
-        ctx.beginPath();
-        ctx.moveTo(plat.x - plat.moveRangeX, plat.y + plat.h * 0.5);
-        ctx.lineTo(plat.x + plat.w + plat.moveRangeX, plat.y + plat.h * 0.5);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-      if (brokenLeft > 0) {
-        const progress = Math.max(0, Math.min(1, 1 - brokenLeft / 10));
-        ctx.save();
-        ctx.strokeStyle = "rgba(232, 121, 249, 0.45)";
-        ctx.lineWidth = 2;
-        ctx.setLineDash([7, 6]);
-        ctx.strokeRect(platX, plat.y, plat.w, plat.h);
-        ctx.setLineDash([]);
-        ctx.fillStyle = "rgba(148, 163, 184, 0.12)";
-        ctx.fillRect(platX, plat.y, plat.w * progress, plat.h);
-        if (!isPotato) {
-          ctx.fillStyle = "#E879F9";
-          ctx.font = '700 12px "JetBrains Mono", monospace';
-          ctx.textAlign = "center";
-          ctx.fillText(`H\u1ED2I PH\u1EE4C ${brokenLeft.toFixed(1)}s`, platX + plat.w * 0.5, plat.y - 6);
-        }
-        ctx.restore();
-        continue;
-      }
-      if (!isPotato && plat.kind !== "moving") {
-        if (map.theme === "space" || map.theme === "city" || map.theme === "sky_temple" || map.theme === "cyber_rail") {
-          ctx.fillStyle = `${map.accentColor}26`;
-          ctx.fillRect(platX + 18, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
-          ctx.fillRect(platX + plat.w - 28, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
-        } else {
-          ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
-          ctx.fillRect(platX + 22, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
-          ctx.fillRect(platX + plat.w - 36, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
-        }
-      }
-      ctx.fillStyle = plat.kind === "bounce" ? "#FEF08A" : plat.kind === "moving" ? "#0E7490" : plat.kind === "conveyor" ? "#31102F" : plat.isMetallic ? "#334155" : map.groundColor;
-      ctx.fillRect(platX, plat.y, plat.w, plat.h);
-      ctx.fillStyle = plat.kind === "bounce" ? "#FACC15" : plat.kind === "moving" ? "#22D3EE" : plat.kind === "conveyor" ? "#F97316" : map.groundTrim;
-      ctx.fillRect(platX, plat.y, plat.w, 6);
-      if (!isPotato) {
-        if (plat.kind === "bounce") {
-          const lift = Math.abs(Math.sin(time * 5.5)) * 5;
-          ctx.strokeStyle = "#FDE047";
-          ctx.lineWidth = 2.5;
-          for (let ax = platX + 26; ax < platX + plat.w - 16; ax += 36) {
-            ctx.beginPath();
-            ctx.moveTo(ax - 7, plat.y - 4 - lift);
-            ctx.lineTo(ax, plat.y - 11 - lift);
-            ctx.lineTo(ax + 7, plat.y - 4 - lift);
-            ctx.stroke();
-          }
-        } else if (plat.kind === "conveyor" && plat.conveyorSpeed) {
-          const dir = plat.conveyorSpeed >= 0 ? 1 : -1;
-          const shift = time * Math.abs(plat.conveyorSpeed) * 0.45 % 24 * dir;
-          ctx.strokeStyle = "#FB923C";
-          ctx.lineWidth = 2.4;
-          for (let bx = platX + 16; bx < platX + plat.w - 16; bx += 24) {
-            const cx = platX + ((bx - platX + shift) % Math.max(24, plat.w - 20) + Math.max(24, plat.w - 20)) % Math.max(24, plat.w - 20);
-            ctx.beginPath();
-            ctx.moveTo(cx - dir * 5, plat.y + 8);
-            ctx.lineTo(cx + dir * 4, plat.y + plat.h * 0.5 + 2);
-            ctx.lineTo(cx - dir * 5, plat.y + plat.h - 4);
-            ctx.stroke();
-          }
-        } else if (plat.kind === "moving") {
-          ctx.fillStyle = "rgba(34, 211, 238, 0.5)";
-          ctx.beginPath();
-          ctx.ellipse(platX + 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
-          ctx.ellipse(platX + plat.w - 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.strokeStyle = "rgba(0,0,0,0.6)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(platX, plat.y, plat.w, plat.h);
-      }
-    }
+    drawWorldStageSystem(ctx, map, time, platformBrokenTimers, isPotato);
   }
   drawVines(ctx, map, time, vineStates) {
-    const vines = map.vines;
-    if (!vines || vines.length === 0) return;
-    ctx.save();
-    for (let i = 0; i < vines.length; i++) {
-      const v = vines[i];
-      const angle = vineStates[i]?.angle ?? Math.sin(time * 1.3 + i * 1.4) * 0.08;
-      const tipX = v.anchorX + Math.sin(angle) * v.length;
-      const tipY = v.anchorY + Math.cos(angle) * v.length;
-      ctx.fillStyle = "#064E3B";
-      ctx.beginPath();
-      ctx.arc(v.anchorX, v.anchorY, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#15803D";
-      ctx.lineWidth = 6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(v.anchorX, v.anchorY);
-      ctx.quadraticCurveTo(
-        (v.anchorX + tipX) * 0.5 - Math.sin(angle) * 14,
-        (v.anchorY + tipY) * 0.5,
-        tipX,
-        tipY
-      );
-      ctx.stroke();
-      ctx.strokeStyle = "#4ADE80";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      for (let l = 1; l <= 4; l++) {
-        const t = l / 5;
-        const lx = v.anchorX + (tipX - v.anchorX) * t;
-        const ly = v.anchorY + (tipY - v.anchorY) * t;
-        const side = l % 2 === 0 ? 1 : -1;
-        ctx.fillStyle = l % 2 === 0 ? "#22C55E" : "#16A34A";
-        ctx.beginPath();
-        ctx.ellipse(lx + side * 8, ly, 8, 4, side * 0.5 + angle, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = "rgba(74, 222, 128, 0.25)";
-      ctx.strokeStyle = "#86EFAC";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
+    drawVinesSystem(ctx, map, time, vineStates);
   }
   drawGroundZone(ctx, z, time) {
     ctx.save();
@@ -11355,6 +15697,34 @@ var GameRenderer = class {
       ctx.fillStyle = "#FFFFFF";
       ctx.beginPath();
       ctx.ellipse(len * 0.12, 0, len * 0.65, pr.radius * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === "hakari_steel_ball") {
+      ctx.rotate(pr.angle || time * 20);
+      const r = pr.radius;
+      ctx.strokeStyle = "rgba(134, 239, 172, 0.72)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.stroke();
+      const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.12, 0, 0, r);
+      grad.addColorStop(0, "#F8FAFC");
+      grad.addColorStop(0.45, "#94A3B8");
+      grad.addColorStop(1, "#334155");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#0F172A";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#4ADE80";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.65, -0.7, 0.7);
+      ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.32, Math.max(1.5, r * 0.24), 0, Math.PI * 2);
       ctx.fill();
     } else if (pr.kind === "pan_boomerang") {
       ctx.rotate(time * 18);
@@ -12360,28 +16730,6 @@ var GameRenderer = class {
         bunchActive: f.bananaBunchActive,
         bunchDepleted: f.bananaBunchDepleted
       } : void 0;
-      const modelCosmetic = f.modelSwapId ? getCosmeticById(f.modelSwapId) : void 0;
-      if (modelCosmetic?.modelStyle && !isMinimalFx) {
-        ctx.save();
-        switch (modelCosmetic.modelStyle) {
-          case "golden_statue":
-            ctx.filter = "sepia(1) saturate(3.2) hue-rotate(8deg) brightness(1.08)";
-            break;
-          case "hologram_cyber":
-            ctx.filter = "hue-rotate(155deg) saturate(1.8) brightness(1.2)";
-            ctx.globalAlpha = 0.82;
-            break;
-          case "shadow_silhouette":
-            ctx.filter = "brightness(0.28) contrast(2.2) drop-shadow(0 0 6px #F43F5E)";
-            break;
-          case "spirit_jade":
-            ctx.filter = "hue-rotate(110deg) saturate(1.45) brightness(1.1)";
-            break;
-          case "retro_neon":
-            ctx.filter = "contrast(1.25) saturate(2.1) drop-shadow(0 0 5px #E879F9)";
-            break;
-        }
-      }
       this.drawCharacterRig(
         ctx,
         f.def.id,
@@ -12391,11 +16739,9 @@ var GameRenderer = class {
         f.isRageActive,
         f.team,
         bananaOpts,
-        f.skinDef?.useDefaultModel ? null : f.skinDef
+        f.skinDef?.useDefaultModel ? null : f.skinDef,
+        f.luffyGear4Timer > 0
       );
-      if (modelCosmetic?.modelStyle && !isMinimalFx) {
-        ctx.restore();
-      }
       if (f.def.id === "ryu") {
         if (f.ryuCombTimer > 0) {
           const combSwing = Math.sin(time * 16) * 8;
@@ -12448,6 +16794,313 @@ var GameRenderer = class {
             ctx.stroke();
           }
         }
+      }
+      if (f.def.id === "luffy") {
+        const g4 = f.luffyGear4Timer > 0;
+        const g5 = f.isRageActive;
+        if (g4 || g5) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 12) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 66 * pulse);
+          if (g5) {
+            auraGrad.addColorStop(0, "rgba(255, 255, 255, 0.42)");
+            auraGrad.addColorStop(0.55, "rgba(254, 240, 138, 0.24)");
+            auraGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+          } else {
+            auraGrad.addColorStop(0, "rgba(239, 68, 68, 0.34)");
+            auraGrad.addColorStop(0.6, "rgba(15, 23, 42, 0.25)");
+            auraGrad.addColorStop(1, "rgba(220, 38, 38, 0)");
+          }
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 66 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          if (g5) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+            for (let i = 0; i < 6; i++) {
+              const ang = i / 6 * Math.PI * 2 + time * 1.4;
+              const cx = Math.cos(ang) * 34;
+              const cy = -58 + Math.sin(ang) * 14;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 8.5 + i % 2 * 2.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            ctx.strokeStyle = "rgba(254, 202, 202, 0.72)";
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.arc(0, -48, 44 * pulse, -time * 5, -time * 5 + Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        }
+        if (f.luffyStretchTimer > 0) {
+          ctx.save();
+          ctx.scale(f.facing, 1);
+          const dx = f.luffyStretchTargetX - f.x;
+          const dy = f.luffyStretchTargetY - (f.y - 46);
+          ctx.strokeStyle = g5 ? "#F8FAFC" : g4 ? "#1E293B" : "#FDE6C4";
+          ctx.lineWidth = 10;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(8, -46);
+          ctx.lineTo(dx, dy);
+          ctx.stroke();
+          ctx.fillStyle = g5 ? "#FEF08A" : "#DC2626";
+          ctx.beginPath();
+          ctx.arc(dx, dy, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (f.luffyGatlingTimer > 0) {
+          ctx.save();
+          for (let i = 0; i < 4; i++) {
+            const ox = 28 + (Math.sin(time * 38 + i * 1.9) + 1) * 0.5 * 44;
+            const oy = -62 + i * 11 + Math.cos(time * 32 + i) * 4;
+            ctx.fillStyle = g5 ? "rgba(254, 240, 138, 0.8)" : "rgba(239, 68, 68, 0.78)";
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 16, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyBoltCatchTimer > 0) {
+          ctx.save();
+          if (f.luffyBoltCatchTimer > 0.5) {
+            const charge = 1 - Math.min(1, (f.luffyBoltCatchTimer - 0.5) / 1);
+            ctx.fillStyle = `rgba(51, 65, 85, ${0.45 + charge * 0.4})`;
+            ctx.beginPath();
+            ctx.ellipse(0, -180, 44 + charge * 18, 16 + charge * 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(254, 240, 138, ${0.3 + charge * 0.65})`;
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(0, -164);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + charge * 0.65})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, -76, 16 * (1 - charge * 0.4), 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (f.luffyBoltCatchTimer > 0.25) {
+            ctx.strokeStyle = "#FEF08A";
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(0, -320);
+            ctx.lineTo(-14, -210);
+            ctx.lineTo(12, -145);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.strokeStyle = "#FFFFFF";
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.fillStyle = "#FEF08A";
+            ctx.beginPath();
+            ctx.arc(0, -76, 18 + Math.sin(time * 40) * 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#FFFFFF";
+            ctx.beginPath();
+            ctx.arc(0, -76, 10 + Math.sin(time * 40) * 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const fade = Math.max(0, f.luffyBoltCatchTimer / 0.25);
+            ctx.fillStyle = `rgba(254, 240, 138, ${fade * 0.7})`;
+            ctx.beginPath();
+            ctx.arc(14, -56, 12 * fade, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyGiantPunchTimer > 0) {
+          ctx.save();
+          const tNorm = Math.min(1, f.luffyGiantPunchTimer / 0.44);
+          const fistX = 62 + (1 - tNorm) * 42;
+          ctx.fillStyle = g5 ? "#F8FAFC" : "#0F172A";
+          ctx.strokeStyle = "#FACC15";
+          ctx.lineWidth = 4;
+          ctx.fillRect(10, -68, fistX - 10, 36);
+          ctx.beginPath();
+          ctx.arc(fistX + 20, -50, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (f.def.id === "pyra") {
+        if (f.aceEnteiTimer > 0.42) {
+          ctx.save();
+          const charge = 1 - Math.min(1, (f.aceEnteiTimer - 0.42) / 0.73);
+          const r = 24 + charge * 46;
+          const orbY = -120 - charge * 10;
+          const grad = ctx.createRadialGradient(0, orbY, r * 0.15, 0, orbY, r * 1.35);
+          grad.addColorStop(0, "#FFFFFF");
+          grad.addColorStop(0.32, "#FEF08A");
+          grad.addColorStop(0.68, "#F97316");
+          grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, orbY, r * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(254, 240, 138, ${0.4 + Math.sin(time * 28) * 0.25})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, orbY, r * (0.95 + Math.sin(time * 22) * 0.06), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.aceBreathTimer > 0) {
+          ctx.save();
+          const reach = 210 + Math.sin(time * 36) * 20;
+          const grad = ctx.createLinearGradient(16, -54, reach, -54);
+          grad.addColorStop(0, "rgba(255, 255, 255, 0.92)");
+          grad.addColorStop(0.25, "rgba(253, 224, 71, 0.85)");
+          grad.addColorStop(0.7, "rgba(249, 115, 22, 0.58)");
+          grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(16, -60);
+          ctx.lineTo(reach, -96 + Math.sin(time * 28) * 8);
+          ctx.lineTo(reach, -12 + Math.cos(time * 28) * 8);
+          ctx.lineTo(16, -42);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        if (f.aceComboTimer > 0) {
+          ctx.save();
+          for (let i = 0; i < 3; i++) {
+            const ang = time * 26 + i * 2.1;
+            const px = 22 + Math.abs(Math.sin(ang)) * 34;
+            const py = -52 + Math.cos(ang * 1.3) * 18;
+            ctx.fillStyle = i % 2 === 0 ? "rgba(249, 115, 22, 0.72)" : "rgba(254, 240, 138, 0.65)";
+            ctx.beginPath();
+            ctx.arc(px, py, 11 + i % 2 * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+      if (f.def.id === "hakari") {
+        if (f.isRageActive) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 14) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 60 * pulse);
+          auraGrad.addColorStop(0, "rgba(134, 239, 172, 0.34)");
+          auraGrad.addColorStop(0.6, "rgba(74, 222, 128, 0.2)");
+          auraGrad.addColorStop(1, "rgba(74, 222, 128, 0)");
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 60 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          const hakariRingColor = f.skinDef && !f.skinDef.useDefaultModel ? f.skinDef.auraColor : "#86EFAC";
+          ctx.strokeStyle = hakariRingColor;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, -48, 46 * pulse, time * 4, time * 4 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (f.hakariPunchFxTimer > 0) {
+          const tNorm = Math.min(1, f.hakariPunchFxTimer / 0.28);
+          ctx.save();
+          ctx.fillStyle = `rgba(134, 239, 172, ${0.45 * tNorm})`;
+          ctx.strokeStyle = "#4ADE80";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(14, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 - 18 * tNorm);
+          ctx.lineTo(86 + (1 - tNorm) * 32, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 + 18 * tNorm);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = "#FFFFFF";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(16, -52);
+          ctx.lineTo(80 + (1 - tNorm) * 28, -52);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.hakariJackpotTimer > 0) {
+          ctx.save();
+          const jpPulse = 1 + Math.sin(time * 10) * 0.06;
+          ctx.strokeStyle = "#4ADE80";
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(0, -10, 40 * jpPulse, 11 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = "#DCFCE7";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, -76, 30 * jpPulse, 7 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (f.hakariShutterTimer > 0) {
+        const drawShutterDoor = (dx, w, h) => {
+          ctx.fillStyle = "rgba(148, 163, 184, 0.88)";
+          ctx.strokeStyle = "#4ADE80";
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 1.6;
+          for (let sy = -h + 10; sy < -6; sy += 9) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#86EFAC";
+          ctx.fillRect(dx - w / 2 + 2, -h + 3, w - 4, 4);
+        };
+        ctx.save();
+        drawShutterDoor(28, 12, 86);
+        drawShutterDoor(-28, 12, 86);
+        ctx.restore();
+      }
+      if (f.hakariClampTimer > 0) {
+        ctx.save();
+        ctx.scale(f.facing, 1);
+        const drawClampDoor = (dx, w, h) => {
+          ctx.fillStyle = "rgba(71, 85, 105, 0.92)";
+          ctx.strokeStyle = "#4ADE80";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = "#1E293B";
+          ctx.lineWidth = 1.8;
+          for (let sy = -h + 10; sy < -6; sy += 10) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#86EFAC";
+          ctx.fillRect(dx - w / 2 + 2, -h + 4, w - 4, 4);
+        };
+        if (f.hakariClampBehindDir === 1 || f.hakariClampBehindDir === -1) {
+          const dir = f.hakariClampBehindDir;
+          drawClampDoor(dir * 26, 12, 96);
+          drawClampDoor(dir * 42, 12, 96);
+        } else {
+          drawClampDoor(-22, 12, 90);
+          drawClampDoor(22, 12, 90);
+        }
+        ctx.restore();
       }
       if (f.reflectTimer > 0) {
         ctx.strokeStyle = "#EF4444";
@@ -12653,7 +17306,7 @@ var GameRenderer = class {
       ctx.font = '800 13px "Barlow Condensed", sans-serif';
       ctx.textAlign = "center";
       ctx.fillStyle = "#FACC15";
-      ctx.fillText("\u{1F3AF} M\u1EE4C TI\xCAU CH\u1EAEN \u0110\xD2N!", 0, 0);
+      ctx.fillText("M\u1EE4C TI\xCAU CH\u1EAEN \u0110\xD2N!", 0, 0);
       ctx.restore();
     }
     if (f.wallClingSide !== 0 && f.hp > 0) {
@@ -12938,7 +17591,7 @@ var GameRenderer = class {
     }
     ctx.restore();
   }
-  drawCharacterRig(ctx, charId, animState, animTime, hitFlash, isRage, playerIdx, bananaOpts, skinDef) {
+  drawCharacterRig(ctx, charId, animState, animTime, hitFlash, isRage, playerIdx, bananaOpts, skinDef, luffyGear4Active = false) {
     const t = animTime;
     const isRun = animState === "run";
     const isAtk = animState === "attack";
@@ -13239,18 +17892,54 @@ var GameRenderer = class {
         break;
       }
       case "pyra": {
-        drawLegs(ss || "#7F1D1D", "#450A0A");
-        drawTorso(32, 36, sp || "#DC2626");
-        drawHead(15, "#FB923C", -3);
-        ctx.fillStyle = isRage ? "#38BDF8" : sa || "#FEF08A";
+        const hatColor = sp || "#EA580C";
+        const brimColor = ss || "#9A3412";
+        const beadColor = sa || "#FDE047";
+        drawLegs("#0F172A", "#1E293B");
+        drawTorso(30, 34, "#E8B89A");
+        ctx.fillStyle = "#FACC15";
+        ctx.fillRect(-15, -31 + bob, 30, 5);
+        ctx.fillStyle = "#2563EB";
+        ctx.fillRect(-14, -29 + bob, 8, 9);
+        ctx.fillStyle = "#EF4444";
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath();
+          ctx.arc(i * 4.8, -56 + bob + Math.abs(i) * 0.9, 2.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (isRage) {
+          ctx.fillStyle = "rgba(249, 115, 22, 0.55)";
+          ctx.beginPath();
+          ctx.arc(0, -48 + bob, 24 + Math.sin(t * 18) * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawHead(14, "#E8B89A", -2);
+        ctx.fillStyle = "#9A3412";
+        ctx.fillRect(3, -64 + bob, 1.8, 1.8);
+        ctx.fillRect(7, -64 + bob, 1.8, 1.8);
+        ctx.fillStyle = brimColor;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-12, -76 + bob);
-        ctx.lineTo(-6, -96 + bob + Math.sin(t * 14) * 3);
-        ctx.lineTo(0, -82 + bob);
-        ctx.lineTo(7, -98 + bob + Math.cos(t * 14) * 3);
-        ctx.lineTo(13, -76 + bob);
+        ctx.ellipse(0, -76 + bob, 25, 5.5, -0.05, 0, Math.PI * 2);
         ctx.fill();
-        drawArm(sp || "#DC2626", sa || "#FACC15");
+        ctx.stroke();
+        ctx.fillStyle = hatColor;
+        ctx.beginPath();
+        ctx.roundRect(-12, -89 + bob, 24, 14, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = beadColor;
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath();
+          ctx.arc(i * 4.5, -79 + bob, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawArm("#E8B89A", isRage ? "#FDE047" : "#F97316");
+        ctx.fillStyle = isRage ? "#FEF08A" : "#FB923C";
+        ctx.beginPath();
+        ctx.arc(17 + armPunch, -46 + bob, isRage ? 10 : 7.5 + Math.sin(t * 20) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
       case "glacius": {
@@ -14286,6 +18975,133 @@ var GameRenderer = class {
         drawArm("#1E293B", "#EC4899");
         break;
       }
+      case "hakari": {
+        const isFever = sid === "skin_hakari_fever";
+        const isCrimson = sid === "skin_hakari_crimson";
+        const isJackpot = sid === "skin_hakari_jackpot";
+        const legColor = ss || "#0F172A";
+        const shoeColor = isJackpot ? "#FACC15" : isCrimson ? "#9F1239" : isFever ? "#5B21B6" : "#334155";
+        const jacketColor = sp || "#1E293B";
+        const shirtColor = isFever ? "#FCE7F3" : isCrimson ? "#18181B" : isJackpot ? "#FEF9C3" : "#F8FAFC";
+        const energyColor = isRage ? isJackpot ? "#FDE047" : sa || "#4ADE80" : sa || "#86EFAC";
+        const hairBase = isJackpot ? "#064E3B" : isCrimson ? "#450A0A" : isFever ? "#3B0764" : "#1E293B";
+        const hairTop = isJackpot ? "#FDE047" : isCrimson ? "#FB7185" : isFever ? "#F472B6" : "#FACC15";
+        const eyeGlow = isRage || isJackpot ? isJackpot ? "#4ADE80" : sa || "#4ADE80" : isFever ? "#E879F9" : isCrimson ? "#FACC15" : "#0F172A";
+        drawLegs(legColor, shoeColor);
+        drawTorso(35, 38, jacketColor);
+        ctx.fillStyle = shirtColor;
+        ctx.fillRect(-9, -62 + bob, 18, 25);
+        ctx.fillStyle = energyColor;
+        ctx.fillRect(-11, -63 + bob, 3, 26);
+        ctx.fillRect(8, -63 + bob, 3, 26);
+        if (isJackpot || isCrimson) {
+          ctx.fillStyle = "#FACC15";
+          ctx.fillRect(-16, -63 + bob, 32, 3);
+          ctx.beginPath();
+          ctx.arc(0, -49 + bob, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = isJackpot ? "#FACC15" : "#94A3B8";
+        ctx.fillRect(-16, -37 + bob, 32, 5);
+        ctx.fillStyle = isRage ? energyColor : isJackpot ? "#4ADE80" : "#E2E8F0";
+        ctx.fillRect(-4, -38 + bob, 8, 7);
+        drawHead(14, "#FDE6C4", -2);
+        ctx.fillStyle = hairBase;
+        ctx.fillRect(-13, -80 + bob, 25, 8);
+        ctx.fillStyle = hairTop;
+        ctx.strokeStyle = isJackpot ? "#4ADE80" : outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, -77 + bob);
+        ctx.lineTo(-17, -89 + bob);
+        ctx.lineTo(-7, -84 + bob);
+        ctx.lineTo(-3, -95 + bob);
+        ctx.lineTo(5, -86 + bob);
+        ctx.lineTo(13, -93 + bob);
+        ctx.lineTo(18, -81 + bob);
+        ctx.lineTo(12, -76 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = eyeGlow;
+        ctx.fillRect(4, -73 + bob, 5, 3);
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillRect(5, -66 + bob, 7, 2);
+        drawArm("#FDE6C4", energyColor);
+        break;
+      }
+      case "luffy": {
+        const isGear2 = sid === "skin_luffy_gear2";
+        const isGear3 = sid === "skin_luffy_gear3";
+        const isGear4Skin = sid === "skin_luffy_gear4" || luffyGear4Active;
+        const isGear5 = sid === "skin_luffy_gear5" || isRage;
+        const skinTone = isGear5 ? "#F8FAFC" : isGear2 ? "#FBCFE8" : "#FDE6C4";
+        const vestColor = isGear5 ? "#FFFFFF" : isGear4Skin ? "#7F1D1D" : sp || "#DC2626";
+        const shortsColor = isGear5 ? "#F1F5F9" : ss || "#1E3A8A";
+        const sashColor = isGear5 ? "#C084FC" : sa || "#FACC15";
+        const armColor = isGear4Skin || isGear3 ? "#18181B" : skinTone;
+        const fistTrim = isGear5 ? "#FEF08A" : isGear4Skin ? "#EF4444" : "#FACC15";
+        drawLegs(shortsColor, "#92400E");
+        drawTorso(isGear4Skin ? 40 : 34, 38, vestColor);
+        ctx.fillStyle = skinTone;
+        ctx.fillRect(-8, -62 + bob, 16, 25);
+        ctx.strokeStyle = isGear5 ? "#CBD5E1" : "#B91C1C";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -56 + bob);
+        ctx.lineTo(5, -46 + bob);
+        ctx.moveTo(5, -56 + bob);
+        ctx.lineTo(-5, -46 + bob);
+        ctx.stroke();
+        ctx.fillStyle = sashColor;
+        ctx.fillRect(-17, -38 + bob, 34, 6);
+        if (isGear5) {
+          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.beginPath();
+          ctx.arc(-18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(0, -68 + bob, 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawHead(14, skinTone, -2);
+        ctx.fillStyle = isGear5 ? "#FFFFFF" : "#0F172A";
+        ctx.beginPath();
+        ctx.arc(0, -78 + bob, 14, Math.PI, Math.PI * 2);
+        ctx.fill();
+        if (!isGear5) {
+          ctx.fillStyle = "#FACC15";
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, -82 + bob, 22, 5.5, -0.05, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, -83 + bob, 12, Math.PI, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#DC2626";
+          ctx.fillRect(-12, -85 + bob, 24, 3.5);
+        } else {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.beginPath();
+          ctx.moveTo(-14, -78 + bob);
+          ctx.lineTo(-18, -94 + bob);
+          ctx.lineTo(-6, -88 + bob);
+          ctx.lineTo(0, -98 + bob);
+          ctx.lineTo(8, -88 + bob);
+          ctx.lineTo(18, -93 + bob);
+          ctx.lineTo(14, -78 + bob);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = isGear5 ? "#EF4444" : "#0F172A";
+        ctx.fillRect(4, -73 + bob, 4.5, 3);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(3, -67 + bob, 8, 2.5);
+        drawArm(armColor, fistTrim);
+        break;
+      }
       case "boss_void_emperor": {
         drawLegs("#1E1B4B", "#090D14");
         ctx.fillStyle = isRage ? "#450A0A" : "#1E1B4B";
@@ -14487,88 +19303,7 @@ var GameRenderer = class {
     }
   }
   drawWeatherOverlay(ctx, w, h, time, weather, quality) {
-    if (quality === "potato" || quality === "low") return;
-    this.ensureWeatherDrops(weather, w, h, quality);
-    ctx.save();
-    if (weather === "fog") {
-      const fogKey = `${h}`;
-      if (this.cachedFogKey !== fogKey || !this.cachedFogGrad) {
-        const fogGrad = ctx.createLinearGradient(0, 0, 0, h);
-        fogGrad.addColorStop(0, "rgba(148, 163, 184, 0.25)");
-        fogGrad.addColorStop(1, "rgba(203, 213, 225, 0.45)");
-        this.cachedFogGrad = fogGrad;
-        this.cachedFogKey = fogKey;
-      }
-      ctx.fillStyle = this.cachedFogGrad;
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === "blizzard") {
-      ctx.fillStyle = "rgba(224, 242, 254, 0.24)";
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === "sandstorm") {
-      ctx.fillStyle = "rgba(217, 119, 6, 0.22)";
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === "heatwave") {
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.08 + Math.sin(time * 5) * 0.03})`;
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === "thunderstorm") {
-      ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
-      ctx.fillRect(0, 0, w, h);
-    }
-    for (const d of this.weatherDrops) {
-      if (weather === "rain" || weather === "thunderstorm") {
-        d.x -= 4.5;
-        d.y += 16;
-        if (d.y > h) {
-          d.y = -20;
-          d.x = Math.random() * (w + 120);
-        }
-        if (d.x < -20) d.x = w + 20;
-        ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x - 4, d.y + d.len);
-        ctx.stroke();
-      } else if (weather === "snow") {
-        d.x += Math.sin(time * 2 + d.y * 0.02) * 0.9;
-        d.y += 2.2;
-        if (d.y > h) {
-          d.y = -10;
-          d.x = Math.random() * w;
-        }
-        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (weather === "blizzard") {
-        d.x -= 11;
-        d.y += 4.5;
-        if (d.x < -10) d.x = w + 10;
-        if (d.y > h) d.y = -10;
-        ctx.fillStyle = "rgba(241, 245, 249, 0.85)";
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (weather === "sandstorm") {
-        d.x += 13;
-        d.y += Math.sin(time * 5 + d.x * 0.02) * 1.5;
-        if (d.x > w + 10) d.x = -10;
-        ctx.fillStyle = "rgba(251, 191, 36, 0.55)";
-        ctx.fillRect(d.x, d.y, d.size * 2.5, d.size * 0.8);
-      } else if (weather === "heatwave") {
-        d.y -= 1.8;
-        d.x += Math.sin(time * 3 + d.y * 0.05) * 0.7;
-        if (d.y < -10) {
-          d.y = h + 10;
-          d.x = Math.random() * w;
-        }
-        ctx.fillStyle = "rgba(251, 146, 60, 0.45)";
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size * 0.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
+    this.weatherRenderer.drawOverlay(ctx, w, h, time, weather, quality);
   }
   drawRageCutin(ctx, w, h, cutin) {
     const dur = Math.max(0.1, cutin.duration);
@@ -14865,15 +19600,20 @@ var GameRenderer = class {
         break;
       }
       case "pyra": {
-        for (let i = 0; i < 5; i++) {
-          const ry = 60 - i * 30;
-          const rw = 36 + i * 16 + Math.sin(p * 18 + i) * 8;
-          ctx.strokeStyle = i % 2 === 0 ? "#38BDF8" : "#FACC15";
-          ctx.lineWidth = 6;
-          ctx.beginPath();
-          ctx.ellipse(0, ry, rw, 14, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        const sunGrad = ctx.createRadialGradient(0, -10, 12, 0, -10, 92);
+        sunGrad.addColorStop(0, "#FFFFFF");
+        sunGrad.addColorStop(0.32, "#FEF08A");
+        sunGrad.addColorStop(0.68, "#F97316");
+        sunGrad.addColorStop(1, "rgba(220, 38, 38, 0)");
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(0, -10, 92 + Math.sin(p * 20) * 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#FEF08A";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 26, 68, 12, 0, 0, Math.PI * 2);
+        ctx.stroke();
         break;
       }
       case "glacius": {
@@ -15231,6 +19971,53 @@ var GameRenderer = class {
         ctx.fill();
         break;
       }
+      case "hakari": {
+        ctx.fillStyle = "rgba(74, 222, 128, 0.3)";
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        for (const sx of [-38, 38]) {
+          ctx.fillStyle = "#475569";
+          ctx.strokeStyle = "#86EFAC";
+          ctx.lineWidth = 4;
+          ctx.fillRect(sx - 18, -56, 36, 112);
+          ctx.strokeRect(sx - 18, -56, 36, 112);
+          ctx.strokeStyle = "#1E293B";
+          ctx.lineWidth = 3;
+          for (let sy = -42; sy <= 42; sy += 14) {
+            ctx.beginPath();
+            ctx.moveTo(sx - 15, sy);
+            ctx.lineTo(sx + 15, sy);
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = "#86EFAC";
+        ctx.font = '900 38px "Barlow Condensed", sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("777", 0, 2);
+        break;
+      }
+      case "luffy": {
+        ctx.fillStyle = "rgba(250, 204, 21, 0.28)";
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#FACC15";
+        ctx.strokeStyle = "#92400E";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 72, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 10, 42, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#DC2626";
+        ctx.fillRect(-42, 0, 84, 12);
+        break;
+      }
       case "boss_void_emperor": {
         ctx.fillStyle = "rgba(10, 4, 24, 0.78)";
         ctx.strokeStyle = "#C084FC";
@@ -15284,7 +20071,7 @@ var GameRenderer = class {
     ctx.textBaseline = "middle";
     ctx.font = `800 ${Math.round(14 * s)}px "JetBrains Mono", monospace`;
     ctx.fillStyle = cutin.accentColor;
-    ctx.fillText(`\u{1F525} ${cutin.charName.toUpperCase()} \u2014 K\xCDCH HO\u1EA0T N\u1ED8`, 0, -17 * s);
+    ctx.fillText(`${cutin.charName.toUpperCase()} \u2014 K\xCDCH HO\u1EA0T N\u1ED8`, 0, -17 * s);
     ctx.font = `italic 900 ${Math.round(30 * s)}px "Barlow Condensed", sans-serif`;
     ctx.lineWidth = 5;
     ctx.strokeStyle = "#020617";
@@ -15297,298 +20084,188 @@ var GameRenderer = class {
 };
 var portraitRenderer = new GameRenderer();
 
-// src/game/comboHighlight.ts
-var MAX_BUFFER_SECONDS = 8.5;
-var MAX_CLIP_DURATION = 5.6;
-var MAX_SAVED_CLIPS = 3;
-var ComboHighlightRecorder = class {
-  constructor() {
-    this.frames = [];
-    this.activeCombos = /* @__PURE__ */ new Map();
-    this.bestFallback = null;
-    this.clips = [];
-    this.clipSeq = 0;
-  }
-  resetBufferOnRoundStart() {
-    this.frames = [];
-    this.activeCombos.clear();
-  }
-  onHit(globalTime, attackerIndex, attackerCharId, attackerName, victimName, team, comboCount, damage, koScored, hadRage) {
-    const existing = this.activeCombos.get(attackerIndex);
-    if (existing && existing.endedAt === null) {
-      existing.lastHitTime = globalTime;
-      if (comboCount >= existing.peakHits) {
-        existing.peakHits = comboCount;
-        existing.peakTime = globalTime;
-      }
-      existing.totalDamage += damage;
-      existing.victimName = victimName;
-      if (koScored) existing.koScored = true;
-      if (hadRage) existing.hadRage = true;
-    } else {
-      const tracker = {
-        attackerIndex,
-        attackerCharId,
-        attackerName,
-        victimName,
-        team,
-        startTime: Math.max(0, globalTime - 0.85),
-        lastHitTime: globalTime,
-        peakTime: globalTime,
-        peakHits: Math.max(1, comboCount),
-        totalDamage: damage,
-        koScored,
-        hadRage,
-        endedAt: null
-      };
-      this.activeCombos.set(attackerIndex, tracker);
+// src/game/systems/input.ts
+function createEmptyInputState() {
+  return {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    attack: false,
+    skill1: false,
+    skill2: false,
+    skill3: false,
+    block: false,
+    dash: false,
+    rage: false,
+    doubleTapDashDir: 0,
+    justPressed: {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      attack: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
+      block: false,
+      dash: false,
+      rage: false
+    },
+    justReleased: {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      attack: false,
+      skill1: false,
+      skill2: false,
+      skill3: false,
+      block: false,
+      dash: false,
+      rage: false
+    },
+    holdDuration: {
+      up: 0,
+      down: 0,
+      left: 0,
+      right: 0,
+      attack: 0,
+      skill1: 0,
+      skill2: 0,
+      skill3: 0,
+      block: 0,
+      dash: 0,
+      rage: 0
     }
-    const fallbackScore = comboCount * 110 + damage * 0.65 + (koScored ? 340 : 0) + (hadRage ? 80 : 0);
-    const prevFallbackScore = this.bestFallback ? this.bestFallback.peakHits * 110 + this.bestFallback.totalDamage * 0.65 + (this.bestFallback.koScored ? 340 : 0) + (this.bestFallback.hadRage ? 80 : 0) : -1;
-    if (fallbackScore > prevFallbackScore) {
-      this.bestFallback = {
-        attackerIndex,
-        attackerCharId,
-        attackerName,
-        victimName,
-        team,
-        startTime: Math.max(0, globalTime - 1.3),
-        lastHitTime: globalTime,
-        peakTime: globalTime,
-        peakHits: Math.max(1, comboCount),
-        totalDamage: damage,
-        koScored,
-        hadRage,
-        endedAt: globalTime
-      };
-    }
-  }
-  markComboEnded(attackerIndex, globalTime) {
-    const tracker = this.activeCombos.get(attackerIndex);
-    if (tracker && tracker.endedAt === null) {
-      tracker.endedAt = globalTime;
-    }
-  }
-  flushActive(globalTime, mapId) {
-    for (const tracker of this.activeCombos.values()) {
-      if (tracker.endedAt === null) {
-        tracker.endedAt = globalTime;
-      }
-      this.tryCommitTracker(tracker, mapId, true);
-    }
-    this.activeCombos.clear();
-  }
-  recordFrame(frame, mapId) {
-    this.frames.push(frame);
-    const cutoff = frame.globalTime - MAX_BUFFER_SECONDS;
-    while (this.frames.length > 0 && this.frames[0].globalTime < cutoff) {
-      this.frames.shift();
-    }
-    for (const [idx, tracker] of this.activeCombos.entries()) {
-      const endTarget = (tracker.endedAt ?? tracker.lastHitTime) + 0.75;
-      if (tracker.endedAt !== null && frame.globalTime >= endTarget) {
-        this.tryCommitTracker(tracker, mapId, false);
-        this.activeCombos.delete(idx);
-      }
-    }
-  }
-  computeScore(t) {
-    return Math.round(
-      t.peakHits * 115 + t.totalDamage * 0.65 + (t.koScored ? 320 : 0) + (t.hadRage ? 80 : 0) + (t.peakHits >= 6 ? 120 : 0)
-    );
-  }
-  tryCommitTracker(tracker, mapId, force) {
-    const qualifies = tracker.peakHits >= 2 || tracker.koScored || tracker.totalDamage >= 160;
-    if (!qualifies && !force) return;
-    if (this.frames.length < 4) return;
-    const rawEnd = tracker.lastHitTime + 0.85;
-    const rawStart = Math.max(tracker.startTime, rawEnd - MAX_CLIP_DURATION);
-    const slice = this.frames.filter(
-      (f) => f.globalTime >= rawStart && f.globalTime <= rawEnd
-    );
-    if (slice.length < 4) return;
-    const score = this.computeScore(tracker);
-    const baseTime = slice[0].globalTime;
-    const normalizedFrames = slice.map((f) => ({
-      ...f,
-      t: Number((f.globalTime - baseTime).toFixed(3)),
-      fighters: f.fighters.map((fg) => ({ ...fg })),
-      projectiles: f.projectiles.map((pr) => ({ ...pr })),
-      zones: f.zones.map((z) => ({ ...z })),
-      minions: f.minions.map((m) => ({ ...m })),
-      events: f.events.map((e) => ({ ...e }))
-    }));
-    const duration = Math.max(
-      0.5,
-      normalizedFrames[normalizedFrames.length - 1].t
-    );
-    const peakRelativeTime = Math.max(
-      0.1,
-      Math.min(duration, tracker.peakTime - baseTime)
-    );
-    const clip = {
-      id: `clip_${++this.clipSeq}`,
-      title: `${tracker.attackerName} \xB7 ${tracker.peakHits} Hits`,
-      attackerIndex: tracker.attackerIndex,
-      attackerCharId: tracker.attackerCharId,
-      attackerName: tracker.attackerName,
-      victimName: tracker.victimName,
-      team: tracker.team,
-      peakHits: tracker.peakHits,
-      totalDamage: Math.round(tracker.totalDamage),
-      koScored: tracker.koScored,
-      hadRage: tracker.hadRage,
-      score,
-      mapId,
-      duration,
-      peakRelativeTime,
-      frames: normalizedFrames
-    };
-    const overlapIdx = this.clips.findIndex(
-      (c) => c.attackerIndex === clip.attackerIndex && Math.abs(c.totalDamage - clip.totalDamage) < 45 && c.peakHits <= clip.peakHits && Math.abs((c.frames[0]?.globalTime || 0) - baseTime) < 2.2
-    );
-    if (overlapIdx >= 0) {
-      if (clip.score > this.clips[overlapIdx].score) {
-        this.clips[overlapIdx] = clip;
-      }
-    } else {
-      this.clips.push(clip);
-    }
-    this.clips.sort((a, b) => b.score - a.score);
-    if (this.clips.length > MAX_SAVED_CLIPS) {
-      this.clips.length = MAX_SAVED_CLIPS;
-    }
-  }
-  finalize(globalTime, mapId) {
-    this.flushActive(globalTime, mapId);
-    if (this.clips.length === 0 && this.bestFallback && this.frames.length >= 4) {
-      this.tryCommitTracker(this.bestFallback, mapId, true);
-    }
-    this.clips.sort((a, b) => b.score - a.score);
-    return this.clips.map((c, idx) => ({
-      ...c,
-      title: idx === 0 ? `Best Combo \xB7 ${c.attackerName} (${c.peakHits} Hits)` : `Top #${idx + 1} \xB7 ${c.attackerName} (${c.peakHits} Hits)`
-    }));
-  }
-};
+  };
+}
+function extractInputFlags(state2) {
+  return {
+    up: Boolean(state2.up),
+    down: Boolean(state2.down),
+    left: Boolean(state2.left),
+    right: Boolean(state2.right),
+    attack: Boolean(state2.attack),
+    skill1: Boolean(state2.skill1),
+    skill2: Boolean(state2.skill2),
+    skill3: Boolean(state2.skill3),
+    block: Boolean(state2.block),
+    dash: Boolean(state2.dash),
+    rage: Boolean(state2.rage)
+  };
+}
 
-// src/game/ryuLogic.ts
-var RYU_CONSTANTS = {
-  HEAT_MIN: 0,
-  HEAT_MAX: 100,
-  GRANITE_BLAST_HEAT: 20,
-  APPETIZER_HEAT: 30,
-  NICE_POSE_HEAT_REDUCTION: 60,
-  NICE_POSE_ANIM_SEC: 1,
-  COMB_HAIR_ANIM_SEC: 2.25,
-  GRANITE_TAP_DAMAGE: 25,
-  GRANITE_TAP_COOLDOWN: 0.5,
-  GRANITE_HOLD_DAMAGE: 50,
-  GRANITE_HOLD_CHARGE_SEC: 1.1,
-  GRANITE_HOLD_COOLDOWN: 0.5,
-  UNSATISFIED_TOTAL_DAMAGE: 200,
-  UNSATISFIED_HIT_DAMAGES: [40, 40, 40, 80],
-  UNSATISFIED_ANIM_SEC: 1,
-  UNSATISFIED_STUN_SEC: 1,
-  UNSATISFIED_COOLDOWN: 10,
-  APPETIZER_BEAM_DAMAGE: 26,
-  APPETIZER_BEAM_COUNT: 3,
-  APPETIZER_ANIM_SEC: 0.9,
-  APPETIZER_COOLDOWN: 8,
-  RAGE_BEAM_DURATION_SEC: 3,
-  RAGE_BEAM_LOCK_SEC: 3,
-  RAGE_BEAM_DAMAGE_PER_SEC: 120
-};
-function clampRyuHeat(raw) {
-  if (!Number.isFinite(raw)) return 0;
-  return Math.max(RYU_CONSTANTS.HEAT_MIN, Math.min(RYU_CONSTANTS.HEAT_MAX, raw));
-}
-function getRyuSkillLocks(state) {
-  const isOverheatLocked = state.overheated || state.heat >= RYU_CONSTANTS.HEAT_MAX || state.combTimer > 0;
-  return [isOverheatLocked, false, isOverheatLocked];
-}
-function addRyuHeat(state, deltaHeat, options) {
-  const nextHeat = clampRyuHeat(state.heat + deltaHeat);
-  state.heat = nextHeat;
-  if (nextHeat >= RYU_CONSTANTS.HEAT_MAX) {
-    state.overheated = true;
-    if (options?.deferComb) {
-      state.pendingCombAfterRage = true;
-      return { triggeredOverheat: true, actionLockSec: 0 };
+// src/game/systems/ai.ts
+function computeTrainingDummyInput(behavior, dummy, player, time, prev) {
+  const next = createEmptyInputState();
+  const dx = player.x - dummy.x;
+  const dist = Math.abs(dx);
+  if (behavior === "stand_block") {
+    next.block = true;
+  } else if (behavior === "auto_jump") {
+    if (Math.floor(time * 1.4) % 2 === 0 && dummy.grounded) {
+      next.up = true;
     }
-    state.combTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
-    return { triggeredOverheat: true, actionLockSec: RYU_CONSTANTS.COMB_HAIR_ANIM_SEC };
+  } else if (behavior === "strafe") {
+    const dir = Math.sin(time * 1.8);
+    if (dir > 0.25) next.right = true;
+    else if (dir < -0.25) next.left = true;
+  } else if (behavior === "attack_spam") {
+    if (dist > 95) {
+      next.left = dx < 0;
+      next.right = dx > 0;
+    } else if (Math.sin(time * 11) > 0.35) {
+      next.attack = true;
+    }
   }
-  return { triggeredOverheat: false, actionLockSec: 0 };
+  for (const key of Object.keys(next.justPressed)) {
+    next.justPressed[key] = Boolean(next[key]) && !Boolean(prev[key]);
+  }
+  return next;
 }
-function triggerRyuNicePose(state, params) {
-  const heatBefore = state.heat;
-  if (params.grounded || params.jumpsUsed < 2) {
-    return { ok: false, actionLockSec: 0, heatBefore, heatAfter: heatBefore };
-  }
-  if (params.actionLockTimer > 0 || state.combTimer > 0 || state.nicePoseTimer > 0 || state.graniteCharging || state.unsatisfiedTimer > 0 || state.rageBeamTimer > 0) {
-    return { ok: false, actionLockSec: 0, heatBefore, heatAfter: heatBefore };
-  }
-  state.heat = clampRyuHeat(state.heat - RYU_CONSTANTS.NICE_POSE_HEAT_REDUCTION);
-  if (state.heat < RYU_CONSTANTS.HEAT_MAX) {
-    state.overheated = false;
-  }
-  state.nicePoseTimer = RYU_CONSTANTS.NICE_POSE_ANIM_SEC;
+
+// src/game/systems/effects.ts
+function resolveFinisherFromCosmetic(victoryEffectId, x, y, victimIndex) {
+  const cos = getCosmeticById(victoryEffectId ?? null);
+  const kind = cos?.victoryKind;
+  if (!cos || !isFinisherKind(kind)) return null;
   return {
-    ok: true,
-    actionLockSec: RYU_CONSTANTS.NICE_POSE_ANIM_SEC,
-    heatBefore,
-    heatAfter: state.heat
+    kind,
+    x,
+    y,
+    victimIndex,
+    primary: cos.primaryColor,
+    secondary: cos.secondaryColor
   };
 }
-function triggerRyuRage(state) {
-  state.rageBeamTimer = RYU_CONSTANTS.RAGE_BEAM_DURATION_SEC;
-  state.graniteCharging = false;
-  state.graniteHoldTimer = 0;
-  state.nicePoseTimer = 0;
-  state.unsatisfiedTimer = 0;
-  state.heat = RYU_CONSTANTS.HEAT_MAX;
-  state.overheated = true;
-  state.pendingCombAfterRage = true;
+function instantiateFinisherFx(payload) {
+  return createFinisherFx(
+    payload.kind,
+    payload.x,
+    payload.y,
+    payload.victimIndex,
+    payload.primary,
+    payload.secondary
+  );
+}
+function stepFinisherFx(fx, dt) {
+  if (!fx) return { active: null };
+  fx.t += dt;
+  let shake;
+  let flash;
+  let playHeavySfx = false;
+  let climaxFinisherKind;
+  if (!fx.struck) {
+    if (fx.kind === "lightning_strike" && fx.t >= LIGHTNING_FIRST_STRIKE) {
+      fx.struck = true;
+      shake = { intensity: 10, duration: 0.35 };
+      flash = { color: fx.primary, alpha: 0.7 };
+      playHeavySfx = true;
+      climaxFinisherKind = fx.kind;
+    } else if (fx.kind === "gold_fireworks" && fx.t >= FIREWORK_BURST_AT) {
+      fx.struck = true;
+      shake = { intensity: 6, duration: 0.25 };
+      flash = { color: "#FEF08A", alpha: 0.35 };
+      playHeavySfx = true;
+      climaxFinisherKind = fx.kind;
+    } else if (fx.kind === "sakura_petals" && fx.t >= SAKURA_GUST_AT) {
+      fx.struck = true;
+      shake = { intensity: 4, duration: 0.2 };
+      flash = { color: "#FBCFE8", alpha: 0.22 };
+      climaxFinisherKind = fx.kind;
+    } else if (fx.kind === "void_rift" && fx.t >= VOID_RIFT_PULL_START) {
+      fx.struck = true;
+      shake = { intensity: 9, duration: 0.4 };
+      flash = { color: "#C084FC", alpha: 0.42 };
+      playHeavySfx = true;
+      climaxFinisherKind = fx.kind;
+    } else if (fx.kind === "angelic_light" && fx.t >= ANGELIC_ASCEND_START) {
+      fx.struck = true;
+      shake = { intensity: 5, duration: 0.3 };
+      flash = { color: "#FEF9C3", alpha: 0.45 };
+      climaxFinisherKind = fx.kind;
+    }
+  }
   return {
-    rageAfter: 0,
-    heatAfter: RYU_CONSTANTS.HEAT_MAX,
-    beamDurationSec: RYU_CONSTANTS.RAGE_BEAM_DURATION_SEC,
-    actionLockSec: RYU_CONSTANTS.RAGE_BEAM_LOCK_SEC
+    active: fx.t > fx.duration ? null : fx,
+    shake,
+    flash,
+    playHeavySfx,
+    climaxFinisherKind
   };
 }
-function stepRyuTimers(state, dt) {
-  let startedCombAfterRage = false;
-  let finishedCombReset = false;
-  let finishedNicePose = false;
-  if (state.nicePoseTimer > 0) {
-    state.nicePoseTimer = Math.max(0, state.nicePoseTimer - dt);
-    if (state.nicePoseTimer <= 0) {
-      finishedNicePose = true;
-    }
-  }
-  if (state.unsatisfiedTimer > 0) {
-    state.unsatisfiedTimer = Math.max(0, state.unsatisfiedTimer - dt);
-  }
-  if (state.rageBeamTimer > 0) {
-    state.rageBeamTimer = Math.max(0, state.rageBeamTimer - dt);
-    if (state.rageBeamTimer <= 0 && state.pendingCombAfterRage) {
-      state.pendingCombAfterRage = false;
-      state.combTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
-      state.overheated = true;
-      state.heat = RYU_CONSTANTS.HEAT_MAX;
-      startedCombAfterRage = true;
-    }
-  }
-  if (state.combTimer > 0 && !startedCombAfterRage) {
-    state.combTimer = Math.max(0, state.combTimer - dt);
-    if (state.combTimer <= 0) {
-      state.heat = 0;
-      state.overheated = false;
-      finishedCombReset = true;
-    }
-  }
-  return { startedCombAfterRage, finishedCombReset, finishedNicePose };
+function toFinisherNetEvent(seq, payload) {
+  return {
+    seq,
+    kind: "finisher",
+    finisherKind: payload.kind,
+    x: payload.x,
+    y: payload.y,
+    victimIndex: payload.victimIndex,
+    primary: payload.primary,
+    secondary: payload.secondary
+  };
 }
 
 // src/game/weather.ts
@@ -15708,6 +20385,836 @@ function getElementWeatherMultiplier(element, weather, enabled) {
   return 1;
 }
 
+// src/game/systems/physics.ts
+function computeFighterMoveSpeed(f) {
+  let moveSpeed = f.baseSpeed;
+  if (f.slowTimer > 0) moveSpeed *= 0.58;
+  if (f.isRageActive) {
+    moveSpeed *= f.def.id === "gojo" ? 2 : f.def.id === "megumi" ? 1.1 : 1.15;
+  }
+  if ((f.luffyGear4Timer || 0) > 0) moveSpeed *= 1.35;
+  if (f.def.id === "goat" && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
+  if (f.def.id === "kensei" && f.hp > 0 && f.hp < f.maxHp * 0.4) moveSpeed *= 1.15;
+  if (f.chiliTimer > 0) moveSpeed *= 1.15;
+  if (f.milkCharge > 0) moveSpeed *= 0.72;
+  return moveSpeed;
+}
+function computeSlipFactor(weather, weatherEffectsEnabled) {
+  if (!weatherEffectsEnabled) return 1;
+  return WEATHER_CATALOG[weather]?.frictionMultiplier ?? 1;
+}
+function computeFighterGravity(charId, mapGravityScale, juggleHitsTaken) {
+  const baseGrav = charId === "graviton" ? 1280 : 1650;
+  const juggleGravBoost = 1 + Math.max(0, juggleHitsTaken) * 0.08;
+  return baseGrav * mapGravityScale * juggleGravBoost;
+}
+function computeAirWindForceX(weather, weatherEffectsEnabled) {
+  if (!weatherEffectsEnabled) return 0;
+  return (WEATHER_CATALOG[weather]?.windForceX ?? 0) * 0.35;
+}
+function canFighterAct(f) {
+  return f.hp > 0 && f.stunTimer <= 0 && f.freezeTimer <= 0 && f.timeStopTimer <= 0 && f.rootTimer <= 0;
+}
+function stepFighterPhysicsPrediction(f, flags, justPressedUp, dt, env) {
+  const result = {
+    jumped: false,
+    landedOnGroundOrPlatform: false,
+    bouncedOnPlatform: false,
+    detachedVine: false,
+    wallJumped: false,
+    onVine: false,
+    onWall: false
+  };
+  if (!Number.isFinite(dt) || dt <= 0) return result;
+  if (f.actionLockTimer > 0) f.actionLockTimer = Math.max(0, f.actionLockTimer - dt);
+  if (f.dashTimer > 0) f.dashTimer = Math.max(0, f.dashTimer - dt);
+  if (f.dropThroughTimer > 0) f.dropThroughTimer = Math.max(0, f.dropThroughTimer - dt);
+  if (f.vineCooldown > 0) f.vineCooldown = Math.max(0, f.vineCooldown - dt);
+  if (f.wallCooldown > 0) f.wallCooldown = Math.max(0, f.wallCooldown - dt);
+  if (f.slowTimer > 0) f.slowTimer = Math.max(0, f.slowTimer - dt);
+  if (f.chiliTimer > 0) f.chiliTimer = Math.max(0, f.chiliTimer - dt);
+  if (f.flyTimer > 0) f.flyTimer = Math.max(0, f.flyTimer - dt);
+  if (f.rollingTimer > 0) f.rollingTimer = Math.max(0, f.rollingTimer - dt);
+  if (f.hp <= 0 || f.stunTimer > 0 || f.freezeTimer > 0 || f.timeStopTimer > 0) {
+    if (f.hp > 0 && f.freezeTimer <= 0 && f.timeStopTimer <= 0) {
+      applySharedCollisionsAndGravity(f, dt, env, result);
+    }
+    return result;
+  }
+  if (flags.down && f.grounded && f.y < env.map.groundY - 4) {
+    f.dropThroughTimer = 0.22;
+    f.grounded = false;
+  }
+  f.isBlocking = flags.block && f.rootTimer <= 0 && f.actionLockTimer <= 0 && f.rollingTimer <= 0 && f.milkCharge === 0;
+  const canMove = f.actionLockTimer <= 0 && f.rootTimer <= 0 && f.rollingTimer <= 0 && !f.isBlocking && !f.activeBeam;
+  const moveSpeed = computeFighterMoveSpeed(f);
+  const slipFactor = computeSlipFactor(env.weather, env.weatherEffectsEnabled);
+  if (env.map.vines && env.map.vines.length > 0 && f.flyTimer <= 0 && f.attachedVineId) {
+    const vIdx = env.map.vines.findIndex((v) => v.id === f.attachedVineId);
+    const vine = vIdx >= 0 ? env.map.vines[vIdx] : void 0;
+    if (vine) {
+      let angle = env.vineStates?.[vIdx]?.angle ?? env.vineAngles?.[vIdx] ?? f.vineAngle ?? 0;
+      let angVel = env.vineStates?.[vIdx]?.angularVel ?? f.vineAngularVel ?? 0;
+      let pumpDir = 0;
+      if (flags.left) pumpDir -= 1;
+      if (flags.right) pumpDir += 1;
+      if (pumpDir !== 0) {
+        f.facing = pumpDir;
+        angVel += pumpDir * 3.8 * dt;
+      }
+      angVel += -18.5 / Math.max(0.5, vine.length / 180) * Math.sin(angle) * dt;
+      angVel *= Math.pow(0.86, dt);
+      angle = Math.max(-1.05, Math.min(1.05, angle + angVel * dt));
+      f.vineAngle = angle;
+      f.vineAngularVel = angVel;
+      f.x = Math.max(42, Math.min(env.map.worldWidth - 42, vine.anchorX + Math.sin(angle) * vine.length));
+      f.y = vine.anchorY + Math.cos(angle) * vine.length + 34;
+      f.vx = angVel * vine.length * Math.cos(angle);
+      f.vy = -angVel * vine.length * Math.sin(angle);
+      f.grounded = false;
+      f.jumpsUsed = 0;
+      if (justPressedUp || flags.down) {
+        const launchVx = angVel * vine.length * Math.cos(angle) * 1.15;
+        f.attachedVineId = null;
+        f.vineCooldown = 0.42;
+        f.vineAngle = 0;
+        f.vx = launchVx + (flags.left ? -220 : flags.right ? 220 : 0);
+        if (justPressedUp) {
+          f.vy = -f.jumpForce * 0.98;
+          f.jumpsUsed = 1;
+          result.jumped = true;
+        } else {
+          f.vy = 180;
+        }
+        result.detachedVine = true;
+      } else {
+        result.onVine = true;
+        return result;
+      }
+    } else {
+      f.attachedVineId = null;
+    }
+  }
+  if (f.wallClingSide !== 0) {
+    const side = f.wallClingSide;
+    const pressingAway = side === -1 && flags.right || side === 1 && flags.left;
+    if (f.grounded || f.attachedVineId || f.activeBeam || f.actionLockTimer > 0 || f.rollingTimer > 0 || f.isBlocking || f.rootTimer > 0) {
+      f.wallClingSide = 0;
+      f.wallClingDuration = 0;
+      f.wallCooldown = 0.25;
+    } else if (pressingAway) {
+      f.wallClingSide = 0;
+      f.wallClingDuration = 0;
+      f.wallCooldown = 0.28;
+      f.facing = -side;
+      f.vx = -side * (flags.up ? 340 : 140);
+      if (flags.up) {
+        f.vy = -f.jumpForce * 0.94;
+        f.jumpsUsed = 1;
+        result.wallJumped = true;
+        result.jumped = true;
+      }
+    } else {
+      f.x = side === -1 ? 42 : env.map.worldWidth - 42;
+      f.vx = 0;
+      f.facing = -side;
+      f.wallClingDuration += dt;
+      const drain = (0.14 + f.wallClingDuration * 0.055) * (flags.up ? 1.55 : 1) * dt;
+      f.wallStamina = Math.max(0, f.wallStamina - drain);
+      if (f.wallStamina <= 0) {
+        f.wallClingSide = 0;
+        f.wallClingDuration = 0;
+        f.wallCooldown = 1.45;
+        f.vx = -side * 125;
+        f.vy = 160;
+      } else {
+        const fatigueFactor = Math.max(0, 1 - f.wallStamina);
+        if (flags.up) {
+          f.vy = -Math.max(95, 235 - fatigueFactor * 125);
+        } else if (flags.down) {
+          f.vy = 310;
+        } else {
+          f.vy = 26 + fatigueFactor * fatigueFactor * 220;
+        }
+        f.y = Math.max(90, f.y + f.vy * dt);
+        if (f.y >= env.map.groundY) {
+          f.y = env.map.groundY;
+          f.vy = 0;
+          f.grounded = true;
+          f.wallClingSide = 0;
+          f.wallClingDuration = 0;
+          result.landedOnGroundOrPlatform = true;
+        } else {
+          f.grounded = false;
+          result.onWall = true;
+          return result;
+        }
+      }
+    }
+  }
+  if (canMove) {
+    let dir = 0;
+    if (flags.left) dir -= 1;
+    if (flags.right) dir += 1;
+    if (dir !== 0) {
+      f.facing = dir;
+      const accel = f.grounded ? 14 * slipFactor : 8;
+      f.vx += (dir * moveSpeed - f.vx) * Math.min(1, accel * dt);
+    } else {
+      const decel = f.grounded ? 16 * slipFactor : 3;
+      f.vx += (0 - f.vx) * Math.min(1, decel * dt);
+    }
+    if (f.flyTimer > 0) {
+      const flySpeed = moveSpeed * 0.92;
+      let flyVy = 0;
+      if (flags.up) flyVy -= flySpeed;
+      if (flags.down) flyVy += flySpeed;
+      f.vy += (flyVy - f.vy) * Math.min(1, 10 * dt);
+      f.grounded = false;
+    } else if (justPressedUp && f.jumpsUsed < 2) {
+      f.vy = -f.jumpForce;
+      f.grounded = false;
+      f.jumpsUsed += 1;
+      result.jumped = true;
+    }
+  } else if (f.rollingTimer <= 0 && f.dashTimer <= 0) {
+    const damp = f.grounded ? 14 : 5;
+    f.vx += (0 - f.vx) * Math.min(1, damp * dt);
+  }
+  applySharedCollisionsAndGravity(f, dt, env, result);
+  return result;
+}
+function applySharedCollisionsAndGravity(f, dt, env, result) {
+  const grav = computeFighterGravity(f.def.id, env.map.gravityScale, f.juggleHitsTaken);
+  if (f.flyTimer <= 0) {
+    f.vy += grav * dt;
+  }
+  if (!f.grounded && env.weatherEffectsEnabled && f.flyTimer <= 0) {
+    f.vx += computeAirWindForceX(env.weather, env.weatherEffectsEnabled) * dt;
+  }
+  const prevGlobalTime = Math.max(0, env.globalTime - dt);
+  if (f.grounded && f.y < env.map.groundY - 4) {
+    for (let pi = 0; pi < env.map.platforms.length; pi++) {
+      if ((env.platformBrokenTimers[pi] || 0) > 0) continue;
+      const plat = env.map.platforms[pi];
+      const prevPx = getPlatformDynamicX(plat, prevGlobalTime);
+      const curPx = getPlatformDynamicX(plat, env.globalTime);
+      if (Math.abs(f.y - plat.y) <= 3 && f.x >= prevPx - 16 && f.x <= prevPx + plat.w + 16) {
+        if (plat.kind === "moving") {
+          f.x += curPx - prevPx;
+        } else if (plat.kind === "conveyor" && plat.conveyorSpeed) {
+          f.x += plat.conveyorSpeed * dt;
+        }
+        break;
+      }
+    }
+  }
+  const prevY = f.y;
+  f.x += f.vx * dt;
+  f.y += f.vy * dt;
+  f.x = Math.max(42, Math.min(env.map.worldWidth - 42, f.x));
+  f.y = Math.max(f.flyTimer > 0 ? 90 : -250, f.y);
+  let landed = false;
+  if (f.vy >= 0 && f.dropThroughTimer <= 0) {
+    for (let pi = 0; pi < env.map.platforms.length; pi++) {
+      if ((env.platformBrokenTimers[pi] || 0) > 0) continue;
+      const plat = env.map.platforms[pi];
+      const px = getPlatformDynamicX(plat, env.globalTime);
+      if (f.x >= px - 14 && f.x <= px + plat.w + 14 && prevY <= plat.y + 12 && f.y >= plat.y) {
+        if (plat.kind === "bounce") {
+          f.y = plat.y - 2;
+          f.vy = -(plat.bounceForce || 940);
+          f.grounded = false;
+          f.jumpsUsed = 0;
+          result.bouncedOnPlatform = true;
+          landed = false;
+        } else {
+          f.y = plat.y;
+          f.vy = 0;
+          landed = true;
+        }
+        break;
+      }
+    }
+  }
+  if (f.y >= env.map.groundY) {
+    f.y = env.map.groundY;
+    f.vy = 0;
+    landed = true;
+  }
+  if (landed && !f.grounded) {
+    result.landedOnGroundOrPlatform = true;
+  }
+  f.grounded = landed;
+  if (landed) {
+    f.jumpsUsed = 0;
+  }
+}
+
+// src/game/systems/netcode.ts
+var RollbackNetcode = class {
+  constructor() {
+    this.pendingInputs = [];
+    this.visualOffsets = /* @__PURE__ */ new Map();
+    this.lastConfirmedSeq = -1;
+    this.rollbacksCount = 0;
+    this.actionRollbacksCount = 0;
+    this.maxRollbackFrames = 0;
+    this.lastCorrectionPx = 0;
+    this.maxPending = 90;
+    // ~1.5s at 60Hz
+    // Action prediction state
+    this.nextActionId = 1;
+    this.activePredictedAction = null;
+    this.actionRollbackBlendTimer = 0;
+    // Snapshot arrival telemetry for adaptive jitter buffer & packet loss
+    this.lastSnapTick = -1;
+    this.lastSnapArrivalPerf = 0;
+    this.expectedSnapIntervalSec = 1 / 45;
+    this.snapIntervalEmaSec = 1 / 45;
+    this.jitterEmaSec = 0;
+    this.tickGapWindow = [];
+  }
+  reset() {
+    this.pendingInputs.length = 0;
+    this.visualOffsets.clear();
+    this.lastConfirmedSeq = -1;
+    this.rollbacksCount = 0;
+    this.actionRollbacksCount = 0;
+    this.maxRollbackFrames = 0;
+    this.lastCorrectionPx = 0;
+    this.nextActionId = 1;
+    this.activePredictedAction = null;
+    this.actionRollbackBlendTimer = 0;
+    this.lastSnapTick = -1;
+    this.lastSnapArrivalPerf = 0;
+    this.snapIntervalEmaSec = 1 / 45;
+    this.jitterEmaSec = 0;
+    this.tickGapWindow.length = 0;
+  }
+  recordSnapshotArrival(tick, nowPerf) {
+    if (this.lastSnapArrivalPerf > 0 && tick > this.lastSnapTick) {
+      const arrivalDelta = (nowPerf - this.lastSnapArrivalPerf) / 1e3;
+      if (arrivalDelta >= 4e-3 && arrivalDelta <= 0.5) {
+        const tickDiff = tick - this.lastSnapTick;
+        const expected = Math.max(0.014, Math.min(0.12, this.snapIntervalEmaSec));
+        const deviation = Math.abs(arrivalDelta - expected);
+        this.jitterEmaSec = this.jitterEmaSec * 0.82 + deviation * 0.18;
+        const perFrame = arrivalDelta / Math.max(1, tickDiff > 4 ? 2 : 1);
+        this.snapIntervalEmaSec = this.snapIntervalEmaSec * 0.82 + Math.min(0.1, perFrame) * 0.18;
+        const expectedSteps = tickDiff >= 4 ? Math.max(2, Math.round(tickDiff / 2)) : 1;
+        this.tickGapWindow.push({ received: 1, expected: expectedSteps });
+        if (this.tickGapWindow.length > 60) this.tickGapWindow.shift();
+      }
+    }
+    this.lastSnapTick = tick;
+    this.lastSnapArrivalPerf = nowPerf;
+  }
+  getPacketLossPct() {
+    if (this.tickGapWindow.length < 6) return 0;
+    let rec = 0;
+    let exp = 0;
+    for (let i = 0; i < this.tickGapWindow.length; i++) {
+      rec += this.tickGapWindow[i].received;
+      exp += this.tickGapWindow[i].expected;
+    }
+    if (exp <= rec) return 0;
+    return Math.min(100, Math.round((exp - rec) / exp * 100));
+  }
+  getJitterMs() {
+    return Math.round(this.jitterEmaSec * 1e3);
+  }
+  getSnapshotIntervalSec() {
+    return this.snapIntervalEmaSec;
+  }
+  /**
+   * Adaptive interpolation delay based on measured arrival interval & jitter.
+   * Smoothly lowers delay on clean connections (~45ms) and expands under jitter (~130ms).
+   */
+  getInterpDelaySec() {
+    const base = Math.max(this.expectedSnapIntervalSec, this.snapIntervalEmaSec) * 1.65;
+    const jitterPad = this.jitterEmaSec * 2.4;
+    return Math.min(0.135, Math.max(0.044, base + jitterPad));
+  }
+  getMaxExtrapSec() {
+    return Math.min(0.095, Math.max(0.045, this.snapIntervalEmaSec * 2.1 + this.jitterEmaSec));
+  }
+  recordLocalInput(seq, dt, flags, justPressedUp, facing, globalTime) {
+    if (this.pendingInputs.length >= this.maxPending) {
+      this.pendingInputs.shift();
+    }
+    this.pendingInputs.push({
+      seq,
+      at: typeof performance !== "undefined" ? performance.now() : Date.now(),
+      dt: Math.min(0.05, Math.max(4e-3, dt)),
+      flags: { ...flags },
+      justPressedUp,
+      facing,
+      globalTime
+    });
+  }
+  /**
+   * Predicts local player kinematics immediately using the shared deterministic physics step.
+   */
+  predictLocalFighter(f, flags, justPressedUp, dt, env) {
+    return stepFighterPhysicsPrediction(f, flags, justPressedUp, dt, env);
+  }
+  /**
+   * Phase 2: Immediate client-side action prediction for crisp combat feel.
+   * Only applies local animation, posture, anticipation SFX, and dash impulse.
+   * NEVER spawns damage, hitstop, blood, or fake hit confirmations.
+   */
+  predictLocalAction(f, seq, justPressed, flags, doubleTapDashDir) {
+    if (!canFighterAct(f) || f.rollingTimer > 0) return null;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const wantDash = Boolean(justPressed.dash || doubleTapDashDir !== 0);
+    if (wantDash && f.dashCooldown <= 0 && (f.actionLockTimer <= 0 || f.canCancelToSkill)) {
+      const dashDir = doubleTapDashDir !== 0 ? doubleTapDashDir : f.facing;
+      f.facing = dashDir;
+      f.dashTimer = 0.16;
+      f.dashCooldown = Number((1.15 * f.dashCdrFactor).toFixed(2));
+      f.actionLockTimer = 0;
+      f.vx = f.facing * 760;
+      f.vy = Math.min(f.vy, 0);
+      f.animState = "dash";
+      f.animTime = 0;
+      f.squashX = 1.24;
+      f.squashY = 0.82;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: "dash",
+        seq,
+        startedAt: now,
+        predictedAnim: "dash",
+        expectedCdAfter: f.dashCooldown,
+        confirmed: false,
+        rolledBack: false
+      };
+      return { kind: "dash", sfx: "dash" };
+    }
+    const canCastSkill = (f.actionLockTimer <= 0 || f.canCancelToSkill) && !f.isBlocking;
+    if (canCastSkill) {
+      const skillSlots = [
+        { key: "skill1", slot: 0 },
+        { key: "skill2", slot: 1 },
+        { key: "skill3", slot: 2 }
+      ];
+      for (const { key, slot } of skillSlots) {
+        if (justPressed[key] && f.skillCooldowns[slot] <= 0) {
+          f.animState = "skill";
+          f.animTime = 0;
+          f.squashX = 1.14;
+          f.squashY = 0.88;
+          f.actionLockTimer = Math.max(f.actionLockTimer, 0.18);
+          this.activePredictedAction = {
+            actionId: this.nextActionId++,
+            kind: key,
+            slot,
+            seq,
+            startedAt: now,
+            predictedAnim: "skill",
+            expectedCdAfter: 0.1,
+            confirmed: false,
+            rolledBack: false
+          };
+          return { kind: key, sfx: "skill" };
+        }
+      }
+    }
+    if (justPressed.attack && f.actionLockTimer <= 0 && !f.isBlocking) {
+      const step = f.attackStep ?? 0;
+      f.animState = "attack";
+      f.animTime = 0;
+      f.squashX = step === 2 ? 1.22 : 1.15;
+      f.squashY = step === 2 ? 0.84 : 0.88;
+      f.actionLockTimer = 0.2;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: "attack",
+        seq,
+        startedAt: now,
+        predictedAnim: f.animState,
+        confirmed: false,
+        rolledBack: false
+      };
+      return { kind: "attack", sfx: "punch" };
+    }
+    if (justPressed.block && f.actionLockTimer <= 0 && flags.block) {
+      f.isBlocking = true;
+      f.animState = "block";
+      f.animTime = 0;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: "block",
+        seq,
+        startedAt: now,
+        predictedAnim: "block",
+        confirmed: false,
+        rolledBack: false
+      };
+      return { kind: "block", sfx: "click" };
+    }
+    return null;
+  }
+  /**
+   * Reconciles a predicted action against an authoritative server fighter state.
+   * Returns `{ keepLocalAnim, rolledBack }` so engine.ts never flickers confirmed swings
+   * and smoothly blends back if the server rejected the action.
+   */
+  reconcilePredictedAction(authAckSeq, serverAnimState, serverIsBlocking, serverDashCooldown, serverSkillCooldowns, serverActionLockTimer, serverStunOrFrozen) {
+    const act = this.activePredictedAction;
+    if (!act) {
+      return { keepLocalAnim: false, rolledBack: false, activeKind: null };
+    }
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const ageMs = now - act.startedAt;
+    if (serverStunOrFrozen) {
+      this.activePredictedAction = null;
+      this.actionRollbacksCount += 1;
+      this.actionRollbackBlendTimer = 0.08;
+      return { keepLocalAnim: false, rolledBack: true, activeKind: null };
+    }
+    const serverConfirmed = act.kind === "dash" && (serverDashCooldown > 0.05 || serverAnimState === "dash") || act.kind === "block" && serverIsBlocking || act.kind === "attack" && (serverAnimState === "attack" || serverActionLockTimer > 0.02) || (act.kind === "skill1" || act.kind === "skill2" || act.kind === "skill3") && act.slot !== void 0 && (serverSkillCooldowns[act.slot] > 0.05 || serverAnimState === "skill");
+    if (serverConfirmed) {
+      act.confirmed = true;
+      this.activePredictedAction = null;
+      return { keepLocalAnim: false, rolledBack: false, activeKind: act.kind };
+    }
+    const ackPassed = typeof authAckSeq === "number" && authAckSeq >= act.seq;
+    if (ackPassed && ageMs > 45 || ageMs > 280) {
+      this.activePredictedAction = null;
+      this.actionRollbacksCount += 1;
+      this.actionRollbackBlendTimer = 0.09;
+      return { keepLocalAnim: false, rolledBack: true, activeKind: null };
+    }
+    return { keepLocalAnim: true, rolledBack: false, activeKind: act.kind };
+  }
+  isInActionRollbackBlend() {
+    return this.actionRollbackBlendTimer > 0;
+  }
+  /**
+   * Reconciles local predicted position against the server's authoritative state.
+   * Uses strict monotonic `lastProcessedInputSeq` ack instead of RTT guesswork.
+   * Damps horizontal correction during actionLock / dash / hitstop to preserve combat rhythm.
+   */
+  reconcileLocalFighter(fighterIndex, currentPredictedX, currentPredictedY, authX, authY, authVx, authVy, authGrounded, authFacing, authJumpsUsed, authAckSeq, localFighter, env, isHitStopActive = false) {
+    if (typeof authAckSeq === "number" && authAckSeq >= 0) {
+      this.lastConfirmedSeq = Math.max(this.lastConfirmedSeq, authAckSeq);
+      this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastConfirmedSeq);
+    } else if (this.pendingInputs.length > 8) {
+      this.pendingInputs.splice(0, this.pendingInputs.length - 4);
+    }
+    const sim = {
+      def: localFighter.def,
+      x: authX,
+      y: authY,
+      vx: authVx,
+      vy: authVy,
+      facing: authFacing,
+      grounded: authGrounded,
+      baseSpeed: localFighter.baseSpeed,
+      jumpForce: localFighter.jumpForce,
+      hp: localFighter.hp,
+      maxHp: localFighter.maxHp,
+      isRageActive: localFighter.isRageActive,
+      isBlocking: localFighter.isBlocking,
+      jumpsUsed: authJumpsUsed,
+      dropThroughTimer: localFighter.dropThroughTimer,
+      actionLockTimer: localFighter.actionLockTimer,
+      dashTimer: localFighter.dashTimer,
+      stunTimer: localFighter.stunTimer,
+      freezeTimer: localFighter.freezeTimer,
+      timeStopTimer: localFighter.timeStopTimer,
+      rootTimer: localFighter.rootTimer,
+      slowTimer: localFighter.slowTimer,
+      rollingTimer: localFighter.rollingTimer,
+      chiliTimer: localFighter.chiliTimer,
+      milkCharge: localFighter.milkCharge,
+      flyTimer: localFighter.flyTimer,
+      juggleHitsTaken: localFighter.juggleHitsTaken,
+      attachedVineId: localFighter.attachedVineId,
+      vineAngle: localFighter.vineAngle,
+      vineAngularVel: localFighter.vineAngularVel,
+      vineCooldown: localFighter.vineCooldown,
+      wallClingSide: localFighter.wallClingSide,
+      wallStamina: localFighter.wallStamina,
+      wallCooldown: localFighter.wallCooldown,
+      wallClingDuration: localFighter.wallClingDuration,
+      activeBeam: localFighter.activeBeam
+    };
+    const replayCount = this.pendingInputs.length;
+    for (let i = 0; i < replayCount; i++) {
+      const inp = this.pendingInputs[i];
+      stepFighterPhysicsPrediction(sim, inp.flags, inp.justPressedUp, inp.dt, {
+        ...env,
+        globalTime: inp.globalTime
+      });
+    }
+    const rawErrX = sim.x - currentPredictedX;
+    const rawErrY = sim.y - currentPredictedY;
+    const rawErrDist = Math.hypot(rawErrX, rawErrY);
+    if (rawErrDist <= 3.5) {
+      return {
+        x: currentPredictedX,
+        y: currentPredictedY,
+        vx: sim.vx,
+        vy: sim.vy,
+        grounded: sim.grounded,
+        hardSnapped: false
+      };
+    }
+    if (rawErrDist >= 190) {
+      this.visualOffsets.set(fighterIndex, { dx: 0, dy: 0 });
+      this.pendingInputs.length = 0;
+      this.lastCorrectionPx = Math.round(rawErrDist);
+      return {
+        x: sim.x,
+        y: sim.y,
+        vx: sim.vx,
+        vy: sim.vy,
+        grounded: sim.grounded,
+        hardSnapped: true
+      };
+    }
+    const protectCombatRhythm = isHitStopActive || localFighter.actionLockTimer > 0 || localFighter.dashTimer > 0;
+    const errX = protectCombatRhythm ? rawErrX * 0.25 : rawErrX;
+    const errY = rawErrY;
+    this.rollbacksCount += 1;
+    if (replayCount > this.maxRollbackFrames) {
+      this.maxRollbackFrames = replayCount;
+    }
+    this.lastCorrectionPx = Math.round(rawErrDist);
+    const nextX = currentPredictedX + errX;
+    const nextY = currentPredictedY + errY;
+    const prev = this.visualOffsets.get(fighterIndex) || { dx: 0, dy: 0 };
+    const clampedDx = Math.max(-90, Math.min(90, prev.dx - errX));
+    const clampedDy = Math.max(-90, Math.min(90, prev.dy - errY));
+    this.visualOffsets.set(fighterIndex, { dx: clampedDx, dy: clampedDy });
+    return {
+      x: nextX,
+      y: nextY,
+      vx: sim.vx,
+      vy: sim.vy,
+      grounded: sim.grounded,
+      hardSnapped: false
+    };
+  }
+  decayVisualOffsets(dt) {
+    const k = Math.exp(-20 * dt);
+    if (this.actionRollbackBlendTimer > 0) {
+      this.actionRollbackBlendTimer = Math.max(0, this.actionRollbackBlendTimer - dt);
+    }
+    for (const [idx, off] of this.visualOffsets.entries()) {
+      off.dx *= k;
+      off.dy *= k;
+      if (Math.abs(off.dx) < 0.25 && Math.abs(off.dy) < 0.25) {
+        off.dx = 0;
+        off.dy = 0;
+      }
+      this.visualOffsets.set(idx, off);
+    }
+  }
+  getOffset(fighterIndex) {
+    return this.visualOffsets.get(fighterIndex) || { dx: 0, dy: 0 };
+  }
+  getStats(rttMs) {
+    const safeRtt = rttMs ?? 0;
+    const jitterMs = this.getJitterMs();
+    const packetLossPct = this.getPacketLossPct();
+    const interpDelayMs = Math.round(this.getInterpDelaySec() * 1e3);
+    const badNetwork = packetLossPct >= 5 || jitterMs >= 35 || safeRtt >= 160;
+    return {
+      rttMs: safeRtt,
+      jitterMs,
+      packetLossPct,
+      interpDelayMs,
+      badNetwork,
+      rollbacks: this.rollbacksCount,
+      actionRollbacks: this.actionRollbacksCount,
+      maxRollbackFrames: this.maxRollbackFrames,
+      predictedFrames: this.pendingInputs.length,
+      pendingInputs: this.pendingInputs.length,
+      correctionPx: this.lastCorrectionPx
+    };
+  }
+};
+
+// src/game/ryuLogic.ts
+var RYU_CONSTANTS = {
+  HEAT_MIN: 0,
+  HEAT_MAX: 100,
+  GRANITE_BLAST_HEAT: 20,
+  // legacy alias = Hold heat
+  GRANITE_TAP_HEAT: 5,
+  GRANITE_HOLD_HEAT: 20,
+  APPETIZER_HEAT: 30,
+  NICE_POSE_HEAT_REDUCTION: 60,
+  NICE_POSE_ANIM_SEC: 1,
+  COMB_HAIR_ANIM_SEC: 2.25,
+  GRANITE_TAP_DAMAGE: 46.875,
+  GRANITE_TAP_COOLDOWN: 0.5,
+  GRANITE_HOLD_DAMAGE: 93.75,
+  GRANITE_HOLD_CHARGE_SEC: 1.1,
+  GRANITE_HOLD_COOLDOWN: 0.5,
+  UNSATISFIED_TOTAL_DAMAGE: 375,
+  UNSATISFIED_HIT_DAMAGES: [75, 75, 75, 150],
+  UNSATISFIED_ANIM_SEC: 1,
+  UNSATISFIED_STUN_SEC: 1,
+  UNSATISFIED_COOLDOWN: 10,
+  APPETIZER_BEAM_DAMAGE: 48.75,
+  APPETIZER_BEAM_COUNT: 3,
+  APPETIZER_ANIM_SEC: 0.9,
+  APPETIZER_COOLDOWN: 8,
+  RAGE_BEAM_DURATION_SEC: 3,
+  RAGE_BEAM_LOCK_SEC: 3,
+  RAGE_BEAM_DAMAGE_PER_SEC: 225
+};
+function clampRyuHeat(raw) {
+  if (!Number.isFinite(raw)) return 0;
+  return Math.max(RYU_CONSTANTS.HEAT_MIN, Math.min(RYU_CONSTANTS.HEAT_MAX, raw));
+}
+function getRyuSkillLocks(state2) {
+  const isOverheatLocked = state2.overheated || state2.heat >= RYU_CONSTANTS.HEAT_MAX || state2.combTimer > 0;
+  return [isOverheatLocked, false, isOverheatLocked];
+}
+function addRyuHeat(state2, deltaHeat, options) {
+  const nextHeat = clampRyuHeat(state2.heat + deltaHeat);
+  state2.heat = nextHeat;
+  if (nextHeat >= RYU_CONSTANTS.HEAT_MAX) {
+    state2.overheated = true;
+    if (options?.deferComb) {
+      state2.pendingCombAfterRage = true;
+      return { triggeredOverheat: true, actionLockSec: 0 };
+    }
+    state2.combTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
+    return { triggeredOverheat: true, actionLockSec: RYU_CONSTANTS.COMB_HAIR_ANIM_SEC };
+  }
+  return { triggeredOverheat: false, actionLockSec: 0 };
+}
+function triggerRyuNicePose(state2, params) {
+  const heatBefore = state2.heat;
+  if (params.grounded || params.jumpsUsed < 2) {
+    return { ok: false, actionLockSec: 0, heatBefore, heatAfter: heatBefore };
+  }
+  if (params.actionLockTimer > 0 || state2.combTimer > 0 || state2.nicePoseTimer > 0 || state2.graniteCharging || state2.unsatisfiedTimer > 0 || state2.rageBeamTimer > 0) {
+    return { ok: false, actionLockSec: 0, heatBefore, heatAfter: heatBefore };
+  }
+  state2.heat = clampRyuHeat(state2.heat - RYU_CONSTANTS.NICE_POSE_HEAT_REDUCTION);
+  if (state2.heat < RYU_CONSTANTS.HEAT_MAX) {
+    state2.overheated = false;
+  }
+  state2.nicePoseTimer = RYU_CONSTANTS.NICE_POSE_ANIM_SEC;
+  return {
+    ok: true,
+    actionLockSec: RYU_CONSTANTS.NICE_POSE_ANIM_SEC,
+    heatBefore,
+    heatAfter: state2.heat
+  };
+}
+function triggerRyuRage(state2) {
+  state2.rageBeamTimer = RYU_CONSTANTS.RAGE_BEAM_DURATION_SEC;
+  state2.graniteCharging = false;
+  state2.graniteHoldTimer = 0;
+  state2.nicePoseTimer = 0;
+  state2.unsatisfiedTimer = 0;
+  state2.heat = RYU_CONSTANTS.HEAT_MAX;
+  state2.overheated = true;
+  state2.pendingCombAfterRage = true;
+  return {
+    rageAfter: 0,
+    heatAfter: RYU_CONSTANTS.HEAT_MAX,
+    beamDurationSec: RYU_CONSTANTS.RAGE_BEAM_DURATION_SEC,
+    actionLockSec: RYU_CONSTANTS.RAGE_BEAM_LOCK_SEC
+  };
+}
+function stepRyuTimers(state2, dt) {
+  let startedCombAfterRage = false;
+  let finishedCombReset = false;
+  let finishedNicePose = false;
+  if (state2.nicePoseTimer > 0) {
+    state2.nicePoseTimer = Math.max(0, state2.nicePoseTimer - dt);
+    if (state2.nicePoseTimer <= 0) {
+      finishedNicePose = true;
+    }
+  }
+  if (state2.unsatisfiedTimer > 0) {
+    state2.unsatisfiedTimer = Math.max(0, state2.unsatisfiedTimer - dt);
+  }
+  if (state2.rageBeamTimer > 0) {
+    state2.rageBeamTimer = Math.max(0, state2.rageBeamTimer - dt);
+    if (state2.rageBeamTimer <= 0 && state2.pendingCombAfterRage) {
+      state2.pendingCombAfterRage = false;
+      state2.combTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
+      state2.overheated = true;
+      state2.heat = RYU_CONSTANTS.HEAT_MAX;
+      startedCombAfterRage = true;
+    }
+  }
+  if (state2.combTimer > 0 && !startedCombAfterRage) {
+    state2.combTimer = Math.max(0, state2.combTimer - dt);
+    if (state2.combTimer <= 0) {
+      state2.heat = 0;
+      state2.overheated = false;
+      finishedCombReset = true;
+    }
+  }
+  return { startedCombAfterRage, finishedCombReset, finishedNicePose };
+}
+
+// src/game/hakariLogic.ts
+var HAKARI_CONSTANTS = {
+  SHUTTER_DURATION_SEC: 2,
+  SHUTTER_MELEE_KB_X: 540,
+  SHUTTER_MELEE_KB_Y: -260,
+  SHUTTER_MELEE_STUN_SEC: 0.45,
+  SHUTTER_COOLDOWN: 5.8,
+  STEEL_BALL_MAX_DIST_RATIO: 0.15,
+  // 15% of map worldWidth
+  STEEL_BALL_CLOSE_RATIO: 0.05,
+  // <= 5% launches enemy away
+  STEEL_BALL_SPEED: 920,
+  STEEL_BALL_RADIUS: 11,
+  STEEL_BALL_DAMAGE: 72,
+  STEEL_BALL_STUN_SEC: 0.55,
+  STEEL_BALL_CLOSE_KB_X: 560,
+  STEEL_BALL_CLOSE_KB_Y: -360,
+  STEEL_BALL_FAR_KB_X: 120,
+  STEEL_BALL_FAR_KB_Y: -90,
+  STEEL_BALL_COOLDOWN: 4.2,
+  PACHINKO_RANGE_RATIO: 0.25,
+  // 25% of map worldWidth
+  PACHINKO_DAMAGE: 88,
+  PACHINKO_ROOT_SEC: 1.15,
+  PACHINKO_STUN_SEC: 0.95,
+  PACHINKO_COOLDOWN: 7.5,
+  RAGE_PUNCH_DAMAGE: 128,
+  RAGE_PUNCH_COOLDOWN: 4,
+  RAGE_PUNCH_REACH: 132,
+  RAGE_PUNCH_KB_X: 720,
+  RAGE_PUNCH_KB_Y: -360,
+  RAGE_PUNCH_STUN_SEC: 0.9,
+  RAGE_PUNCH_FX_SEC: 0.36,
+  RAGE_KICK_DAMAGE_HIT1: 58,
+  RAGE_KICK_DAMAGE_HIT2: 90,
+  RAGE_KICK_COOLDOWN: 6.8,
+  RAGE_KICK_REACH: 175,
+  RAGE_KICK_ANIM_SEC: 0.58,
+  RAGE_KICK_IMPACT_DELAY: 0.28,
+  RAGE_KICK_LAUNCH_KB_X: 860,
+  RAGE_KICK_LAUNCH_KB_Y: -340,
+  RAGE_KICK_STUN_SEC: 0.95,
+  JACKPOT_HP_LOCK_RATIO: 0.1,
+  // C3 locked in Rage until HP <= 10%
+  JACKPOT_REGEN_PER_SEC: 50,
+  JACKPOT_DURATION_SEC: 8,
+  JACKPOT_COOLDOWN: 14
+};
+function getHakariSkillLocks(params) {
+  const safeMax = Math.max(1, params.maxHp);
+  const c3Locked = params.isRageActive && params.hp > safeMax * HAKARI_CONSTANTS.JACKPOT_HP_LOCK_RATIO;
+  return [false, false, c3Locked];
+}
+
 // src/game/engine.ts
 var GameEngine = class _GameEngine {
   constructor(canvas, config, settings, saveData, onHudUpdate, onMatchComplete, onSpendCoin, isDemo = false) {
@@ -15731,7 +21238,12 @@ var GameEngine = class _GameEngine {
     this.hostSnapshotAccum = 0;
     this.lastGuestReplayPerf = 0;
     this.lastSnapshotRecvPerf = 0;
-    this.snapshotIntervalEma = 0.033;
+    this.snapshotIntervalEma = 1 / 45;
+    this.prevExportedActions = null;
+    this.lastInputEmitPerf = 0;
+    // Snapshot buffer for smooth remote-fighter interpolation (guest side)
+    this.snapBuf = [];
+    this.clockOff = null;
     this.guestFighterTargets = [];
     this.zones = [];
     this.minions = [];
@@ -15754,6 +21266,7 @@ var GameEngine = class _GameEngine {
     // Boss 4-Phase & Online Co-op Raid Boss Runtime State
     this.isRaidCoop = false;
     this.isBossFight = false;
+    this.raidCoopPlayerCount = 1;
     this.raidTelegraphs = [];
     this.raidPillars = [];
     this.raidBossAiTimer = 1.4;
@@ -15781,10 +21294,25 @@ var GameEngine = class _GameEngine {
     this.hitStopTimer = 0;
     this.rageCutin = null;
     this.screenFlashAlpha = 0;
+    this.finisherFx = null;
     this.screenFlashColor = "#FFFFFF";
     this.globalTime = 0;
     this.uidCounter = 0;
     this.skillCastSeq = 0;
+    // Rollback Netcode & Training Mode state
+    this.netcode = new RollbackNetcode();
+    this.lastLocalInputSeq = 0;
+    this.localRttMs = null;
+    this.practiceDummyPrevInput = _GameEngine.EMPTY_INPUT;
+    this.trainingOptions = {
+      showHitboxes: false,
+      showFrameData: true,
+      dummyBehavior: "idle",
+      autoRegenHp: true,
+      infiniteRage: false,
+      noCooldowns: false
+    };
+    this.lastFrameData = null;
     // Skill Canvas Preview state
     this.isSkillPreview = false;
     this.previewMode = "skill";
@@ -15821,8 +21349,8 @@ var GameEngine = class _GameEngine {
           this.update(dt);
           if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
             this.hostSnapshotAccum += dt;
-            if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-              this.hostSnapshotAccum = 0;
+            if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
+              this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
               this.onHostSnapshot(this.exportNetSnapshot());
             }
           }
@@ -15868,6 +21396,7 @@ var GameEngine = class _GameEngine {
       if (this.isRaidCoop) {
         const humans = config.teamFighters.slice(0, 4);
         const humanCount = Math.max(2, Math.min(4, humans.length));
+        this.raidCoopPlayerCount = humans.length >= 2 ? humans.length : 2;
         this.fighters = humans.map((tf, idx) => {
           const sx = this.getSpawnX(0, idx, humanCount);
           const resolvedSkin = tf.skinId ?? null;
@@ -15887,8 +21416,9 @@ var GameEngine = class _GameEngine {
           bossDef.name,
           null
         );
-        const hpScale = RAID_BALANCE.COOP_HP_SCALE_BY_PLAYERS[humanCount] ?? 2.8;
-        const dmgScale = RAID_BALANCE.COOP_DMG_SCALE_BY_PLAYERS[humanCount] ?? 1.3;
+        const coopMult = this.raidCoopPlayerCount;
+        const hpScale = RAID_BALANCE.COOP_HP_SCALE_BY_PLAYERS[coopMult] ?? coopMult;
+        const dmgScale = RAID_BALANCE.COOP_DMG_SCALE_BY_PLAYERS[coopMult] ?? coopMult;
         bossFighter.maxHp = Math.round(bossFighter.maxHp * hpScale);
         bossFighter.hp = bossFighter.maxHp;
         bossFighter.delayedHp = bossFighter.maxHp;
@@ -16355,6 +21885,7 @@ var GameEngine = class _GameEngine {
     const isBossChar = def.id === RAID_BOSS_ID;
     const isBossPlayer = this.isBossFight && team === 0 && !isBossChar;
     const isVsBotEnemy = this.config.mode === "vs_bot" && !this.isDemo && team === 1 && !isBossChar;
+    let weightMult = 1;
     if (isBossPlayer) {
       hpMult += 0.6;
       dmgMult += 0.35;
@@ -16365,30 +21896,71 @@ var GameEngine = class _GameEngine {
       rageMult *= 1.3;
       resist *= 0.82;
       lifestealPct += 0.05;
+      if (this.isRaidCoop) {
+        const friendCount = Math.max(0, Math.min(3, Math.floor(Number(this.config.raidFriendCount) || 0)));
+        if (friendCount > 0) {
+          const fBonus = friendCount * 0.1;
+          hpMult *= 1 + fBonus;
+          dmgMult *= 1 + fBonus;
+          defMult *= 1 + fBonus;
+          spdMult *= 1 + fBonus;
+          critAdd += def.stats.critRate * fBonus;
+          jumpMult *= 1 + fBonus;
+          weightMult *= 1 + fBonus;
+        }
+      }
     } else if (isVsBotEnemy) {
       const diff = this.config.botDifficulty;
       if (diff === "easy") {
-        dmgMult *= 0.68;
-        cdr *= 1.45;
-        dashCdr *= 1.45;
-        rageMult *= 0.7;
+        hpMult *= 0.75;
+        dmgMult *= 0.75;
+        spdMult *= 0.75;
+        jumpMult *= 0.75;
+        cdr *= 1.25;
+        dashCdr *= 1.25;
+        rageMult *= 0.75;
       } else if (diff === "normal") {
-        dmgMult *= 0.85;
-        cdr *= 1.18;
-        dashCdr *= 1.2;
-        rageMult *= 0.88;
+        hpMult *= 1.1;
+        dmgMult *= 1.1;
+        spdMult *= 1.1;
+        jumpMult *= 1.1;
+        cdr *= 0.9;
+        dashCdr *= 0.9;
+        rageMult *= 1;
       } else if (diff === "hard") {
-        dmgMult *= 0.96;
-        cdr *= 1.05;
-        dashCdr *= 1.05;
-      } else {
-        dmgMult *= 1.04;
-        cdr *= 0.95;
-        dashCdr *= 0.95;
+        hpMult *= 1.15;
+        dmgMult *= 1.15;
+        spdMult *= 1.15;
+        jumpMult *= 1.15;
+        cdr *= 0.85;
+        dashCdr *= 0.85;
         rageMult *= 1.05;
+      } else {
+        hpMult *= 1.2;
+        dmgMult *= 1.2;
+        spdMult *= 1.2;
+        jumpMult *= 1.2;
+        cdr *= 0.8;
+        dashCdr *= 0.8;
+        rageMult *= 1.1;
+      }
+      if (this.config.botRageActive) {
+        hpMult *= 2;
+        dmgMult *= 2;
+        cdr *= 0.5;
+        dashCdr *= 0.5;
       }
     }
-    const clampedCdr = Math.max(isBossPlayer ? 0.38 : 0.5, Math.min(1.55, cdr));
+    const teamFighter = this.config.teamFighters?.[index];
+    const nowBoostMs = Date.now();
+    const hasDamageBoost = !this.isDemo && !this.isSkillPreview && !isBossChar && (teamFighter ? Boolean(teamFighter.damageBoostActive) : index === 0 && team === 0 && Number(this.saveData.activeBoosts?.damageUntil || 0) > nowBoostMs);
+    const hasRegenBoost = !this.isDemo && !this.isSkillPreview && !isBossChar && (teamFighter ? Boolean(teamFighter.regenBoostActive) : index === 0 && team === 0 && Number(this.saveData.activeBoosts?.regenUntil || 0) > nowBoostMs);
+    if (hasDamageBoost) {
+      dmgMult *= 1.25;
+    }
+    const regenBoostMult = hasRegenBoost ? 1.25 : 1;
+    const minCdrFloor = isVsBotEnemy && this.config.botRageActive ? 0.25 : isBossPlayer ? 0.38 : 0.45;
+    const clampedCdr = Math.max(minCdrFloor, Math.min(1.55, cdr));
     const maxHp = this.config.mode === "practice" && index === 1 ? 4e3 : Math.round(def.stats.hp * hpMult);
     const bossP1 = RAID_BOSS_PHASE_SKILLS[1];
     const maxCds = isBossChar && bossP1.length >= 3 ? [bossP1[0].cooldown, bossP1[1].cooldown, bossP1[2].cooldown] : [
@@ -16397,7 +21969,7 @@ var GameEngine = class _GameEngine {
       Number((def.skills[2].cooldown * clampedCdr).toFixed(2))
     ];
     if (isBossChar) rageMult = 0;
-    const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(85, Math.round(startingRage)) : 0;
+    const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(40, Math.round(startingRage)) : 0;
     return {
       index,
       team,
@@ -16423,15 +21995,16 @@ var GameEngine = class _GameEngine {
       baseSpeed: def.stats.speed * spdMult,
       critRate: Math.min(0.75, def.stats.critRate + critAdd),
       jumpForce: def.stats.jumpForce * jumpMult,
-      weight: def.stats.weight,
+      weight: def.stats.weight * weightMult,
       cdrFactor: clampedCdr,
-      dashCdrFactor: Math.max(isBossPlayer ? 0.35 : 0.45, Math.min(1.55, dashCdr)),
+      dashCdrFactor: Math.max(minCdrFloor, Math.min(1.55, dashCdr)),
       rageGainFactor: rageMult,
       statusResistFactor: Math.max(0.3, resist),
       lifestealPct: Math.min(0.45, lifestealPct),
       thornReflectPct: Math.min(0.45, thornReflectPct),
       critDamageBonus: Math.min(1.5, critDamageBonus),
       hpRegenPerSec,
+      regenBoostMult,
       antiHealPct: Math.min(0.85, antiHealPct),
       armorPiercePct: Math.min(0.75, armorPiercePct),
       executeDmgPct: Math.min(0.45, executeDmgPct),
@@ -16619,6 +22192,41 @@ var GameEngine = class _GameEngine {
       ryuAppetizerCastId: 0,
       ryuRageBeamTimer: 0,
       ryuPendingCombAfterRage: false,
+      hakariShutterTimer: 0,
+      hakariClampTimer: 0,
+      hakariClampBehindDir: 0,
+      hakariPunchFxTimer: 0,
+      hakariKickTimer: 0,
+      hakariKickStep: 0,
+      hakariKickTargetIdx: -1,
+      hakariKickCastId: 0,
+      hakariJackpotTimer: 0,
+      luffyGear4Timer: 0,
+      luffyStretchTimer: 0,
+      luffyStretchTargetX: 0,
+      luffyStretchTargetY: 0,
+      luffyGatlingTimer: 0,
+      luffyGatlingTicks: 0,
+      luffyGatlingTargetIdx: -1,
+      luffyGatlingCastId: 0,
+      luffyBoltCatchTimer: 0,
+      luffyBoltStep: 0,
+      luffyBoltTargetIdx: -1,
+      luffyBoltCastId: 0,
+      luffyGiantPunchTimer: 0,
+      luffyWallSlamTimer: 0,
+      aceEnteiTimer: 0,
+      aceEnteiStep: 0,
+      aceEnteiTargetX: 0,
+      aceEnteiTargetY: 0,
+      aceEnteiCastId: 0,
+      aceComboTimer: 0,
+      aceComboTicks: 0,
+      aceComboTargetIdx: -1,
+      aceComboCastId: 0,
+      aceBreathTimer: 0,
+      aceBreathTicks: 0,
+      aceBreathCastId: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -16647,7 +22255,9 @@ var GameEngine = class _GameEngine {
     this.destroyed = false;
     if (this.isHeadless) {
       this.lastTimestamp = performance.now();
-      this.serverTickTimer = setInterval(() => {
+      const TICK_MS = 1e3 / 60;
+      let nextDeadline = performance.now() + TICK_MS;
+      const tick = () => {
         if (this.destroyed) return;
         const now = performance.now();
         const rawDt = (now - this.lastTimestamp) / 1e3;
@@ -16658,8 +22268,8 @@ var GameEngine = class _GameEngine {
             this.update(dt);
             if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
               this.hostSnapshotAccum += dt;
-              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-                this.hostSnapshotAccum = 0;
+              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
+                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
                 this.onHostSnapshot(this.exportNetSnapshot());
               }
             }
@@ -16667,7 +22277,13 @@ var GameEngine = class _GameEngine {
         } catch (err) {
           console.error("Server GameEngine tick recovered:", err);
         }
-      }, 16);
+        if (this.destroyed) return;
+        nextDeadline += TICK_MS;
+        const after = performance.now();
+        if (nextDeadline < after - TICK_MS * 3) nextDeadline = after + TICK_MS;
+        this.serverTickTimer = setTimeout(tick, Math.max(1, nextDeadline - after));
+      };
+      this.serverTickTimer = setTimeout(tick, TICK_MS);
       return;
     }
     if (!this.isDemo) {
@@ -16751,7 +22367,7 @@ var GameEngine = class _GameEngine {
     const dummyId = charId === "volt" && mode === "passive" ? "doraemon" : charId === "baoc" ? "doraemon" : "baoc";
     const p2Def = getCharacterById(dummyId);
     const p1X = this.map.worldWidth * 0.42;
-    const isCloseSkill = mode === "passive" || charId === "steve" && slot === 1 || charId === "bo_chien_binh" && slot === 2 || charId === "pyra" && slot === 2 || charId === "goku" && (slot === 0 || slot === 2) || charId === "mahoraga" && slot === 0 || charId === "chef_bun_bo" && slot === 1 || charId === "sukuna" && (slot === 0 || slot === 2) || charId === "megumi" && slot === 2;
+    const isCloseSkill = mode === "passive" || charId === "steve" && slot === 1 || charId === "bo_chien_binh" && slot === 2 || charId === "pyra" && slot === 1 || charId === "goku" && (slot === 0 || slot === 2) || charId === "mahoraga" && slot === 0 || charId === "chef_bun_bo" && slot === 1 || charId === "sukuna" && (slot === 0 || slot === 2) || charId === "megumi" && slot === 2;
     const p2X = p1X + (mode === "passive" ? 140 : isCloseSkill ? 115 : 230);
     this.fighters = [
       this.createFighter(0, p1Def, [], p1X),
@@ -17117,7 +22733,7 @@ var GameEngine = class _GameEngine {
       this.rafId = null;
     }
     if (this.serverTickTimer !== null) {
-      clearInterval(this.serverTickTimer);
+      clearTimeout(this.serverTickTimer);
       this.serverTickTimer = null;
     }
     if (!this.isHeadless && typeof window !== "undefined") {
@@ -17148,6 +22764,24 @@ var GameEngine = class _GameEngine {
   }
   setCompactMobileView(enabled) {
     this.compactMobileView = enabled;
+  }
+  /**
+   * Vị trí các nhân vật trên canvas (chuẩn hóa 0..1) — HUD dùng để tự mờ
+   * khi có nhân vật đi vào vùng bị bảng điểm che.
+   */
+  getFighterScreenBoxes() {
+    const canvas = this.canvas;
+    if (!canvas || canvas.width <= 0 || canvas.height <= 0) return [];
+    const w = canvas.width;
+    const h = canvas.height;
+    const zoom = this.camera.zoom;
+    const out = [];
+    for (const f of this.fighters) {
+      const feet = h * 0.5 + (f.y - this.camera.y) * zoom;
+      const head = feet - (f.height || 88) * zoom;
+      out.push({ x: (w * 0.5 + (f.x - this.camera.x) * zoom) / w, yTop: head / h, yBottom: feet / h });
+    }
+    return out;
   }
   resetPracticeDummy() {
     if (this.config.mode !== "practice") return;
@@ -17192,6 +22826,85 @@ var GameEngine = class _GameEngine {
     this.pool.spawnFloatingText(p1.x, p1.y - 102, "MAX N\u1ED8 & 0 CD!", "#FACC15", true, 1.08);
     this.emitHud();
   }
+  setTrainingOptions(patch) {
+    if (this.config.mode !== "practice") return;
+    this.trainingOptions = { ...this.trainingOptions, ...patch };
+    this.emitHud();
+  }
+  getTrainingOptions() {
+    return { ...this.trainingOptions };
+  }
+  resetPracticePositions() {
+    if (this.config.mode !== "practice") return;
+    const p1 = this.fighters[0];
+    const d = this.fighters[1];
+    if (p1) {
+      p1.x = this.map.worldWidth * 0.36;
+      p1.y = this.map.groundY;
+      p1.vx = 0;
+      p1.vy = 0;
+      p1.facing = 1;
+      p1.stunTimer = 0;
+      p1.rootTimer = 0;
+      p1.freezeTimer = 0;
+      p1.timeStopTimer = 0;
+      p1.actionLockTimer = 0;
+    }
+    if (d) {
+      d.x = this.map.worldWidth * 0.64;
+      d.y = this.map.groundY;
+      d.vx = 0;
+      d.vy = 0;
+      d.facing = -1;
+      d.stunTimer = 0;
+      d.rootTimer = 0;
+      d.freezeTimer = 0;
+      d.timeStopTimer = 0;
+      d.actionLockTimer = 0;
+    }
+    this.emitHud();
+  }
+  setLocalInputSeq(seq, rttMs) {
+    if (seq > this.lastLocalInputSeq) {
+      this.lastLocalInputSeq = seq;
+    }
+    if (typeof rttMs === "number" && Number.isFinite(rttMs)) {
+      this.localRttMs = Math.max(0, Math.round(rttMs));
+    }
+  }
+  setLocalRttMs(rttMs) {
+    if (typeof rttMs === "number" && Number.isFinite(rttMs)) {
+      this.localRttMs = Math.max(0, Math.round(rttMs));
+    }
+  }
+  setOnLocalInputTick(cb) {
+    this.onLocalInputTick = cb;
+  }
+  buildPhysicsEnv() {
+    return {
+      map: this.map,
+      weather: this.weather,
+      weatherEffectsEnabled: this.config.weatherEffectsEnabled,
+      globalTime: this.globalTime,
+      platformBrokenTimers: this.platformBrokenTimers,
+      vineStates: this.vineStates
+    };
+  }
+  /** Plays a finisher effect on the arena (available to both winner & loser online). */
+  triggerOnlineFinisherById(victoryEffectId, preferredVictimIndex) {
+    if (this.isHeadless || this.isDemo || this.isSkillPreview) return;
+    let victim;
+    if (typeof preferredVictimIndex === "number" && this.fighters[preferredVictimIndex]) {
+      victim = this.fighters[preferredVictimIndex];
+    } else {
+      victim = this.fighters.find((f) => f.hp <= 0) || this.fighters[1] || this.fighters[0];
+    }
+    if (!victim) return;
+    const payload = resolveFinisherFromCosmetic(victoryEffectId, victim.x, victim.y, victim.index);
+    if (!payload) return;
+    this.finisherFx = instantiateFinisherFx(payload);
+    this.playSfx(`finisher:${payload.kind}`);
+  }
   setRemoteInput(packet) {
     if (!this.isOnlineHost) return;
     const idx = typeof packet.fighterIndex === "number" ? packet.fighterIndex : 1;
@@ -17214,9 +22927,11 @@ var GameEngine = class _GameEngine {
       soundEngine.playSfx(cheer ? "victory" : "defeat");
     }
     const highlights = result.highlights && result.highlights.length > 0 ? result.highlights : this.comboRecorder.finalize(this.globalTime, this.map.id);
+    const koHighlight = result.koHighlight ?? this.comboRecorder.buildNearKoClip(this.globalTime, this.map.id) ?? void 0;
     let nextResult = {
       ...result,
-      highlights: highlights.length > 0 ? highlights : void 0
+      highlights: highlights.length > 0 ? highlights : void 0,
+      koHighlight
     };
     if (Array.isArray(result.raidContributions) && result.raidContributions.length > 0 && result.onlineVariant === "raid_boss") {
       const localEntry = result.raidContributions.find((c) => c.fighterIndex === localIdx) || result.raidContributions[0];
@@ -17243,7 +22958,7 @@ var GameEngine = class _GameEngine {
         ticketsEarned: onlineTickets,
         coinBreakdown: [
           {
-            label: "Đấu Online (Không thưởng Vé Gacha — vé chỉ nhận khi đánh Boss)",
+            label: won ? "\u0110\u1EA5u Online (Kh\xF4ng th\u01B0\u1EDFng V\xE9 Gacha \u2014 v\xE9 ch\u1EC9 nh\u1EADn khi \u0111\xE1nh Boss)" : "\u0110\u1EA5u Online (Kh\xF4ng th\u01B0\u1EDFng V\xE9 Gacha \u2014 v\xE9 ch\u1EC9 nh\u1EADn khi \u0111\xE1nh Boss)",
             amount: 0
           }
         ]
@@ -17370,6 +23085,23 @@ var GameEngine = class _GameEngine {
         ryuGraniteChargeTimer: f.ryuGraniteCharging ? r2(f.ryuGraniteHoldTimer) : 0,
         ryuUnsatisfiedTimer: r2(f.ryuUnsatisfiedTimer),
         ryuRageBeamTimer: r2(f.ryuRageBeamTimer),
+        hakariShutterTimer: r2(f.hakariShutterTimer),
+        hakariClampTimer: r2(f.hakariClampTimer),
+        hakariClampBehindDir: f.hakariClampBehindDir,
+        hakariPunchFxTimer: r2(f.hakariPunchFxTimer),
+        hakariKickTimer: r2(f.hakariKickTimer),
+        hakariJackpotTimer: r2(f.hakariJackpotTimer),
+        luffyGear4Timer: r2(f.luffyGear4Timer),
+        luffyStretchTimer: r2(f.luffyStretchTimer),
+        luffyStretchTargetX: Math.round(f.luffyStretchTargetX),
+        luffyStretchTargetY: Math.round(f.luffyStretchTargetY),
+        luffyGatlingTimer: r2(f.luffyGatlingTimer),
+        luffyBoltCatchTimer: r2(f.luffyBoltCatchTimer),
+        luffyGiantPunchTimer: r2(f.luffyGiantPunchTimer),
+        luffyWallSlamTimer: r2(f.luffyWallSlamTimer),
+        aceEnteiTimer: r2(f.aceEnteiTimer),
+        aceComboTimer: r2(f.aceComboTimer),
+        aceBreathTimer: r2(f.aceBreathTimer),
         strangeIllusion: f.strangeIllusionTimer > 0 ? {
           timer: r2(f.strangeIllusionTimer),
           centerX: Math.round(f.strangeIllusionCenterX),
@@ -17397,7 +23129,13 @@ var GameEngine = class _GameEngine {
         critsLanded: f.critsLanded,
         kills: f.kills,
         skillsUsed: f.skillsUsed,
-        buffs: f.buffs
+        buffs: f.buffs,
+        juggleHitsTaken: f.juggleHitsTaken,
+        jumpsUsed: f.jumpsUsed,
+        dashTimer: r2(f.dashTimer),
+        dropThroughTimer: r2(f.dropThroughTimer),
+        vineAngularVel: r2(f.vineAngularVel ?? 0),
+        wallCooldown: r2(f.wallCooldown)
       };
     });
   }
@@ -17406,7 +23144,7 @@ var GameEngine = class _GameEngine {
     const r2 = (n) => Math.round(n * 100) / 100;
     return {
       t: 0,
-      globalTime: r2(this.globalTime),
+      globalTime: Math.round(this.globalTime * 1e3) / 1e3,
       weather: this.weather,
       roundIntroTimer: r2(this.roundIntroTimer),
       roundEndTimer: r2(this.roundEndTimer),
@@ -17569,6 +23307,23 @@ var GameEngine = class _GameEngine {
     if (nf.ryuGraniteChargeTimer) out.ryuGraniteChargeTimer = nf.ryuGraniteChargeTimer;
     if (nf.ryuUnsatisfiedTimer) out.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer;
     if (nf.ryuRageBeamTimer) out.ryuRageBeamTimer = nf.ryuRageBeamTimer;
+    if (nf.hakariShutterTimer) out.hakariShutterTimer = nf.hakariShutterTimer;
+    if (nf.hakariClampTimer) out.hakariClampTimer = nf.hakariClampTimer;
+    if (nf.hakariClampBehindDir) out.hakariClampBehindDir = nf.hakariClampBehindDir;
+    if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
+    if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
+    if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
+    if (nf.luffyGear4Timer) out.luffyGear4Timer = nf.luffyGear4Timer;
+    if (nf.luffyStretchTimer) out.luffyStretchTimer = nf.luffyStretchTimer;
+    if (nf.luffyStretchTargetX !== void 0) out.luffyStretchTargetX = nf.luffyStretchTargetX;
+    if (nf.luffyStretchTargetY !== void 0) out.luffyStretchTargetY = nf.luffyStretchTargetY;
+    if (nf.luffyGatlingTimer) out.luffyGatlingTimer = nf.luffyGatlingTimer;
+    if (nf.luffyBoltCatchTimer) out.luffyBoltCatchTimer = nf.luffyBoltCatchTimer;
+    if (nf.luffyGiantPunchTimer) out.luffyGiantPunchTimer = nf.luffyGiantPunchTimer;
+    if (nf.luffyWallSlamTimer) out.luffyWallSlamTimer = nf.luffyWallSlamTimer;
+    if (nf.aceEnteiTimer) out.aceEnteiTimer = nf.aceEnteiTimer;
+    if (nf.aceComboTimer) out.aceComboTimer = nf.aceComboTimer;
+    if (nf.aceBreathTimer) out.aceBreathTimer = nf.aceBreathTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -17578,6 +23333,12 @@ var GameEngine = class _GameEngine {
       out.adaptedSkillNames = nf.adaptedSkillNames;
     }
     if (nf.buffs && nf.buffs.length > 0) out.buffs = nf.buffs;
+    if (nf.juggleHitsTaken) out.juggleHitsTaken = nf.juggleHitsTaken;
+    if (nf.jumpsUsed) out.jumpsUsed = nf.jumpsUsed;
+    if (nf.dashTimer) out.dashTimer = nf.dashTimer;
+    if (nf.dropThroughTimer) out.dropThroughTimer = nf.dropThroughTimer;
+    if (nf.vineAngularVel) out.vineAngularVel = nf.vineAngularVel;
+    if (nf.wallCooldown) out.wallCooldown = nf.wallCooldown;
     return out;
   }
   exportNetSnapshot() {
@@ -17648,15 +23409,40 @@ var GameEngine = class _GameEngine {
     this.isMatchOver = snapshot.isMatchOver;
     this.rageCutin = snapshot.rageCutin ? { ...snapshot.rageCutin } : null;
     const nowPerf = performance.now();
+    this.netcode.recordSnapshotArrival(snapshot.tick, nowPerf);
     if (this.lastSnapshotRecvPerf > 0) {
       const deltaSec = (nowPerf - this.lastSnapshotRecvPerf) / 1e3;
-      if (deltaSec >= 0.01 && deltaSec <= 0.15) {
+      if (deltaSec >= 8e-3 && deltaSec <= 0.15) {
         this.snapshotIntervalEma = this.snapshotIntervalEma * 0.8 + deltaSec * 0.2;
       }
     }
     this.lastSnapshotRecvPerf = nowPerf;
+    {
+      const last = this.snapBuf[this.snapBuf.length - 1];
+      if (last && snapshot.globalTime < last.t - 0.05) {
+        this.snapBuf.length = 0;
+        this.clockOff = null;
+      }
+      const off = nowPerf / 1e3 - snapshot.globalTime;
+      if (this.clockOff === null) this.clockOff = off;
+      else if (off < this.clockOff) this.clockOff += (off - this.clockOff) * 0.3;
+      else this.clockOff += (off - this.clockOff) * 0.02;
+      this.snapBuf.push({
+        t: snapshot.globalTime,
+        fs: snapshot.fighters.map((n) => ({
+          x: n.x,
+          y: n.y,
+          vx: n.vx,
+          vy: n.vy,
+          grounded: n.grounded,
+          juggleHitsTaken: n.juggleHitsTaken ?? 0
+        }))
+      });
+      if (this.snapBuf.length > 16) this.snapBuf.shift();
+    }
     let urgentHudEmit = roundChanged || snapshot.isMatchOver;
     const count = Math.min(snapshot.fighters.length, this.fighters.length);
+    const physicsEnv = this.buildPhysicsEnv();
     for (let i = 0; i < count; i++) {
       const nf = snapshot.fighters[i];
       const f = this.fighters[i];
@@ -17669,22 +23455,25 @@ var GameEngine = class _GameEngine {
       if (nf.comboCount === 0 && prevCombo > 0) {
         this.comboRecorder.markComboEnded(nf.index, snapshot.globalTime);
       }
-      if (nf.damageDealt > prevDmg && (nf.comboCount > prevCombo || nf.damageDealt - prevDmg >= 20)) {
+      const incomingDmgDealt = nf.damageDealt ?? prevDmg;
+      if (incomingDmgDealt > prevDmg && (nf.comboCount > prevCombo || incomingDmgDealt - prevDmg >= 20)) {
         const koScored = snapshot.fighters.some((other) => other.team !== nf.team && other.hp <= 0);
         this.comboRecorder.onHit(
           snapshot.globalTime,
           nf.index,
           nf.id,
-          nf.playerName || f.def.name,
+          nf.playerName || f.playerName || f.def.name,
           opp.playerName || opp.def.name,
           nf.team,
           Math.max(1, nf.comboCount),
-          nf.damageDealt - prevDmg,
+          incomingDmgDealt - prevDmg,
           koScored,
           nf.isRageActive
         );
       }
       const dist = Math.hypot(nf.x - f.x, nf.y - f.y);
+      let localKeepsOwnVx = false;
+      let keepPredictedActionAnim = false;
       this.guestFighterTargets[i] = {
         x: nf.x,
         y: nf.y,
@@ -17693,7 +23482,49 @@ var GameEngine = class _GameEngine {
         receivedAt: nowPerf,
         grounded: nf.grounded
       };
-      if (dist > 150) {
+      const localIdx = this.config.localPlayerIndex ?? -1;
+      const ackSeqForFighter = snapshot.ackSeqs?.[i];
+      if (i === localIdx && this.config.mode !== "online_spectator") {
+        const serverStunOrFrozen = nf.hp <= 0 || (nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0;
+        const actionRec = this.netcode.reconcilePredictedAction(
+          ackSeqForFighter,
+          nf.animState,
+          Boolean(nf.isBlocking),
+          nf.dashCooldown,
+          nf.skillCooldowns,
+          nf.actionLockTimer,
+          serverStunOrFrozen
+        );
+        keepPredictedActionAnim = actionRec.keepLocalAnim;
+        const reconciled = this.netcode.reconcileLocalFighter(
+          i,
+          f.x,
+          f.y,
+          nf.x,
+          nf.y,
+          nf.vx,
+          nf.vy,
+          nf.grounded,
+          nf.facing,
+          nf.jumpsUsed ?? f.jumpsUsed,
+          ackSeqForFighter,
+          f,
+          physicsEnv,
+          this.hitStopTimer > 0
+        );
+        const predictingLocal = this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver && nf.hp > 0 && !((nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0 || (nf.rootTimer ?? 0) > 0);
+        localKeepsOwnVx = predictingLocal;
+        if (!predictingLocal || reconciled.hardSnapped) {
+          f.x = reconciled.x;
+          f.y = reconciled.y;
+          f.vx = reconciled.vx;
+          f.vy = reconciled.vy;
+          f.grounded = reconciled.grounded;
+        } else {
+          f.x = reconciled.x;
+          f.y = reconciled.y;
+        }
+      } else if (dist > 150) {
         f.x = nf.x;
         f.y = nf.y;
       }
@@ -17708,10 +23539,22 @@ var GameEngine = class _GameEngine {
       f.reviveProgress = nf.reviveProgress ?? 0;
       f.bossPhase = nf.bossPhase ?? (f.def.id === RAID_BOSS_ID ? 1 : f.bossPhase);
       f.isEnraged = Boolean(nf.isEnraged);
-      f.vx = nf.vx;
-      f.vy = nf.vy;
-      f.facing = nf.facing;
-      f.grounded = nf.grounded;
+      if (!localKeepsOwnVx) {
+        f.vx = nf.vx;
+        f.vy = nf.vy;
+        f.grounded = nf.grounded;
+      }
+      if (!keepPredictedActionAnim) {
+        f.facing = nf.facing;
+        f.animState = nf.animState;
+        f.animTime = nf.animTime;
+        f.actionLockTimer = nf.actionLockTimer;
+        f.squashX = nf.squashX;
+        f.squashY = nf.squashY;
+        f.isBlocking = Boolean(nf.isBlocking);
+        f.dashCooldown = nf.dashCooldown;
+        f.dashTimer = nf.dashTimer ?? 0;
+      }
       f.hp = nf.hp;
       f.maxHp = nf.maxHp;
       f.delayedHp = nf.delayedHp;
@@ -17720,12 +23563,7 @@ var GameEngine = class _GameEngine {
       f.rageRemaining = nf.rageRemaining;
       f.width = f.def.id === "goku" && f.isRageActive ? 140 : 50;
       f.height = f.def.id === "goku" && f.isRageActive ? 255 : 88;
-      f.animState = nf.animState;
-      f.animTime = nf.animTime;
-      f.actionLockTimer = nf.actionLockTimer;
       f.hitFlashTimer = nf.hitFlashTimer;
-      f.squashX = nf.squashX;
-      f.squashY = nf.squashY;
       f.attackStep = nf.attackStep;
       f.activeHitbox = {
         ...f.activeHitbox,
@@ -17738,11 +23576,11 @@ var GameEngine = class _GameEngine {
         isHeavy: nf.activeHitbox?.isHeavy ?? false
       };
       f.skillCooldowns = [...nf.skillCooldowns];
-      f.skillMaxCooldowns = [...nf.skillMaxCooldowns];
-      f.dashCooldown = nf.dashCooldown;
+      if (nf.skillMaxCooldowns) {
+        f.skillMaxCooldowns = [...nf.skillMaxCooldowns];
+      }
       f.comboCount = nf.comboCount;
       f.comboMultiplier = nf.comboMultiplier;
-      f.isBlocking = Boolean(nf.isBlocking);
       f.invulnTimer = nf.invulnTimer ?? 0;
       f.stunTimer = nf.stunTimer ?? 0;
       f.rootTimer = nf.rootTimer ?? 0;
@@ -17763,8 +23601,10 @@ var GameEngine = class _GameEngine {
       f.megumiShadowTimer = nf.megumiShadowTimer || 0;
       f.attachedVineId = nf.attachedVineId ?? null;
       f.vineAngle = nf.vineAngle || 0;
+      if (nf.vineAngularVel !== void 0) f.vineAngularVel = nf.vineAngularVel;
       f.wallClingSide = nf.wallClingSide ?? 0;
       f.wallStamina = nf.wallStamina ?? 1;
+      if (nf.wallCooldown !== void 0) f.wallCooldown = nf.wallCooldown;
       f.lmsTimer = nf.lmsTimer ?? 0;
       f.chiliTimer = nf.chiliTimer ?? 0;
       f.rollingTimer = nf.rollingTimer ?? 0;
@@ -17788,6 +23628,9 @@ var GameEngine = class _GameEngine {
       f.kashimoOrbTargetX = nf.kashimoOrbTargetX || 0;
       f.kashimoOrbTargetY = nf.kashimoOrbTargetY || 0;
       f.kashimoStormTimer = nf.kashimoStormTimer || 0;
+      if (nf.juggleHitsTaken !== void 0) f.juggleHitsTaken = nf.juggleHitsTaken;
+      if (nf.jumpsUsed !== void 0 && !localKeepsOwnVx) f.jumpsUsed = nf.jumpsUsed;
+      if (nf.dropThroughTimer !== void 0 && !localKeepsOwnVx) f.dropThroughTimer = nf.dropThroughTimer;
       if (nf.modelSwapId !== void 0) f.modelSwapId = nf.modelSwapId ?? null;
       f.ryuHeat = nf.ryuHeat ?? 0;
       f.ryuOverheated = Boolean(nf.ryuOverheated);
@@ -17797,6 +23640,23 @@ var GameEngine = class _GameEngine {
       f.ryuGraniteHoldTimer = nf.ryuGraniteChargeTimer ?? 0;
       f.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer ?? 0;
       f.ryuRageBeamTimer = nf.ryuRageBeamTimer ?? 0;
+      f.hakariShutterTimer = nf.hakariShutterTimer ?? 0;
+      f.hakariClampTimer = nf.hakariClampTimer ?? 0;
+      f.hakariClampBehindDir = nf.hakariClampBehindDir ?? 0;
+      f.hakariPunchFxTimer = nf.hakariPunchFxTimer ?? 0;
+      f.hakariKickTimer = nf.hakariKickTimer ?? 0;
+      f.hakariJackpotTimer = nf.hakariJackpotTimer ?? 0;
+      f.luffyGear4Timer = nf.luffyGear4Timer ?? 0;
+      f.luffyStretchTimer = nf.luffyStretchTimer ?? 0;
+      f.luffyStretchTargetX = nf.luffyStretchTargetX ?? 0;
+      f.luffyStretchTargetY = nf.luffyStretchTargetY ?? 0;
+      f.luffyGatlingTimer = nf.luffyGatlingTimer ?? 0;
+      f.luffyBoltCatchTimer = nf.luffyBoltCatchTimer ?? 0;
+      f.luffyGiantPunchTimer = nf.luffyGiantPunchTimer ?? 0;
+      f.luffyWallSlamTimer = nf.luffyWallSlamTimer ?? 0;
+      f.aceEnteiTimer = nf.aceEnteiTimer ?? 0;
+      f.aceComboTimer = nf.aceComboTimer ?? 0;
+      f.aceBreathTimer = nf.aceBreathTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -17815,21 +23675,25 @@ var GameEngine = class _GameEngine {
         aimAngle: nf.activeBeam.aimAngle
       } : null;
       f.copiedSkill = nf.copiedSkillName ? { sourceCharId: opp.def.id, slot: 0, name: nf.copiedSkillName } : null;
-      f.copyableSkills = (nf.copyReadySkills ?? []).map((name, idx) => ({
-        sourceCharId: opp.def.id,
-        slot: idx % 3,
-        name,
-        skillId: name
-      }));
+      if (nf.copyReadySkills !== void 0) {
+        f.copyableSkills = nf.copyReadySkills.map((name, idx) => ({
+          sourceCharId: opp.def.id,
+          slot: idx % 3,
+          name,
+          skillId: name
+        }));
+      }
       f.copyLockedThisRound = Boolean(nf.copyLockedThisRound);
-      f.adaptedSkills = new Set(nf.adaptedSkillNames ?? []);
-      f.roundsWon = nf.roundsWon;
-      f.damageDealt = nf.damageDealt;
-      f.maxCombo = nf.maxCombo;
-      f.critsLanded = nf.critsLanded;
-      f.kills = nf.kills;
-      f.skillsUsed = nf.skillsUsed;
-      f.buffs = nf.buffs ?? [];
+      if (nf.adaptedSkillNames !== void 0) {
+        f.adaptedSkills = new Set(nf.adaptedSkillNames);
+      }
+      if (nf.roundsWon !== void 0) f.roundsWon = nf.roundsWon;
+      if (nf.damageDealt !== void 0) f.damageDealt = nf.damageDealt;
+      if (nf.maxCombo !== void 0) f.maxCombo = nf.maxCombo;
+      if (nf.critsLanded !== void 0) f.critsLanded = nf.critsLanded;
+      if (nf.kills !== void 0) f.kills = nf.kills;
+      if (nf.skillsUsed !== void 0) f.skillsUsed = nf.skillsUsed;
+      if (nf.buffs !== void 0) f.buffs = nf.buffs;
     }
     const prevProjPos = /* @__PURE__ */ new Map();
     for (const pr of this.pool.projectiles) {
@@ -17910,8 +23774,10 @@ var GameEngine = class _GameEngine {
         squashY: nm.squashY ?? 1
       };
     });
-    if (Array.isArray(snapshot.brokenPlatforms)) {
-      this.platformBrokenTimers = snapshot.brokenPlatforms;
+    if (Array.isArray(snapshot.brokenPlatforms) && snapshot.brokenPlatforms.length > 0) {
+      this.platformBrokenTimers = snapshot.brokenPlatforms.map((t) => t > 0.01 ? t : 0);
+    } else if (this.platformBrokenTimers.some((t) => t > 0)) {
+      this.platformBrokenTimers = this.map.platforms.map(() => 0);
     }
     if (Array.isArray(snapshot.vineAngles)) {
       this.vineStates = snapshot.vineAngles.map((a) => ({ angle: a, angularVel: 0 }));
@@ -17987,6 +23853,16 @@ var GameEngine = class _GameEngine {
           this.screenFlashColor = ev.color;
           this.screenFlashAlpha = ev.alpha;
         }
+      } else if (ev.kind === "finisher" && isFinisherKind(ev.finisherKind)) {
+        this.finisherFx = instantiateFinisherFx({
+          kind: ev.finisherKind,
+          x: ev.x,
+          y: ev.y,
+          victimIndex: ev.victimIndex,
+          primary: ev.primary,
+          secondary: ev.secondary
+        });
+        soundEngine.playFinisherSfx(ev.finisherKind);
       }
     }
     if (snapshot.roundIntroTimer <= 0 && !snapshot.isMatchOver && nowPerf - this.lastGuestReplayPerf >= 40) {
@@ -18019,6 +23895,41 @@ var GameEngine = class _GameEngine {
       this.emitHud();
     }
   }
+  applyNetMeta(meta) {
+    if (!this.isOnlineGuest || !meta || !Array.isArray(meta.fighters)) return;
+    for (const fm of meta.fighters) {
+      const f = this.fighters[fm.index];
+      if (!f) continue;
+      if (fm.playerName !== void 0) f.playerName = fm.playerName;
+      if (fm.skinId !== void 0) {
+        f.skinId = fm.skinId ?? null;
+        f.skinDef = fm.skinId ? getSkinById(fm.skinId) : null;
+      }
+      if (fm.modelSwapId !== void 0) f.modelSwapId = fm.modelSwapId ?? null;
+      if (fm.skillMaxCooldowns) {
+        f.skillMaxCooldowns = [...fm.skillMaxCooldowns];
+      }
+      if (fm.copyReadySkills !== void 0) {
+        const opp = this.getNearestEnemy(f);
+        f.copyableSkills = fm.copyReadySkills.map((name, idx) => ({
+          sourceCharId: opp.def.id,
+          slot: idx % 3,
+          name,
+          skillId: name
+        }));
+      }
+      if (fm.adaptedSkillNames !== void 0) {
+        f.adaptedSkills = new Set(fm.adaptedSkillNames);
+      }
+      if (fm.buffs !== void 0) f.buffs = fm.buffs;
+      f.roundsWon = fm.roundsWon;
+      f.damageDealt = fm.damageDealt;
+      f.maxCombo = fm.maxCombo;
+      f.critsLanded = fm.critsLanded;
+      f.kills = fm.kills;
+      f.skillsUsed = fm.skillsUsed;
+    }
+  }
   updateOnlineGuest(dt) {
     this.globalTime += dt;
     this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
@@ -18040,21 +23951,135 @@ var GameEngine = class _GameEngine {
     if (this.timeRemaining > 0 && this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver) {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     }
+    this.tickFinisherFx(dt);
+    this.netcode.decayVisualOffsets(dt);
+    const localIdx = this.config.localPlayerIndex ?? -1;
+    const isPlayingGuest = this.config.mode !== "online_spectator" && localIdx >= 0 && localIdx < this.fighters.length && this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver;
     const nowPerf = performance.now();
-    const posAlpha = 1 - Math.exp(-46 * dt);
-    const maxExtrap = Math.min(0.085, Math.max(0.045, this.snapshotIntervalEma * 1.75));
+    if (isPlayingGuest) {
+      const localFighter = this.fighters[localIdx];
+      const localInp = this.input.getPlayerInput(0);
+      const flags = extractInputFlags(localInp);
+      const nextSeq = ++this.lastLocalInputSeq;
+      this.netcode.recordLocalInput(
+        nextSeq,
+        dt,
+        flags,
+        localInp.justPressed.up,
+        localFighter.facing,
+        this.globalTime
+      );
+      if (this.onLocalInputTick) {
+        let changed = this.prevExportedActions === null || localInp.doubleTapDashDir !== 0;
+        if (!changed && this.prevExportedActions) {
+          for (const k of Object.keys(flags)) {
+            if (flags[k] !== this.prevExportedActions[k]) {
+              changed = true;
+              break;
+            }
+          }
+        }
+        if (changed || nowPerf - this.lastInputEmitPerf >= 18) {
+          this.prevExportedActions = { ...flags };
+          this.lastInputEmitPerf = nowPerf;
+          this.onLocalInputTick(nextSeq, flags, localInp.doubleTapDashDir, !changed);
+        }
+      }
+      const actionFeedback = this.netcode.predictLocalAction(
+        localFighter,
+        nextSeq,
+        localInp.justPressed,
+        flags,
+        localInp.doubleTapDashDir
+      );
+      if (actionFeedback) {
+        if (actionFeedback.sfx === "dash") soundEngine.playSfx("dash");
+        else if (actionFeedback.sfx === "punch") soundEngine.playSfx("punch");
+        else if (actionFeedback.sfx === "click") soundEngine.playSfx("click");
+        else soundEngine.playSfx("slash");
+      }
+      this.netcode.predictLocalFighter(
+        localFighter,
+        flags,
+        localInp.justPressed.up,
+        dt,
+        this.buildPhysicsEnv()
+      );
+    }
+    const posAlpha = 1 - Math.exp(-38 * dt);
+    const maxExtrap = this.netcode.getMaxExtrapSec();
+    const interpDelay = this.netcode.getInterpDelaySec();
+    const buf = this.snapBuf;
+    let ia = -1;
+    let interpU = 0;
+    let interpOk = false;
+    let beyondLast = 0;
+    if (buf.length >= 2 && this.clockOff !== null) {
+      const renderT = nowPerf / 1e3 - this.clockOff - interpDelay;
+      const lastT = buf[buf.length - 1].t;
+      if (renderT >= lastT) {
+        ia = buf.length - 1;
+        beyondLast = Math.min(maxExtrap, renderT - lastT);
+        interpOk = true;
+      } else if (renderT >= buf[0].t) {
+        for (let k = buf.length - 2; k >= 0; k--) {
+          if (buf[k].t <= renderT) {
+            ia = k;
+            const span = buf[k + 1].t - buf[k].t;
+            interpU = span > 1e-4 ? Math.min(1, Math.max(0, (renderT - buf[k].t) / span)) : 1;
+            interpOk = true;
+            break;
+          }
+        }
+      }
+    }
+    const smoothA = 1 - Math.exp(-36 * dt);
+    const dampedExtrapT = beyondLast > 0 ? (1 - Math.exp(-8.5 * beyondLast)) / 8.5 : 0;
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
       const tgt = this.guestFighterTargets[i];
-      if (tgt) {
-        const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1e3));
-        const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
-        const targetY = tgt.grounded && tgt.vy >= 0 ? tgt.y : Math.min(
-          this.map.groundY,
-          tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
-        );
-        f.x += (targetX - f.x) * posAlpha;
-        f.y += (targetY - f.y) * posAlpha;
+      if (tgt && !(isPlayingGuest && i === localIdx)) {
+        if (interpOk && ia >= 0) {
+          const A = buf[ia].fs[i];
+          const B = ia + 1 < buf.length ? buf[ia + 1].fs[i] : A;
+          if (A && B) {
+            let tx;
+            let ty;
+            if (ia + 1 >= buf.length) {
+              const grav = computeFighterGravity(f.def.id, this.map.gravityScale, A.juggleHitsTaken);
+              tx = A.x + A.vx * dampedExtrapT;
+              ty = A.grounded && A.vy >= 0 ? A.y : Math.min(
+                this.map.groundY,
+                A.y + A.vy * dampedExtrapT + 0.5 * grav * dampedExtrapT * dampedExtrapT
+              );
+            } else if (Math.hypot(B.x - A.x, B.y - A.y) > 200) {
+              tx = interpU > 0.5 ? B.x : A.x;
+              ty = interpU > 0.5 ? B.y : A.y;
+            } else {
+              tx = A.x + (B.x - A.x) * interpU;
+              ty = A.y + (B.y - A.y) * interpU;
+            }
+            tx = Math.max(42, Math.min(this.map.worldWidth - 42, tx));
+            if (Math.hypot(tx - f.x, ty - f.y) > 150) {
+              f.x = tx;
+              f.y = ty;
+            } else {
+              f.x += (tx - f.x) * smoothA;
+              f.y += (ty - f.y) * smoothA;
+            }
+          }
+        } else {
+          const rawExtrap = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1e3));
+          const extrapSec = (1 - Math.exp(-8.5 * rawExtrap)) / 8.5;
+          const grav = computeFighterGravity(f.def.id, this.map.gravityScale, f.juggleHitsTaken);
+          const targetX = Math.max(42, Math.min(this.map.worldWidth - 42, tgt.x + tgt.vx * extrapSec));
+          const targetY = tgt.grounded && tgt.vy >= 0 ? tgt.y : Math.min(
+            this.map.groundY,
+            tgt.y + tgt.vy * extrapSec + 0.5 * grav * extrapSec * extrapSec
+          );
+          f.x += (targetX - f.x) * posAlpha;
+          f.y += (targetY - f.y) * posAlpha;
+        }
       }
       f.animTime += dt;
       f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
@@ -18118,6 +24143,7 @@ var GameEngine = class _GameEngine {
     }
     this.globalTime += dt;
     this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
+    this.tickFinisherFx(dt);
     if (this.rageCutin) {
       this.rageCutin.timer -= dt;
       if (this.rageCutin.timer <= 0) {
@@ -18213,7 +24239,22 @@ var GameEngine = class _GameEngine {
       if (f.hp <= 0 || f.isDowned) {
         inp = emptyInput;
       } else if (this.config.mode === "practice" && i === 1) {
-        inp = emptyInput;
+        const beh = this.trainingOptions.dummyBehavior;
+        if (beh === "ai_normal" || beh === "ai_expert") {
+          inp = this.botAi.computeInput(
+            dt,
+            f,
+            targetOpp,
+            beh === "ai_expert" ? "expert" : "normal",
+            this.map,
+            this.zones,
+            this.weather,
+            this.config.rageEnabled
+          );
+        } else {
+          inp = computeTrainingDummyInput(beh, f, targetOpp, this.globalTime, this.practiceDummyPrevInput);
+          this.practiceDummyPrevInput = inp;
+        }
       } else if (this.isDemo) {
         inp = i === 0 ? this.demoAiP1.computeInput(dt, f, targetOpp, "hard", this.map, this.zones, this.weather, this.config.rageEnabled) : this.botAi.computeInput(dt, f, targetOpp, "hard", this.map, this.zones, this.weather, this.config.rageEnabled);
       } else if (this.isOnlineHost && f.def.id !== RAID_BOSS_ID) {
@@ -18255,7 +24296,7 @@ var GameEngine = class _GameEngine {
         }
       }
       const dummy = this.fighters[1];
-      if (dummy && dummy.hp < dummy.maxHp && this.globalTime - dummy.lastHitTakenTime >= 2.5 && dummy.stunTimer <= 0 && dummy.rootTimer <= 0 && dummy.freezeTimer <= 0 && dummy.timeStopTimer <= 0) {
+      if (this.trainingOptions.autoRegenHp && dummy && dummy.hp < dummy.maxHp && this.globalTime - dummy.lastHitTakenTime >= 2.5 && dummy.stunTimer <= 0 && dummy.rootTimer <= 0 && dummy.freezeTimer <= 0 && dummy.timeStopTimer <= 0) {
         dummy.hp = dummy.maxHp;
         dummy.delayedHp = dummy.maxHp;
         dummy.burnTimer = 0;
@@ -18264,6 +24305,39 @@ var GameEngine = class _GameEngine {
         dummy.antiHealFactor = 0;
         dummy.juggleHitsTaken = 0;
         this.pool.spawnFloatingText(dummy.x, dummy.y - 98, "DUMMY FULL 4000 HP", "#34D399", false, 0.92);
+      }
+      const p1 = this.fighters[0];
+      if (p1) {
+        if (this.trainingOptions.infiniteRage) p1.rage = 100;
+        if (this.trainingOptions.noCooldowns) {
+          p1.skillCooldowns = [0, 0, 0];
+          p1.dashCooldown = 0;
+        }
+        const dbg = collectDebugHitboxes(this.fighters, this.pool.projectiles);
+        const isActive = Boolean(p1.activeHitbox?.active);
+        const activeSkill = p1.activeHitbox?.skillId ? p1.def.skills.find((s) => s.id === p1.activeHitbox.skillId) : void 0;
+        const dmgEst = Math.round(
+          activeSkill ? activeSkill.damage : p1.baseDamage * (p1.activeHitbox?.isHeavy ? 1.45 : 1)
+        );
+        const startup = isActive ? p1.activeHitbox.isHeavy ? 8 : 5 : 0;
+        const activeFrames = isActive ? p1.activeHitbox.isHeavy ? 7 : 5 : 0;
+        const recovery = isActive ? p1.activeHitbox.isHeavy ? 14 : 9 : 0;
+        const hitstun = isActive ? p1.activeHitbox.isHeavy ? 22 : 14 : 0;
+        const blockstun = isActive ? p1.activeHitbox.isHeavy ? 13 : 8 : 0;
+        this.lastFrameData = {
+          lastMoveName: activeSkill?.name || (isActive ? p1.activeHitbox.isHeavy ? "\u0110\xF2n m\u1EA1nh" : "\u0110\xF2n th\u01B0\u1EDDng" : p1.animState),
+          lastMoveDamage: isActive ? dmgEst : 0,
+          startupFrames: startup,
+          activeFrames,
+          recoveryFrames: recovery,
+          hitstunFrames: hitstun,
+          blockstunFrames: blockstun,
+          frameAdvantage: hitstun - recovery,
+          distancePx: dummy ? Math.round(Math.hypot(dummy.x - p1.x, dummy.y - p1.y)) : 0,
+          p1State: p1.animState,
+          p2State: dummy ? dummy.animState : "idle",
+          activeHitboxCount: dbg.filter((b) => b.kind === "hitbox" || b.kind === "projectile").length
+        };
       }
     }
     if (this.fighters[0].hp > 0) {
@@ -18547,6 +24621,14 @@ var GameEngine = class _GameEngine {
     f.bananaBowTimer = Math.max(0, f.bananaBowTimer - dt);
     f.greenBananaTimer = Math.max(0, f.greenBananaTimer - dt);
     f.bananaPeelArmorTimer = Math.max(0, f.bananaPeelArmorTimer - dt);
+    f.hakariShutterTimer = Math.max(0, f.hakariShutterTimer - dt);
+    f.hakariClampTimer = Math.max(0, f.hakariClampTimer - dt);
+    if (f.hakariClampTimer <= 0) f.hakariClampBehindDir = 0;
+    f.hakariPunchFxTimer = Math.max(0, f.hakariPunchFxTimer - dt);
+    f.luffyGear4Timer = Math.max(0, f.luffyGear4Timer - dt);
+    f.luffyStretchTimer = Math.max(0, f.luffyStretchTimer - dt);
+    f.luffyGiantPunchTimer = Math.max(0, f.luffyGiantPunchTimer - dt);
+    f.luffyWallSlamTimer = Math.max(0, f.luffyWallSlamTimer - dt);
     f.binhReflectCooldown = Math.max(0, f.binhReflectCooldown - dt);
     if (f.def.id === "banana_guy") {
       if (f.bananaBodyMissing && f.skillCooldowns[0] <= 0) {
@@ -18575,7 +24657,7 @@ var GameEngine = class _GameEngine {
     }
     if (f.hp > 0 && !f.isDowned && f.hp < f.maxHp && f.timeStopTimer <= 0) {
       const baseRegen = f.def.id === RAID_BOSS_ID ? 15 : this.isBossFight && f.team === 0 ? 30 : 1;
-      this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec));
+      this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec) * (f.regenBoostMult || 1));
     }
     if (f.kashimoOrbTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
       f.kashimoOrbTimer = Math.max(0, f.kashimoOrbTimer - dt);
@@ -18592,7 +24674,7 @@ var GameEngine = class _GameEngine {
           this.applyDamage(
             f,
             beamTarget,
-            f.baseDamage * 0.34,
+            f.baseDamage * 0.425,
             "volt_orb_beams",
             "electric",
             (beamTarget.x >= f.x ? 1 : -1) * 70,
@@ -18607,7 +24689,7 @@ var GameEngine = class _GameEngine {
         }
         for (const m of this.minions) {
           if (this.isEnemyMinion(f, m) && m.hp > 0 && Math.hypot(m.x - f.kashimoOrbTargetX, m.y - 26 - f.kashimoOrbTargetY) < 70) {
-            this.applyDamageToMinion(f, m, f.baseDamage * 0.34, "electric", 65, -40, 0.45, false);
+            this.applyDamageToMinion(f, m, f.baseDamage * 0.425, "electric", 65, -40, 0.45, false);
           }
         }
       }
@@ -18618,7 +24700,7 @@ var GameEngine = class _GameEngine {
       if (f.kashimoStormTick <= 0) {
         f.kashimoStormTick = 0.25;
         const strikeX = 75 + Math.random() * Math.max(100, this.map.worldWidth - 150);
-        this.triggerLightningStrike(f, strikeX, this.map.groundY, 78, f.baseDamage * 0.88, f.kashimoStormCastId, 0.55, false);
+        this.triggerLightningStrike(f, strikeX, this.map.groundY, 78, f.baseDamage * 1.1, f.kashimoStormCastId, 0.55, false);
       }
     }
     if (f.lmsTimer > 0 && f.hp > 0 && f.hp < f.maxHp) {
@@ -18626,10 +24708,30 @@ var GameEngine = class _GameEngine {
     } else if (f.def.id === "megumi" && f.isRageActive && f.hp > 0 && f.hp < f.maxHp) {
       this.applyHeal(f, dt * 9);
     }
+    if (f.hakariJackpotTimer > 0 && f.hp > 0) {
+      f.hakariJackpotTimer = Math.max(0, f.hakariJackpotTimer - dt);
+      if (f.hp < f.maxHp) {
+        this.applyHeal(f, dt * HAKARI_CONSTANTS.JACKPOT_REGEN_PER_SEC);
+      }
+      if (Math.random() < 0.4 && this.settings.combatEffects) {
+        this.pool.spawnParticle(
+          f.x + (Math.random() - 0.5) * 34,
+          f.y - 16 - Math.random() * 58,
+          (Math.random() - 0.5) * 30,
+          -95,
+          4.2,
+          "#86EFAC",
+          0.38,
+          "circle",
+          0
+        );
+      }
+    }
     const dotParticleChanceMult = this.settings.graphicsQuality === "potato" || this.settings.graphicsQuality === "low" ? 0 : this.settings.graphicsQuality === "medium" ? 0.5 : 1;
     if (f.burnTimer > 0) {
       f.burnTimer -= dt;
-      f.hp = Math.max(1, f.hp - f.burnDps * dt);
+      const burnMult = f.def.id === "pyra" ? 0.2 : 1;
+      f.hp = Math.max(1, f.hp - f.burnDps * burnMult * dt);
       if (dotParticleChanceMult > 0 && Math.random() < 0.25 * dotParticleChanceMult && this.settings.combatEffects) {
         this.pool.spawnParticle(f.x + (Math.random() - 0.5) * 24, f.y - 40, 0, -55, 4, "#F97316", 0.35, "circle", 0);
       }
@@ -18753,7 +24855,7 @@ var GameEngine = class _GameEngine {
           (Math.random() - 0.5) * 40,
           -90,
           4,
-          f.def.id === "gojo" ? "#A855F7" : f.def.id === "sukuna" ? "#DC2626" : "#F59E0B",
+          f.def.id === "gojo" ? "#A855F7" : f.def.id === "sukuna" ? "#DC2626" : f.def.id === "hakari" ? "#4ADE80" : "#F59E0B",
           0.4,
           "circle",
           0
@@ -18885,6 +24987,377 @@ var GameEngine = class _GameEngine {
       f.activeBeam.tickAccum += dt;
       if (f.activeBeam.timer <= 0) {
         f.activeBeam = null;
+      }
+    }
+    if (f.hakariKickTimer > 0 && f.hp > 0) {
+      f.hakariKickTimer = Math.max(0, f.hakariKickTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.hakariKickTimer);
+      f.animState = "skill";
+      const target = this.fighters[f.hakariKickTargetIdx];
+      if (target && target.hp > 0 && f.hakariKickStep === 0) {
+        target.stunTimer = Math.max(target.stunTimer, 0.35);
+        target.isBlocking = false;
+        if (f.hakariKickTimer <= HAKARI_CONSTANTS.RAGE_KICK_ANIM_SEC - HAKARI_CONSTANTS.RAGE_KICK_IMPACT_DELAY) {
+          f.hakariKickStep = 1;
+          const cId = f.hakariKickCastId || ++this.skillCastSeq;
+          const kickDir = f.x <= target.x ? 1 : -1;
+          f.facing = kickDir;
+          f.x = Math.max(48, Math.min(this.map.worldWidth - 48, target.x - kickDir * 44));
+          f.y = Math.min(f.y, target.y - 14);
+          f.vx = kickDir * 240;
+          f.vy = -210;
+          f.grounded = false;
+          const targetFacing = target.facing || 1;
+          const launchKbX = targetFacing * HAKARI_CONSTANTS.RAGE_KICK_LAUNCH_KB_X;
+          this.playSfx("explosion");
+          this.triggerShake(11, 0.28);
+          this.pool.spawnBurst(target.x, target.y - 46, 22, "#86EFAC", 110, 320, 4, 9, 0.45, this.settings.graphicsQuality, "shard", 240);
+          this.pool.spawnSlashTrail(target.x, target.y - 46, targetFacing === 1 ? 0 : Math.PI, 95, "#4ADE80");
+          this.pool.spawnFloatingText(target.x, target.y - 118, "\u0110\u1EA0P XUY\xCAN C\u1EECA CH\u1EDAP!", "#86EFAC", true, 1.28);
+          this.applyDamage(
+            f,
+            target,
+            HAKARI_CONSTANTS.RAGE_KICK_DAMAGE_HIT2,
+            "hakari_heavy_kick",
+            "physical",
+            launchKbX,
+            HAKARI_CONSTANTS.RAGE_KICK_LAUNCH_KB_Y,
+            false,
+            HAKARI_CONSTANTS.RAGE_KICK_STUN_SEC,
+            true,
+            false,
+            cId
+          );
+          target.hakariClampTimer = 0.22;
+        }
+      }
+      if (f.hakariKickTimer <= 0) {
+        f.hakariKickStep = 0;
+        f.hakariKickTargetIdx = -1;
+      }
+    }
+    if (f.luffyGatlingTimer > 0 && f.hp > 0) {
+      f.luffyGatlingTimer = Math.max(0, f.luffyGatlingTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.luffyGatlingTimer);
+      const target = this.fighters[f.luffyGatlingTargetIdx];
+      const elapsed = 0.56 - f.luffyGatlingTimer;
+      const desiredTicks = Math.min(5, Math.floor(elapsed / 0.1) + 1);
+      while (f.luffyGatlingTicks < desiredTicks && target && target.hp > 0) {
+        f.luffyGatlingTicks += 1;
+        const isLast = f.luffyGatlingTicks >= 5;
+        f.facing = target.x >= f.x ? 1 : -1;
+        const mult = f.baseDamage / 48;
+        this.pool.spawnBurst(
+          target.x - f.facing * 12,
+          target.y - 46 + (Math.random() - 0.5) * 28,
+          isLast ? 14 : 6,
+          isLast ? "#FACC15" : "#EF4444",
+          70,
+          240,
+          3,
+          7,
+          0.24,
+          this.settings.graphicsQuality,
+          "spark",
+          0
+        );
+        this.playSfx(isLast ? "heavy" : "punch");
+        this.applyDamage(
+          f,
+          target,
+          (isLast ? 34 : 21) * mult,
+          "luffy_gatling_blitz",
+          "physical",
+          isLast ? f.facing * 680 : f.facing * 90,
+          isLast ? -280 : -40,
+          isLast,
+          isLast ? 0.75 : 0.28,
+          true,
+          false,
+          f.luffyGatlingCastId
+        );
+      }
+      if (f.luffyGatlingTimer <= 0) {
+        f.luffyGatlingTicks = 0;
+        f.luffyGatlingTargetIdx = -1;
+      }
+    }
+    if (f.luffyBoltCatchTimer > 0 && f.hp > 0) {
+      f.luffyBoltCatchTimer = Math.max(0, f.luffyBoltCatchTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.luffyBoltCatchTimer);
+      if (f.luffyBoltCatchTimer > 0.25 && f.vy > 0) {
+        f.vy = 0;
+        f.vx = 0;
+      }
+      if (f.luffyBoltStep === 0 && f.luffyBoltCatchTimer <= 0.5) {
+        f.luffyBoltStep = 1;
+        this.playSfx("thunder");
+        this.triggerShake(10, 0.24);
+        this.triggerFlash("#FEF08A", 0.16);
+        this.pool.spawnBurst(f.x, f.y - 68, 22, "#FEF08A", 90, 290, 4, 9, 0.42, this.settings.graphicsQuality, "spark", 0);
+        this.pool.spawnFloatingText(f.x, f.y - 122, "B\u1EAET TR\u1ECCN S\u1EA4M S\xC9T!", "#FEF08A", true, 1.24);
+      }
+      if (f.luffyBoltStep === 1 && f.luffyBoltCatchTimer <= 0.25) {
+        f.luffyBoltStep = 2;
+        const target = this.fighters[f.luffyBoltTargetIdx] || this.getEnemies(f, true).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+        this.playSfx("electric");
+        this.triggerShake(8, 0.18);
+        this.pool.spawnBurst(f.x, f.y - 54, 14, "#FFFFFF", 80, 260, 3, 7, 0.3, this.settings.graphicsQuality, "spark", 0);
+        this.pool.spawnFloatingText(f.x, f.y - 118, "N\xC9M S\xC9T!", "#FDE047", true, 1.2);
+        const startX = f.x;
+        const startY = f.y - 54;
+        const tx = target ? target.x : f.x + f.facing * 520;
+        const ty = target ? target.y - 46 : startY;
+        const angle = Math.atan2(ty - startY, tx - startX);
+        const spd = 1120;
+        f.facing = tx >= f.x ? 1 : -1;
+        this.pool.spawnProjectile({
+          id: this.nextUid("luffy_bolt"),
+          ownerIndex: f.index,
+          skillId: "luffy_bajrang_bolt",
+          castId: f.luffyBoltCastId || ++this.skillCastSeq,
+          element: "electric",
+          x: startX,
+          y: startY,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          radius: 20,
+          damage: 190 * (f.baseDamage / 48),
+          knockbackX: f.facing * 520,
+          knockbackY: -260,
+          life: 1.5,
+          maxLife: 1.5,
+          color: "#FEF08A",
+          kind: "lightning_bolt",
+          gravity: 0,
+          bounces: 0,
+          piercing: false,
+          angle,
+          stunDuration: 0.9,
+          guardBreak: true
+        });
+      }
+      if (f.luffyBoltCatchTimer <= 0) {
+        f.luffyBoltStep = 0;
+        f.luffyBoltTargetIdx = -1;
+      }
+    }
+    if (f.aceBreathTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.aceBreathTimer = Math.max(0, f.aceBreathTimer - dt);
+      const elapsed = 0.65 - f.aceBreathTimer;
+      const expectedTicks = Math.min(5, Math.floor(elapsed / 0.12) + 1);
+      if (expectedTicks > f.aceBreathTicks) {
+        f.aceBreathTicks = expectedTicks;
+        const reach = 230;
+        const breathY = f.y - 48;
+        const dmgScale = f.baseDamage / 49;
+        for (let p = 0; p < 4; p++) {
+          this.pool.spawnParticle(
+            f.x + f.facing * (34 + Math.random() * 60),
+            breathY + (Math.random() - 0.5) * 18,
+            f.facing * (320 + Math.random() * 190),
+            (Math.random() - 0.5) * 90,
+            7 + Math.random() * 6,
+            p % 2 === 0 ? "#F97316" : "#FDE047",
+            0.24,
+            "circle",
+            0
+          );
+        }
+        for (const e of this.getEnemies(f, true)) {
+          const dx = (e.x - f.x) * f.facing;
+          if (dx >= -10 && dx <= reach && Math.abs(e.y - f.y) < 105) {
+            this.applyDamage(
+              f,
+              e,
+              15 * dmgScale,
+              "pyra_nova",
+              "fire",
+              f.facing * 120,
+              -45,
+              false,
+              0.36,
+              false,
+              // Blockable per spec!
+              false,
+              f.aceBreathCastId || ++this.skillCastSeq
+            );
+            if (!e.isBlocking) {
+              e.burnTimer = Math.max(e.burnTimer, 2.5);
+              e.burnDps = 16;
+            }
+          }
+        }
+        for (const m of this.minions) {
+          const dx = (m.x - f.x) * f.facing;
+          if (this.isEnemyMinion(f, m) && dx >= -10 && dx <= reach && Math.abs(m.y - f.y) < 105) {
+            this.applyDamageToMinion(f, m, 15 * dmgScale, "fire", f.facing * 110, -40, 0.35, false);
+            m.burnTimer = Math.max(m.burnTimer || 0, 2.5);
+            m.burnDps = 16;
+          }
+        }
+      }
+    }
+    if (f.aceEnteiTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.aceEnteiTimer = Math.max(0, f.aceEnteiTimer - dt);
+      if (f.aceEnteiTimer > 0.42) {
+        if (f.vy > -40) f.vy = Math.min(f.vy, -12);
+        f.vx *= 0.85;
+        if (this.settings.combatEffects && Math.random() < 0.55) {
+          const orbX = f.x;
+          const orbY = f.y - 122;
+          const ang = Math.random() * Math.PI * 2;
+          this.pool.spawnParticle(
+            orbX + Math.cos(ang) * 76,
+            orbY + Math.sin(ang) * 76,
+            -Math.cos(ang) * 180,
+            -Math.sin(ang) * 180,
+            5,
+            Math.random() < 0.5 ? "#F97316" : "#FEF08A",
+            0.28,
+            "circle",
+            0
+          );
+        }
+      }
+      if (f.aceEnteiStep === 0 && f.aceEnteiTimer <= 0.42) {
+        f.aceEnteiStep = 1;
+        const target = this.getNearestEnemy(f);
+        const tx = target ? target.x : f.aceEnteiTargetX || f.x + f.facing * 320;
+        const ty = target ? target.y - 36 : this.map.groundY - 24;
+        const sx = f.x;
+        const sy = f.y - 118;
+        const ang = Math.atan2(ty - sy, tx - sx);
+        const spd = 860;
+        const dmgScale = f.baseDamage / 49;
+        f.facing = tx >= f.x ? 1 : -1;
+        this.playSfx("explosion");
+        this.triggerShake(13, 0.34);
+        this.triggerFlash("#FB923C", 0.25);
+        this.pool.spawnFloatingText(f.x, f.y - 165, "\u0110\u1EA0I VI\xCAM GI\u1EDAI \xB7 VI\xCAM \u0110\u1EBE!", "#FDE047", true, 1.32);
+        this.pool.spawnProjectile({
+          id: this.nextUid("ace_entei"),
+          ownerIndex: f.index,
+          skillId: "pyra_pillar",
+          castId: f.aceEnteiCastId || ++this.skillCastSeq,
+          element: "fire",
+          x: sx,
+          y: sy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          radius: 64,
+          damage: 138 * dmgScale,
+          knockbackX: f.facing * 520,
+          knockbackY: -360,
+          life: 2,
+          maxLife: 2,
+          color: "#F97316",
+          kind: "fireball",
+          gravity: 0,
+          bounces: 0,
+          piercing: false,
+          homing: false,
+          angle: ang,
+          stunDuration: 1,
+          guardBreak: true,
+          burnDuration: 4,
+          explodeRadius: 190,
+          breaksPlatforms: true
+        });
+      }
+      if (f.aceEnteiTimer <= 0) {
+        f.aceEnteiStep = 0;
+      }
+    }
+    if (f.aceComboTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.aceComboTimer = Math.max(0, f.aceComboTimer - dt);
+      const elapsed = 0.92 - f.aceComboTimer;
+      const target = this.fighters[f.aceComboTargetIdx] || this.getNearestEnemy(f);
+      const dmgScale = f.baseDamage / 49;
+      const punchTick = Math.min(4, Math.floor(elapsed / 0.14) + 1);
+      if (punchTick > f.aceComboTicks && target && target.hp > 0) {
+        f.aceComboTicks = punchTick;
+        f.facing = target.x >= f.x ? 1 : -1;
+        this.playSfx(punchTick === 4 ? "heavy" : "punch");
+        this.pool.spawnBurst(
+          target.x,
+          target.y - 46,
+          punchTick === 4 ? 14 : 7,
+          punchTick === 4 ? "#FDE047" : "#F97316",
+          60,
+          210,
+          3,
+          6,
+          0.22,
+          this.settings.graphicsQuality,
+          "spark",
+          0
+        );
+        const isUppercut = punchTick === 4;
+        this.applyDamage(
+          f,
+          target,
+          (isUppercut ? 34 : 18) * dmgScale,
+          "pyra_nova",
+          "fire",
+          f.facing * (isUppercut ? 120 : 28),
+          isUppercut ? -580 : -60,
+          isUppercut,
+          isUppercut ? 0.85 : 0.45,
+          true,
+          // Guard break per spec!
+          isUppercut,
+          f.aceComboCastId || ++this.skillCastSeq
+        );
+        target.burnTimer = Math.max(target.burnTimer, 3);
+        target.burnDps = 20;
+        if (isUppercut) {
+          this.pool.spawnFloatingText(f.x, f.y - 118, "H\u1ECEA QUY\u1EC0N LI\xCAN HO\xC0N!", "#FB923C", true, 1.2);
+        }
+      }
+      if (f.aceComboTicks === 4 && f.aceComboTimer <= 0.18) {
+        f.aceComboTicks = 5;
+        this.playSfx("fire");
+        this.triggerShake(9, 0.24);
+        const sx = f.x + f.facing * 32;
+        const sy = f.y - 54;
+        const tx = target ? target.x : sx + f.facing * 260;
+        const ty = target ? target.y - 48 : sy - 140;
+        const ang = Math.atan2(ty - sy, tx - sx);
+        const spd = 980;
+        this.pool.spawnProjectile({
+          id: this.nextUid("ace_combo_fb"),
+          ownerIndex: f.index,
+          skillId: "pyra_nova",
+          castId: f.aceComboCastId || ++this.skillCastSeq,
+          element: "fire",
+          x: sx,
+          y: sy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          radius: 34,
+          damage: 64 * dmgScale,
+          knockbackX: f.facing * 420,
+          knockbackY: -220,
+          life: 1.5,
+          maxLife: 1.5,
+          color: "#FB923C",
+          kind: "fireball",
+          gravity: 0,
+          bounces: 0,
+          piercing: false,
+          homing: false,
+          angle: ang,
+          stunDuration: 0.9,
+          guardBreak: true,
+          burnDuration: 3.5,
+          explodeRadius: 120,
+          breaksPlatforms: true
+        });
+      }
+      if (f.aceComboTimer <= 0) {
+        f.aceComboTargetIdx = -1;
+        f.aceComboTicks = 0;
       }
     }
     if (f.def.id === "ryu") {
@@ -19633,15 +26106,8 @@ var GameEngine = class _GameEngine {
     }
     f.isBlocking = inp.block && f.rootTimer <= 0 && f.actionLockTimer <= 0 && f.rollingTimer <= 0 && f.milkCharge === 0;
     const canMove = f.actionLockTimer <= 0 && f.rootTimer <= 0 && f.rollingTimer <= 0 && !f.isBlocking && !f.activeBeam;
-    let moveSpeed = f.baseSpeed;
-    if (f.slowTimer > 0) moveSpeed *= 0.58;
-    if (f.isRageActive) moveSpeed *= f.def.id === "gojo" ? 2 : f.def.id === "megumi" ? 1.1 : 1.15;
-    if (f.def.id === "goat" && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
-    if (f.def.id === "kensei" && f.hp > 0 && f.hp < f.maxHp * 0.4) moveSpeed *= 1.15;
-    if (f.chiliTimer > 0) moveSpeed *= 1.15;
-    if (f.milkCharge > 0) moveSpeed *= 0.72;
-    const weatherMeta = WEATHER_CATALOG[this.weather];
-    const slipFactor = this.config.weatherEffectsEnabled ? weatherMeta.frictionMultiplier : 1;
+    const moveSpeed = computeFighterMoveSpeed(f);
+    const slipFactor = computeSlipFactor(this.weather, this.config.weatherEffectsEnabled);
     if (this.map.vines && this.map.vines.length > 0 && f.flyTimer <= 0) {
       if (f.attachedVineId) {
         const vIdx = this.map.vines.findIndex((v) => v.id === f.attachedVineId);
@@ -19901,13 +26367,14 @@ var GameEngine = class _GameEngine {
     const bananaRageC1Locked = f.def.id === "banana_guy" && f.isRageActive && f.bananaBunchActive;
     const bananaRageC2Locked = f.def.id === "banana_guy" && f.isRageActive && f.bananaBunchDepleted;
     const ryuLocks = f.def.id === "ryu" ? getRyuSkillLocks(this.readRyuState(f)) : [false, false, false];
+    const hakariLocks = f.def.id === "hakari" ? getHakariSkillLocks({ isRageActive: f.isRageActive, hp: f.hp, maxHp: f.maxHp }) : [false, false, false];
     const canCastSkill = !gojoSkillsLocked && !boBeamSkillsLocked && (f.actionLockTimer <= 0 || f.canCancelToSkill) && !f.isBlocking && f.rollingTimer <= 0;
     if (canCastSkill) {
       if (f.def.id !== "bo_chien_binh" && f.def.id !== "ryu" && !bananaGreenLocked && !bananaRageC1Locked && inp.justPressed.skill1 && f.skillCooldowns[0] <= 0) {
         this.executeSkill(f, opp, 0);
       } else if (!bananaGreenLocked && !bananaRageC2Locked && !ryuLocks[1] && inp.justPressed.skill2 && f.skillCooldowns[1] <= 0) {
         this.executeSkill(f, opp, 1);
-      } else if (!ryuLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
+      } else if (!ryuLocks[2] && !hakariLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
         this.executeSkill(f, opp, 2);
       }
     }
@@ -19962,14 +26429,12 @@ var GameEngine = class _GameEngine {
     if (!Number.isFinite(f.vx)) f.vx = 0;
     if (!Number.isFinite(f.vy)) f.vy = 0;
     if (!Number.isFinite(f.hp)) f.hp = f.maxHp;
-    const baseGrav = f.def.id === "graviton" ? 1280 : 1650;
-    const juggleGravBoost = 1 + f.juggleHitsTaken * 0.08;
-    const grav = baseGrav * this.map.gravityScale * juggleGravBoost;
+    const grav = computeFighterGravity(f.def.id, this.map.gravityScale, f.juggleHitsTaken);
     if (f.flyTimer <= 0) {
       f.vy += grav * dt;
     }
     if (!f.grounded && this.config.weatherEffectsEnabled && f.flyTimer <= 0) {
-      f.vx += WEATHER_CATALOG[this.weather].windForceX * 0.35 * dt;
+      f.vx += computeAirWindForceX(this.weather, this.config.weatherEffectsEnabled) * dt;
     }
     const prevGlobalTime = Math.max(0, this.globalTime - dt);
     if (f.grounded && f.y < this.map.groundY - 4) {
@@ -20155,6 +26620,15 @@ var GameEngine = class _GameEngine {
         startedAt: this.globalTime
       };
       this.playSfx("rage");
+      const healTarget = Math.round(f.maxHp * 0.25);
+      const beforeHp = f.hp;
+      this.applyHeal(f, healTarget);
+      const healed = Math.max(0, Math.round(f.hp - beforeHp));
+      if (healed > 0) {
+        this.playSfx("heal");
+        this.pool.spawnBurst(f.x, f.y - 48, 16, "#4ADE80", 40, 170, 3, 6.5, 0.4, this.settings.graphicsQuality, "circle", 0);
+        this.pool.spawnFloatingText(f.x, f.y - 148, `H\u1ED2I M\xC1U +${healed} HP!`, "#4ADE80", true, 1.16);
+      }
       this.triggerShake(16, 0.55);
       this.triggerFlash("#EC4899", 0.42);
       this.pool.spawnExplosion(f.x + f.facing * 45, f.y - 54, 130, "#EC4899", this.settings.graphicsQuality);
@@ -20183,7 +26657,7 @@ var GameEngine = class _GameEngine {
     if (f.def.id === "sukuna") {
       f.skillCooldowns = [0, 0, 0];
     }
-    const rageFlashColor = f.def.id === "gojo" ? "#6366F1" : f.def.id === "sukuna" ? "#DC2626" : f.def.id === "megumi" ? "#38BDF8" : "#F59E0B";
+    const rageFlashColor = f.def.id === "gojo" ? "#6366F1" : f.def.id === "sukuna" ? "#DC2626" : f.def.id === "megumi" ? "#38BDF8" : f.def.id === "hakari" ? "#4ADE80" : "#F59E0B";
     this.playSfx("rage");
     this.triggerShake(11, 0.3);
     this.triggerFlash(rageFlashColor, f.def.id === "gojo" ? 0.45 : 0.35);
@@ -20212,6 +26686,8 @@ var GameEngine = class _GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 118, "L\xC3NH \u0110\u1ECAA: NG\u1EE4C MA PH\u1EE4 TR\xD9 T\u1EEC!", "#F43F5E", true, 1.35);
     } else if (f.def.id === "megumi") {
       this.pool.spawnFloatingText(f.x, f.y - 118, "L\xC3NH \u0110\u1ECAA: CHIMERA SHADOW GARDEN!", "#38BDF8", true, 1.32);
+    } else if (f.def.id === "hakari") {
+      this.pool.spawnFloatingText(f.x, f.y - 118, "IDLE DEATH GAMBLE!", "#86EFAC", true, 1.36);
     } else {
       this.pool.spawnFloatingText(f.x, f.y - 108, `N\u1ED8: ${f.def.rageName}!`, "#FACC15", true, 1.3);
     }
@@ -20329,6 +26805,11 @@ var GameEngine = class _GameEngine {
         return;
       }
     }
+    if (f.def.id === "hakari") {
+      const hakariLocks = getHakariSkillLocks({ isRageActive: f.isRageActive, hp: f.hp, maxHp: f.maxHp });
+      if (hakariLocks[slot]) return;
+      if (f.hakariKickTimer > 0) return;
+    }
     f.canCancelToSkill = false;
     f.activeHitbox.active = false;
     f.lastActionType = "skill";
@@ -20373,6 +26854,7 @@ var GameEngine = class _GameEngine {
     const dmg = skill.damage * extraMult * (rage ? 1.25 : 1) * (f.baseDamage / 45);
     const dirToOpp = opp.x >= f.x ? 1 : -1;
     f.facing = dirToOpp;
+    this.playSfx(`skill:${skill.id}:${skill.element}:${rage ? "1" : "0"}`);
     switch (charId) {
       // 1. DORAEMON
       case "doraemon":
@@ -20713,84 +27195,127 @@ var GameEngine = class _GameEngine {
           this.pool.spawnFloatingText(f.x, f.y - 106, "LAST MAN STANDING!", "#FDE047", true, 1.15);
         }
         break;
-      // 7. PYRA (Lửa)
+      // 7. ACE (Hỏa Quyền — ID kept as 'pyra' for save/unlock compatibility)
       case "pyra":
         if (slot === 0) {
-          f.actionLockTimer = 0.22;
+          if (rage) {
+            f.actionLockTimer = 0.32;
+            f.vy = -660;
+            f.vx = 0;
+            f.aceEnteiTimer = 1.15;
+            f.aceEnteiStep = 0;
+            f.aceEnteiTargetX = opp.x;
+            f.aceEnteiTargetY = opp.y - 36;
+            f.aceEnteiCastId = castId;
+            f.invulnTimer = Math.max(f.invulnTimer, 0.45);
+            this.playSfx("fire");
+            this.pool.spawnBurst(f.x, f.y - 20, 14, "#F97316", 60, 210, 4, 8, 0.32, this.settings.graphicsQuality, "circle", 0);
+            this.pool.spawnFloatingText(f.x, f.y - 116, "T\u1EE4 L\u1EF0C VI\xCAM \u0110\u1EBE!", "#FB923C", true, 1.2);
+          } else {
+            f.actionLockTimer = 0.28;
+            this.playSfx("explosion");
+            const px = opp.x;
+            const py = opp.y;
+            const groundY = this.getSupportSurfaceY(px, py - 10);
+            this.pool.spawnExplosion(px, groundY - 45, 96, "#F97316", this.settings.graphicsQuality);
+            for (let k = 0; k < 14; k++) {
+              this.pool.spawnParticle(
+                px + (Math.random() - 0.5) * 62,
+                groundY - Math.random() * 140,
+                (Math.random() - 0.5) * 80,
+                -240 - Math.random() * 200,
+                6 + Math.random() * 5,
+                k % 2 === 0 ? "#EF4444" : "#FDE047",
+                0.38,
+                "circle",
+                0
+              );
+            }
+            for (const e of this.getEnemies(f, true)) {
+              if (Math.abs(e.x - px) < 82 && e.y > groundY - 210) {
+                this.applyDamage(f, e, dmg, skill.id, "fire", f.facing * 150, -470, true, 0.78, true, false, castId);
+                e.burnTimer = Math.max(e.burnTimer, 3.5);
+                e.burnDps = 20;
+              }
+            }
+            for (const m of this.minions) {
+              if (this.isEnemyMinion(f, m) && Math.abs(m.x - px) < 82 && m.y > groundY - 210) {
+                this.applyDamageToMinion(f, m, dmg, "fire", f.facing * 140, -450, 0.75, true);
+                m.burnTimer = Math.max(m.burnTimer || 0, 3.5);
+                m.burnDps = 20;
+              }
+            }
+            this.pool.spawnFloatingText(px, groundY - 135, "H\u1ECEA TR\u1EE4!", "#FB923C", true, 1.15);
+          }
+        } else if (slot === 1) {
+          if (rage) {
+            const sideDir = f.x <= opp.x ? -1 : 1;
+            const destX = Math.max(52, Math.min(this.map.worldWidth - 52, opp.x + sideDir * 44));
+            this.pool.spawnBurst(f.x, f.y - 44, 12, "#F97316", 50, 190, 3, 7, 0.24, this.settings.graphicsQuality, "circle", 0);
+            f.x = destX;
+            f.y = opp.y;
+            f.vx = 0;
+            f.facing = opp.x >= f.x ? 1 : -1;
+            f.aceComboTimer = 0.92;
+            f.aceComboTicks = 0;
+            f.aceComboTargetIdx = opp.index;
+            f.aceComboCastId = castId;
+            f.actionLockTimer = 0.85;
+            this.playSfx("dash");
+            this.pool.spawnFloatingText(f.x, f.y - 116, "LI\xCAN HO\xC0N H\u1ECEA QUY\u1EC0N!", "#FDE047", true, 1.2);
+          } else {
+            f.facing = opp.x >= f.x ? 1 : -1;
+            f.aceBreathTimer = 0.65;
+            f.aceBreathTicks = 0;
+            f.aceBreathCastId = castId;
+            f.actionLockTimer = 0.52;
+            f.vx = 0;
+            this.playSfx("fire");
+            this.pool.spawnFloatingText(f.x, f.y - 112, "TH\u1ED4I L\u1EECA!", "#FB923C", true, 1.12);
+          }
+        } else {
+          f.actionLockTimer = 0.24;
           this.playSfx("fire");
-          const count = rage ? 3 : 1;
-          for (let i = 0; i < count; i++) {
+          const sx = f.x + f.facing * 28;
+          const sy = f.y - 50;
+          const tx = opp.x;
+          const ty = opp.y - 44;
+          f.facing = tx >= f.x ? 1 : -1;
+          const baseAng = Math.atan2(ty - sy, tx - sx);
+          const spd = rage ? 860 : 740;
+          const spreadOffsets = [-0.09, 0, 0.09];
+          for (let i = 0; i < 3; i++) {
+            const ang = baseAng + spreadOffsets[i];
             this.pool.spawnProjectile({
-              id: `fireball_${i}_${this.globalTime}`,
+              id: this.nextUid(`ace_fb_${i}`),
               ownerIndex: f.index,
               skillId: skill.id,
               castId,
               element: "fire",
-              x: rage ? opp.x + (i - 1) * 90 : f.x + f.facing * 30,
-              y: rage ? opp.y - 320 : f.y - 52,
-              vx: rage ? 0 : f.facing * 560,
-              vy: rage ? 540 : -140,
-              radius: 20,
-              damage: rage ? dmg * 0.55 : dmg,
-              knockbackX: f.facing * 260,
-              knockbackY: -220,
-              life: 1.5,
-              maxLife: 1.5,
-              color: rage ? "#38BDF8" : "#F97316",
+              x: sx,
+              y: sy,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              radius: rage ? 26 : 18,
+              damage: dmg * (rage ? 0.56 : 0.42),
+              knockbackX: Math.cos(ang) * (rage ? 320 : 210),
+              knockbackY: Math.min(-120, Math.sin(ang) * 200),
+              life: 1.45,
+              maxLife: 1.45,
+              color: rage ? "#FDE047" : "#F97316",
               kind: "fireball",
-              gravity: rage ? 260 : 380,
+              gravity: 0,
               bounces: 0,
               piercing: false,
-              angle: 0,
-              burnDuration: 3,
-              explodeRadius: rage ? 110 : 80,
+              homing: false,
+              angle: ang,
+              stunDuration: rage ? 0.5 : 0.3,
+              burnDuration: rage ? 3.5 : 2.5,
+              explodeRadius: rage ? 105 : 75,
               breaksPlatforms: true
             });
           }
-        } else if (slot === 1) {
-          f.actionLockTimer = 0.3;
-          this.playSfx("explosion");
-          const pillars = rage ? 3 : 1;
-          for (let p = 0; p < pillars; p++) {
-            const px = opp.x + (p - (pillars - 1) / 2) * 95;
-            this.pool.spawnExplosion(px, this.map.groundY - 40, 85, rage ? "#38BDF8" : "#EF4444", this.settings.graphicsQuality);
-            for (const e of this.getEnemies(f, true)) {
-              if (Math.abs(e.x - px) < 75 && e.y > this.map.groundY - 170) {
-                this.applyDamage(f, e, dmg / (rage ? 1.8 : 1), skill.id, "fire", f.facing * 160, -520, true, 0, true, false, castId);
-                e.burnTimer = 3.5;
-                e.burnDps = 18;
-              }
-            }
-            for (const m of this.minions) {
-              if (this.isEnemyMinion(f, m) && Math.abs(m.x - px) < 75 && m.y > this.map.groundY - 170) {
-                this.applyDamageToMinion(f, m, dmg / (rage ? 1.8 : 1), "fire", f.facing * 160, -500, 0, true);
-                m.burnTimer = Math.max(m.burnTimer || 0, 3.5);
-                m.burnDps = 18;
-              }
-            }
-          }
-        } else {
-          f.actionLockTimer = 0.28;
-          this.playSfx("explosion");
-          const blastRad = rage ? 220 : 165;
-          this.pool.spawnExplosion(f.x, f.y - 45, blastRad, rage ? "#38BDF8" : "#FACC15", this.settings.graphicsQuality);
-          this.breakPlatformsNear(f.x, f.y - 45, blastRad * 0.92, f);
-          const novaRad = rage ? 225 : 170;
-          for (const e of this.getEnemies(f, true)) {
-            if (Math.hypot(e.x - f.x, e.y - f.y) < novaRad) {
-              this.applyDamage(f, e, dmg, skill.id, "fire", f.facing * 450, -320, false, 0, true, false, castId);
-              e.burnTimer = 4;
-              e.burnDps = 22;
-            }
-          }
-          for (const m of this.minions) {
-            if (this.isEnemyMinion(f, m) && Math.hypot(m.x - f.x, m.y - f.y) < novaRad) {
-              const dir = m.x >= f.x ? 1 : -1;
-              this.applyDamageToMinion(f, m, dmg, "fire", dir * 420, -320, 0, false);
-              m.burnTimer = Math.max(m.burnTimer || 0, 4);
-              m.burnDps = 22;
-            }
-          }
+          this.pool.spawnFloatingText(f.x, f.y - 110, rage ? "TAM H\u1ECEA C\u1EA6U C\u1EF0C \u0110\u1EA0I!" : "H\u1ECEA C\u1EA6U TAM LI\xCAN!", "#FB923C", true, 1.12);
         }
         break;
       // 8. GLACIUS / URAUME (Băng Sương)
@@ -20919,8 +27444,9 @@ var GameEngine = class _GameEngine {
           }
         }
         break;
-      // 9. VOLT / KASHIMO (Sấm Sét)
-      case "volt":
+      // 9. VOLT / KASHIMO (Sấm Sét — x1.25 ALL skill damage)
+      case "volt": {
+        const voltDmg = dmg * 1.25;
         if (slot === 0) {
           if (rage) {
             f.actionLockTimer = 0.24;
@@ -20952,7 +27478,7 @@ var GameEngine = class _GameEngine {
               vx: Math.cos(baseAngle) * boltSpeed,
               vy: Math.sin(baseAngle) * boltSpeed,
               radius: 16,
-              damage: dmg,
+              damage: voltDmg,
               knockbackX: f.facing * 200,
               knockbackY: -120,
               life: 1.45,
@@ -20983,7 +27509,7 @@ var GameEngine = class _GameEngine {
               vx: f.facing * 310,
               vy: 0,
               radius: 34,
-              damage: dmg * 0.5,
+              damage: voltDmg * 0.5,
               knockbackX: f.facing * 280,
               knockbackY: -220,
               life: 1.85,
@@ -21006,12 +27532,12 @@ var GameEngine = class _GameEngine {
             this.pool.spawnExplosion(opp.x, opp.y - 40, 120, "#FDE047", this.settings.graphicsQuality);
             for (const e of this.getEnemies(f, true)) {
               if (Math.hypot(e.x - opp.x, e.y - opp.y) < 135) {
-                this.applyDamage(f, e, dmg, skill.id, "electric", f.facing * 240, -240, false, 0.35, true, false, castId);
+                this.applyDamage(f, e, voltDmg, skill.id, "electric", f.facing * 240, -240, false, 0.35, true, false, castId);
               }
             }
             for (const m of this.minions) {
               if (this.isEnemyMinion(f, m) && Math.hypot(m.x - opp.x, m.y - opp.y) < 135) {
-                this.applyDamageToMinion(f, m, dmg, "electric", f.facing * 240, -240, 0.35, false);
+                this.applyDamageToMinion(f, m, voltDmg, "electric", f.facing * 240, -240, 0.35, false);
               }
             }
           }
@@ -21025,11 +27551,12 @@ var GameEngine = class _GameEngine {
             this.pool.spawnFloatingText(f.x, f.y - 106, "TRI\u1EC6U H\u1ED2I B\xC3O S\xC9T (4s)!", "#FACC15", true, 1.2);
           } else {
             f.actionLockTimer = 0.22;
-            this.triggerLightningStrike(f, opp.x, this.map.groundY, 80, dmg, castId, 0.75);
+            this.triggerLightningStrike(f, opp.x, this.map.groundY, 80, voltDmg, castId, 0.75);
             this.pool.spawnFloatingText(opp.x, this.map.groundY - 120, "THI\xCAN L\xD4I T\u1EE8C TH\xCC!", "#FDE047", true, 1.1);
           }
         }
         break;
+      }
       // 11. HANA (Thiên Thần · Nấc Thang Jacob)
       case "seraphina":
         if (slot === 0) {
@@ -22693,8 +29220,9 @@ var GameEngine = class _GameEngine {
           }
         }
         break;
-      // 23. CHOU (Quỷ Nguyệt Trảm · Dạng Quái Vật)
-      case "chou":
+      // 23. CHOU (Quỷ Nguyệt Trảm · Dạng Quái Vật — x1.25 ALL skill damage)
+      case "chou": {
+        const chouDmg = dmg * 1.25;
         if (slot === 0) {
           f.actionLockTimer = 0.24;
           this.playSfx("slash");
@@ -22714,7 +29242,7 @@ var GameEngine = class _GameEngine {
               vx: Math.cos(ang) * f.facing * spd,
               vy: Math.sin(ang) * spd,
               radius: rage ? 30 : 22,
-              damage: dmg * (rage ? 0.44 : 0.36),
+              damage: chouDmg * (rage ? 0.44 : 0.36),
               knockbackX: f.facing * (rage ? 260 : 195),
               knockbackY: -135,
               life: 1.35,
@@ -22753,7 +29281,7 @@ var GameEngine = class _GameEngine {
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd,
                 radius: rage ? 23 : 18,
-                damage: dmg * (rage ? 0.16 : 0.13),
+                damage: chouDmg * (rage ? 0.16 : 0.13),
                 knockbackX: Math.cos(ang) * 210,
                 knockbackY: Math.min(-90, Math.sin(ang) * 180),
                 life: 0.95,
@@ -22785,7 +29313,7 @@ var GameEngine = class _GameEngine {
               vx: Math.cos(irregularAng) * spd,
               vy: Math.sin(irregularAng) * spd,
               radius: rage ? 11 : 8,
-              damage: dmg * (rage ? 0.08 : 0.065),
+              damage: chouDmg * (rage ? 0.08 : 0.065),
               knockbackX: Math.cos(irregularAng) * 120,
               knockbackY: -80,
               life: 1.05,
@@ -22815,7 +29343,7 @@ var GameEngine = class _GameEngine {
             offsetY: -50,
             w: rage ? 235 : 175,
             h: 120,
-            damage: dmg * 0.68,
+            damage: chouDmg * 0.68,
             knockbackX: f.facing * (rage ? 420 : 320),
             knockbackY: -390,
             isLauncher: true,
@@ -22843,7 +29371,7 @@ var GameEngine = class _GameEngine {
               vx: Math.cos(ang) * f.facing * spd,
               vy: Math.sin(ang) * spd,
               radius: rage ? 32 : 24,
-              damage: dmg * (rage ? 0.34 : 0.26),
+              damage: chouDmg * (rage ? 0.34 : 0.26),
               knockbackX: f.facing * 280,
               knockbackY: -180,
               life: 1.35,
@@ -22862,6 +29390,7 @@ var GameEngine = class _GameEngine {
           this.pool.spawnFloatingText(f.x, f.y - 110, "V\u1EA0N NGUY\u1EC6T TR\u1EA2M!", "#F8FAFC", true, 1.24);
         }
         break;
+      }
       // 24. SON GOKU (Chiến Binh Saiyan · Nộ Khỉ Đột x3)
       case "goku":
         if (rage) {
@@ -23053,6 +29582,362 @@ var GameEngine = class _GameEngine {
         }
         break;
       }
+      // 26. HAKARI (Kinji Hakari · Jujutsu Kaisen · Idle Death Gamble)
+      case "hakari": {
+        const dmgMult = extraMult * (f.baseDamage / 47);
+        if (slot === 0) {
+          if (f.isRageActive) {
+            f.skillCooldowns[0] = HAKARI_CONSTANTS.RAGE_PUNCH_COOLDOWN * f.cdrFactor;
+            f.hakariPunchFxTimer = HAKARI_CONSTANTS.RAGE_PUNCH_FX_SEC;
+            f.actionLockTimer = 0.28;
+            f.vx = f.facing * 260;
+            this.playSfx("heavy");
+            this.triggerShake(9, 0.22);
+            const reach = HAKARI_CONSTANTS.RAGE_PUNCH_REACH;
+            this.pool.spawnBurst(f.x + f.facing * 52, f.y - 48, 18, "#86EFAC", 80, 260, 4, 8, 0.36, this.settings.graphicsQuality, "spark", 0);
+            this.pool.spawnSlashTrail(f.x + f.facing * 64, f.y - 48, f.facing === 1 ? 0 : Math.PI, 86, "#4ADE80");
+            this.pool.spawnFloatingText(f.x, f.y - 114, "\u0110\u1EA4M N\xC9N NGUY\u1EC0N L\u1EF0C!", "#86EFAC", true, 1.18);
+            f.activeHitbox = {
+              active: true,
+              offsetX: f.facing * (reach * 0.55),
+              offsetY: -48,
+              w: reach,
+              h: 88,
+              damage: HAKARI_CONSTANTS.RAGE_PUNCH_DAMAGE * dmgMult,
+              knockbackX: f.facing * HAKARI_CONSTANTS.RAGE_PUNCH_KB_X,
+              knockbackY: HAKARI_CONSTANTS.RAGE_PUNCH_KB_Y,
+              isLauncher: true,
+              isHeavy: true,
+              skillId: "hakari_compressed_punch",
+              element: "physical",
+              hitDelivered: false,
+              stunDuration: HAKARI_CONSTANTS.RAGE_PUNCH_STUN_SEC,
+              guardBreak: true,
+              castId
+            };
+          } else {
+            f.skillCooldowns[0] = HAKARI_CONSTANTS.SHUTTER_COOLDOWN * f.cdrFactor;
+            f.hakariShutterTimer = HAKARI_CONSTANTS.SHUTTER_DURATION_SEC;
+            f.actionLockTimer = 0.18;
+            this.playSfx("block");
+            this.pool.spawnBurst(f.x, f.y - 48, 10, "#94A3B8", 40, 140, 3, 6, 0.3, this.settings.graphicsQuality, "shard", 140);
+            this.pool.spawnFloatingText(f.x, f.y - 110, "SHUTTER DOORS!", "#4ADE80", true, 1.1);
+          }
+        } else if (slot === 1) {
+          if (f.isRageActive) {
+            f.skillCooldowns[1] = HAKARI_CONSTANTS.RAGE_KICK_COOLDOWN * f.cdrFactor;
+            f.actionLockTimer = 0.28;
+            f.vx = f.facing * 320;
+            this.playSfx("heavy");
+            const enemies = this.getEnemies(f, true).filter(
+              (e) => e.hp > 0 && e.megumiShadowTimer <= 0 && Math.abs(e.x - (f.x + f.facing * 75)) <= HAKARI_CONSTANTS.RAGE_KICK_REACH * 0.65 && Math.abs(e.y - f.y) < 105
+            );
+            const hitTarget = enemies.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+            this.pool.spawnSlashTrail(f.x + f.facing * 58, f.y - 46, f.facing === 1 ? 0 : Math.PI, 82, "#86EFAC");
+            if (hitTarget) {
+              f.hakariKickTimer = HAKARI_CONSTANTS.RAGE_KICK_ANIM_SEC;
+              f.hakariKickStep = 0;
+              f.hakariKickTargetIdx = hitTarget.index;
+              f.hakariKickCastId = castId;
+              f.actionLockTimer = HAKARI_CONSTANTS.RAGE_KICK_ANIM_SEC;
+              f.vx = 0;
+              const behindDir = f.x <= hitTarget.x ? 1 : -1;
+              hitTarget.hakariClampTimer = 0.95;
+              hitTarget.hakariClampBehindDir = behindDir;
+              hitTarget.isBlocking = false;
+              hitTarget.stunTimer = Math.max(hitTarget.stunTimer, 1);
+              hitTarget.vx = 0;
+              this.triggerShake(7, 0.16);
+              this.pool.spawnBurst(hitTarget.x + behindDir * 36, hitTarget.y - 46, 14, "#86EFAC", 60, 200, 3, 7, 0.32, this.settings.graphicsQuality, "spark", 0);
+              this.pool.spawnFloatingText(hitTarget.x, hitTarget.y - 112, "\u0110\xC1 PH\u1EA2I M\u1EA0NH! CH\u1EB6N C\u1EECA CH\u1EDAP!", "#4ADE80", true, 1.15);
+              this.applyDamage(
+                f,
+                hitTarget,
+                HAKARI_CONSTANTS.RAGE_KICK_DAMAGE_HIT1 * dmgMult,
+                "hakari_heavy_kick",
+                "physical",
+                0,
+                -40,
+                false,
+                1,
+                true,
+                false,
+                castId
+              );
+            } else {
+              this.pool.spawnFloatingText(f.x, f.y - 102, "TR\u01AF\u1EE2T \u0110\xC1!", "#94A3B8", false, 0.95);
+            }
+          } else {
+            f.skillCooldowns[1] = HAKARI_CONSTANTS.STEEL_BALL_COOLDOWN * f.cdrFactor;
+            f.actionLockTimer = 0.16;
+            const maxDist = Math.max(120, this.map.worldWidth * HAKARI_CONSTANTS.STEEL_BALL_MAX_DIST_RATIO);
+            const closeDist = this.map.worldWidth * HAKARI_CONSTANTS.STEEL_BALL_CLOSE_RATIO;
+            const spd = HAKARI_CONSTANTS.STEEL_BALL_SPEED;
+            this.playSfx("dash");
+            this.pool.spawnBurst(f.x + f.facing * 32, f.y - 48, 8, "#CBD5E1", 50, 150, 2.5, 5, 0.2, this.settings.graphicsQuality, "spark", 0);
+            this.pool.spawnProjectile({
+              id: this.nextUid("hakari_sb"),
+              ownerIndex: f.index,
+              skillId: "hakari_steel_ball",
+              castId,
+              element: "physical",
+              x: f.x + f.facing * 32,
+              y: f.y - 50,
+              vx: f.facing * spd,
+              vy: 0,
+              radius: HAKARI_CONSTANTS.STEEL_BALL_RADIUS,
+              damage: HAKARI_CONSTANTS.STEEL_BALL_DAMAGE * dmgMult,
+              knockbackX: f.facing * HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_X,
+              knockbackY: HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_Y,
+              life: 1.5,
+              maxLife: 1.5,
+              color: "#CBD5E1",
+              kind: "hakari_steel_ball",
+              gravity: 260,
+              bounces: 4,
+              piercing: false,
+              angle: 0,
+              stunDuration: HAKARI_CONSTANTS.STEEL_BALL_STUN_SEC,
+              guardBreak: false,
+              originX: f.x + f.facing * 32,
+              traveledDist: 0,
+              maxDistance: maxDist,
+              closeKnockbackDist: closeDist
+            });
+          }
+        } else {
+          if (f.isRageActive) {
+            if (f.hp > f.maxHp * HAKARI_CONSTANTS.JACKPOT_HP_LOCK_RATIO) {
+              return;
+            }
+            f.skillCooldowns[2] = HAKARI_CONSTANTS.JACKPOT_COOLDOWN * f.cdrFactor;
+            f.hakariJackpotTimer = HAKARI_CONSTANTS.JACKPOT_DURATION_SEC;
+            f.actionLockTimer = 0.2;
+            this.playSfx("heal");
+            this.triggerShake(8, 0.25);
+            this.triggerFlash("#4ADE80", 0.28);
+            this.pool.spawnBurst(f.x, f.y - 46, 26, "#86EFAC", 80, 280, 4, 8, 0.55, this.settings.graphicsQuality, "circle", -60);
+            this.pool.spawnFloatingText(f.x, f.y - 120, "JACKPOT! +50 HP/s (8s)!", "#4ADE80", true, 1.32);
+          } else {
+            f.skillCooldowns[2] = HAKARI_CONSTANTS.PACHINKO_COOLDOWN * f.cdrFactor;
+            f.actionLockTimer = 0.24;
+            const maxRange = this.map.worldWidth * HAKARI_CONSTANTS.PACHINKO_RANGE_RATIO;
+            const candidates = this.getEnemies(f, true).filter(
+              (e) => e.hp > 0 && e.megumiShadowTimer <= 0 && Math.abs(e.x - f.x) <= maxRange && Math.abs(e.y - f.y) < 180
+            );
+            const target = candidates.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+            f.attackStep = 2;
+            f.attackResetTimer = 2;
+            this.playSfx("heavy");
+            if (target) {
+              f.facing = target.x >= f.x ? 1 : -1;
+              target.hakariClampTimer = HAKARI_CONSTANTS.PACHINKO_ROOT_SEC;
+              target.hakariClampBehindDir = 0;
+              this.triggerShake(6, 0.16);
+              this.pool.spawnBurst(target.x, target.y - 48, 16, "#86EFAC", 60, 190, 3, 7, 0.36, this.settings.graphicsQuality, "shard", 180);
+              this.pool.spawnFloatingText(target.x, target.y - 114, "SHUTTERS PACHINKO! (\u0110\xD2N 3 S\u1EB4N S\xC0NG)", "#86EFAC", true, 1.08);
+              const prevHp = target.hp;
+              const wasBlocking = target.isBlocking;
+              this.applyDamage(
+                f,
+                target,
+                HAKARI_CONSTANTS.PACHINKO_DAMAGE * dmgMult,
+                "hakari_shutter_pachinko",
+                "chaos",
+                0,
+                0,
+                false,
+                HAKARI_CONSTANTS.PACHINKO_STUN_SEC,
+                false,
+                // Blockable!
+                false,
+                castId
+              );
+              if (!wasBlocking && target.hp <= prevHp && target.def.id !== "steve") {
+                target.rootTimer = Math.max(target.rootTimer, HAKARI_CONSTANTS.PACHINKO_ROOT_SEC);
+                target.vx = 0;
+              }
+            } else {
+              const previewX = Math.max(48, Math.min(this.map.worldWidth - 48, f.x + f.facing * Math.min(maxRange, 220)));
+              this.pool.spawnBurst(previewX, f.y - 48, 12, "#94A3B8", 45, 160, 3, 6, 0.3, this.settings.graphicsQuality, "shard", 160);
+              this.pool.spawnFloatingText(previewX, f.y - 102, "TR\u01AF\u1EE2T T\u1EA6M! (\u0110\xD2N 3 S\u1EB4N S\xC0NG)", "#94A3B8", false, 0.96);
+            }
+          }
+        }
+        break;
+      }
+      // 27. LUFFY (Monkey D. Luffy · Rubber / Gear 4 / Gear 5)
+      case "luffy": {
+        const dmgMult = extraMult * (f.baseDamage / 48);
+        const nearestEnemy = this.getEnemies(f, true).filter((e) => e.hp > 0 && e.megumiShadowTimer <= 0).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+        if (slot === 0) {
+          if (f.isRageActive) {
+            f.skillCooldowns[0] = 5.2 * f.cdrFactor;
+            f.luffyBoltCatchTimer = 1.5;
+            f.luffyBoltStep = 0;
+            f.luffyBoltTargetIdx = nearestEnemy ? nearestEnemy.index : -1;
+            f.luffyBoltCastId = castId;
+            f.actionLockTimer = 1.5;
+            f.vy = -640;
+            f.vx = 0;
+            f.grounded = false;
+            this.playSfx("jump");
+            this.pool.spawnFloatingText(f.x, f.y - 118, "GOMU NO KAMINARI!", "#FEF08A", true, 1.2);
+          } else {
+            f.skillCooldowns[0] = 5.4 * f.cdrFactor;
+            f.actionLockTimer = 0.34;
+            this.playSfx("dash");
+            if (nearestEnemy) {
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              f.luffyStretchTimer = 0.38;
+              f.luffyStretchTargetX = nearestEnemy.x;
+              f.luffyStretchTargetY = nearestEnemy.y - 46;
+              const destX = Math.max(
+                48,
+                Math.min(this.map.worldWidth - 48, nearestEnemy.x - f.facing * 42)
+              );
+              this.pool.spawnBurst(f.x, f.y - 46, 12, "#EF4444", 60, 210, 3, 7, 0.28, this.settings.graphicsQuality, "spark", 0);
+              f.x = destX;
+              f.y = nearestEnemy.y;
+              f.vx = f.facing * 180;
+              this.triggerShake(8, 0.2);
+              this.playSfx("heavy");
+              this.pool.spawnFloatingText(nearestEnemy.x, nearestEnemy.y - 112, "GOMU ROCKET!", "#EF4444", true, 1.15);
+              this.applyDamage(
+                f,
+                nearestEnemy,
+                96 * dmgMult,
+                "luffy_gomu_rocket",
+                "physical",
+                f.facing * 420,
+                -220,
+                false,
+                0.95,
+                true,
+                false,
+                castId
+              );
+            } else {
+              f.luffyStretchTimer = 0.3;
+              f.luffyStretchTargetX = Math.max(48, Math.min(this.map.worldWidth - 48, f.x + f.facing * 320));
+              f.luffyStretchTargetY = f.y - 46;
+              f.vx = f.facing * 520;
+              this.pool.spawnFloatingText(f.x, f.y - 102, "GOMU ROCKET!", "#EF4444", false, 1);
+            }
+          }
+        } else if (slot === 1) {
+          if (f.isRageActive) {
+            f.skillCooldowns[1] = 5.8 * f.cdrFactor;
+            f.luffyGiantPunchTimer = 0.44;
+            f.actionLockTimer = 0.36;
+            if (nearestEnemy && Math.abs(nearestEnemy.x - f.x) < 620) {
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+            }
+            f.vx = f.facing * 760;
+            this.playSfx("heavy");
+            this.triggerShake(11, 0.26);
+            this.pool.spawnBurst(f.x + f.facing * 58, f.y - 48, 22, "#FACC15", 90, 290, 4, 9, 0.38, this.settings.graphicsQuality, "spark", 0);
+            this.pool.spawnFloatingText(f.x, f.y - 122, "BAJRANG PUNCH!", "#FEF08A", true, 1.28);
+            f.activeHitbox = {
+              active: true,
+              offsetX: f.facing * 92,
+              offsetY: -50,
+              w: 165,
+              h: 112,
+              damage: 206.25 * dmgMult,
+              knockbackX: f.facing * 740,
+              knockbackY: -290,
+              isLauncher: true,
+              isHeavy: true,
+              skillId: "luffy_giant_punch",
+              element: "physical",
+              hitDelivered: false,
+              stunDuration: 0.9,
+              guardBreak: true,
+              castId
+            };
+          } else {
+            f.skillCooldowns[1] = 6.2 * f.cdrFactor;
+            this.playSfx("dash");
+            if (nearestEnemy) {
+              const behindDir = nearestEnemy.facing === 1 ? -1 : 1;
+              const destX = Math.max(
+                52,
+                Math.min(this.map.worldWidth - 52, nearestEnemy.x + behindDir * 54)
+              );
+              this.pool.spawnBurst(f.x, f.y - 46, 10, "#F59E0B", 50, 180, 3, 6, 0.24, this.settings.graphicsQuality, "smoke", 0);
+              f.x = destX;
+              f.y = nearestEnemy.y;
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              f.vx = 0;
+              f.luffyGatlingTimer = 0.56;
+              f.luffyGatlingTicks = 0;
+              f.luffyGatlingTargetIdx = nearestEnemy.index;
+              f.luffyGatlingCastId = castId;
+              f.actionLockTimer = 0.56;
+              this.pool.spawnFloatingText(f.x, f.y - 114, "JET GATLING!", "#F59E0B", true, 1.18);
+            } else {
+              f.vx = f.facing * 560;
+              f.actionLockTimer = 0.24;
+              this.pool.spawnFloatingText(f.x, f.y - 102, "JET GATLING!", "#F59E0B", false, 1);
+            }
+          }
+        } else {
+          if (f.isRageActive) {
+            f.skillCooldowns[2] = 7.2 * f.cdrFactor;
+            f.luffyWallSlamTimer = 0.42;
+            f.actionLockTimer = 0.34;
+            this.playSfx("dash");
+            if (nearestEnemy) {
+              const sideDir = f.x <= nearestEnemy.x ? -1 : 1;
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, nearestEnemy.x + sideDir * 44));
+              f.y = nearestEnemy.y;
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              const wallDir = nearestEnemy.x < this.map.worldWidth * 0.5 ? -1 : 1;
+              const wasBlocking = nearestEnemy.isBlocking;
+              const prevHp = nearestEnemy.hp;
+              this.applyDamage(
+                f,
+                nearestEnemy,
+                185 * dmgMult,
+                "luffy_wall_slam",
+                "physical",
+                wallDir * 980,
+                -240,
+                false,
+                1.15,
+                false,
+                // Blockable per spec!
+                false,
+                castId
+              );
+              if (!wasBlocking && nearestEnemy.hp <= prevHp && nearestEnemy.hp > 0) {
+                const wallX = wallDir === -1 ? 58 : this.map.worldWidth - 58;
+                nearestEnemy.x = wallX;
+                nearestEnemy.vx = -wallDir * 240;
+                this.triggerShake(12, 0.28);
+                this.playSfx("heavy");
+                this.pool.spawnBurst(wallX, nearestEnemy.y - 48, 22, "#F8FAFC", 90, 290, 4, 8, 0.42, this.settings.graphicsQuality, "shard", 180);
+                this.pool.spawnFloatingText(wallX, nearestEnemy.y - 118, "\u0110\u1EACP T\u01AF\u1EDCNG!", "#FACC15", true, 1.24);
+              } else if (wasBlocking) {
+                this.pool.spawnFloatingText(nearestEnemy.x, nearestEnemy.y - 112, "\u0110\xC3 BLOCK!", "#38BDF8", true, 1.1);
+              }
+            } else {
+              this.pool.spawnFloatingText(f.x, f.y - 102, "TR\u01AF\u1EE2T T\xD3M!", "#94A3B8", false, 0.95);
+            }
+          } else {
+            f.skillCooldowns[2] = 14 * f.cdrFactor;
+            f.luffyGear4Timer = 10;
+            f.actionLockTimer = 0.28;
+            this.playSfx("rage");
+            this.triggerShake(8, 0.24);
+            this.triggerFlash("#DC2626", 0.18);
+            this.pool.spawnBurst(f.x, f.y - 48, 26, "#EF4444", 80, 280, 4, 8, 0.5, this.settings.graphicsQuality, "smoke", -40);
+            this.pool.spawnFloatingText(f.x, f.y - 122, "GEAR 4: BOUNDMAN! (10s)", "#F43F5E", true, 1.28);
+          }
+        }
+        break;
+      }
     }
   }
   readRyuState(f) {
@@ -23116,13 +30001,16 @@ var GameEngine = class _GameEngine {
     this.pool.spawnFloatingText(
       f.x,
       f.y - 114,
-      isHold ? "GRANITE BLAST MAX (50 DMG)!" : "GRANITE BLAST (25 DMG)!",
+      isHold ? "GRANITE BLAST MAX (93.75 DMG)!" : "GRANITE BLAST (46.88 DMG)!",
       "#F472B6",
       isHold,
       isHold ? 1.18 : 1
     );
     const rs = this.readRyuState(f);
-    const heatRes = addRyuHeat(rs, RYU_CONSTANTS.GRANITE_BLAST_HEAT);
+    const heatRes = addRyuHeat(
+      rs,
+      isHold ? RYU_CONSTANTS.GRANITE_HOLD_HEAT : RYU_CONSTANTS.GRANITE_TAP_HEAT
+    );
     this.writeRyuState(f, rs);
     if (heatRes.triggeredOverheat) {
       f.actionLockTimer = heatRes.actionLockSec;
@@ -23682,7 +30570,7 @@ var GameEngine = class _GameEngine {
         this.playSfx("rage");
         this.triggerShake(10, 0.35);
         this.pool.spawnBurst(clashX, clashY, 18, "#FDE047", 110, 320, 4, 9, 0.42, this.settings.graphicsQuality, "spark", 20);
-        this.pool.spawnFloatingText(clashX, clashY - 96, "\u26A1 \u0110\u1ECC LASER CHU\u1ED0I VS BEAM S\u1EEEA! \u26A1", "#FDE047", true, 1.32);
+        this.pool.spawnFloatingText(clashX, clashY - 96, "\u0110\u1ECC LASER CHU\u1ED0I VS BEAM S\u1EEEA! \u26A1", "#FDE047", true, 1.32);
         return;
       }
     }
@@ -24152,6 +31040,23 @@ var GameEngine = class _GameEngine {
       }
       return;
     }
+    if (!isReflected && defender.hakariShutterTimer > 0 && attacker.index !== defender.index && skillId !== "hakari_steel_ball") {
+      defender.hakariShutterTimer = 0;
+      const away = attacker.x >= defender.x ? 1 : -1;
+      attacker.vx = away * HAKARI_CONSTANTS.SHUTTER_MELEE_KB_X / Math.max(0.7, attacker.weight);
+      attacker.vy = HAKARI_CONSTANTS.SHUTTER_MELEE_KB_Y;
+      attacker.grounded = false;
+      attacker.activeHitbox.active = false;
+      attacker.actionLockTimer = 0;
+      if (attacker.def.id !== "steve") {
+        attacker.stunTimer = Math.max(attacker.stunTimer, HAKARI_CONSTANTS.SHUTTER_MELEE_STUN_SEC * attacker.statusResistFactor);
+      }
+      this.playSfx("block");
+      this.triggerShake(7, 0.16);
+      this.pool.spawnBurst(defender.x + away * 28, defender.y - 48, 14, "#86EFAC", 70, 220, 3, 7, 0.34, this.settings.graphicsQuality, "shard", 200);
+      this.pool.spawnFloatingText(defender.x, defender.y - 110, "C\u1EECA CH\u1EDAP \u0110\u1EA8Y L\xD9I!", "#4ADE80", true, 1.16);
+      return;
+    }
     if (!isReflected && attacker.index !== defender.index && defender.bananaPeelArmorTimer > 0) {
       const away = attacker.x >= defender.x ? 1 : -1;
       if (attacker.def.id !== "steve") {
@@ -24193,6 +31098,9 @@ var GameEngine = class _GameEngine {
     }
     if (attacker.def.id === "doraemon" && attacker.hp < attacker.maxHp * 0.25 && skillId !== "basic") {
       dmg *= 1.5;
+    }
+    if (attacker.luffyGear4Timer > 0 && skillId === "basic") {
+      dmg *= 1.55;
     }
     const tanjiroPassiveActive = attacker.def.id === "kensei" && attacker.hp > 0 && attacker.hp < attacker.maxHp * 0.4;
     if (tanjiroPassiveActive) {
@@ -24241,6 +31149,46 @@ var GameEngine = class _GameEngine {
     dmg *= defMitigation;
     if (defender.def.id === "sukuna" && defender.isRageActive) {
       dmg *= 1.15;
+    }
+    if (defender.def.id === "luffy" && attacker.index !== defender.index) {
+      const isElectricOrBomb = element === "electric" || /bomb|boom|nuke|grenade|mine|c4|explod|missile|rocket|lightning|thunder|volt|bolt/i.test(skillId) || attacker.def.id === "boomer" && skillId !== "basic";
+      if (isElectricOrBomb) {
+        const resistMult = defender.isRageActive ? 0.1 : 0.2;
+        dmg *= resistMult;
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 108,
+          defender.isRageActive ? "GEAR 5 KH\xC1NG 90%!" : "CAO SU KH\xC1NG 80%!",
+          defender.isRageActive ? "#FEF08A" : "#FB7185",
+          true,
+          0.98
+        );
+      }
+    }
+    if (defender.def.id === "pyra" && attacker.index !== defender.index) {
+      const isFire = element === "fire" || /fire|flame|burn|meteor|nova|inferno|magma|lava/i.test(skillId);
+      const isIceOrWater = element === "ice" || element === "water" || /ice|frost|snow|water|aqua|hydro|wave|rain|freeze|glac/i.test(skillId);
+      if (isFire) {
+        dmg *= 0.2;
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 108,
+          "KH\xC1NG L\u1EECA -80%!",
+          "#FB923C",
+          true,
+          0.98
+        );
+      } else if (isIceOrWater) {
+        dmg *= 1.35;
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 108,
+          "S\u1EE2 B\u0102NG/N\u01AF\u1EDAC +35%!",
+          "#38BDF8",
+          true,
+          0.98
+        );
+      }
     }
     if (defender.greenBananaTimer > 0) {
       dmg *= 0.3;
@@ -24744,9 +31692,45 @@ var GameEngine = class _GameEngine {
         }
       }
       pr.vy += pr.gravity * dt;
+      const prevPrX = pr.x;
+      const prevPrY = pr.y;
       pr.x += pr.vx * dt;
       if (pr.kind !== "tanjiro_water_dragon") {
         pr.y += pr.vy * dt;
+      }
+      if (pr.kind === "hakari_steel_ball") {
+        pr.traveledDist = (pr.traveledDist ?? 0) + Math.hypot(pr.x - prevPrX, pr.y - prevPrY);
+        pr.angle += Math.sign(pr.vx || 1) * 26 * dt;
+        for (let pi = 0; pi < this.map.platforms.length; pi++) {
+          if ((this.platformBrokenTimers[pi] || 0) > 0) continue;
+          const plat = this.map.platforms[pi];
+          const platX = getPlatformDynamicX(plat, this.globalTime);
+          if (pr.x >= platX - pr.radius && pr.x <= platX + plat.w + pr.radius) {
+            if (prevPrY + pr.radius <= plat.y && pr.y + pr.radius >= plat.y && pr.vy > 0) {
+              pr.y = plat.y - pr.radius;
+              pr.vy = -Math.abs(pr.vy) * 0.85;
+              this.pool.spawnBurst(pr.x, pr.y, 4, "#CBD5E1", 30, 90, 2, 4, 0.16, this.settings.graphicsQuality, "spark", 0);
+            } else if (prevPrY - pr.radius >= plat.y + plat.h && pr.y - pr.radius <= plat.y + plat.h && pr.vy < 0) {
+              pr.y = plat.y + plat.h + pr.radius;
+              pr.vy = Math.abs(pr.vy) * 0.85;
+              this.pool.spawnBurst(pr.x, pr.y, 4, "#CBD5E1", 30, 90, 2, 4, 0.16, this.settings.graphicsQuality, "spark", 0);
+            }
+          }
+        }
+        if (pr.x <= pr.radius + 16 && pr.vx < 0) {
+          pr.x = pr.radius + 16;
+          pr.vx = Math.abs(pr.vx) * 0.92;
+          this.pool.spawnBurst(pr.x, pr.y, 5, "#CBD5E1", 30, 100, 2, 4, 0.18, this.settings.graphicsQuality, "spark", 0);
+        } else if (pr.x >= this.map.worldWidth - pr.radius - 16 && pr.vx > 0) {
+          pr.x = this.map.worldWidth - pr.radius - 16;
+          pr.vx = -Math.abs(pr.vx) * 0.92;
+          this.pool.spawnBurst(pr.x, pr.y, 5, "#CBD5E1", 30, 100, 2, 4, 0.18, this.settings.graphicsQuality, "spark", 0);
+        }
+        if (pr.maxDistance !== void 0 && pr.traveledDist >= pr.maxDistance) {
+          this.pool.spawnBurst(pr.x, pr.y, 6, "#94A3B8", 35, 110, 2, 4, 0.2, this.settings.graphicsQuality, "spark", 0);
+          pr.active = false;
+          continue;
+        }
       }
       if (pr.kind === "diamond_sword") {
         pr.angle += Math.sign(pr.vx || 1) * 20 * dt;
@@ -25004,17 +31988,39 @@ var GameEngine = class _GameEngine {
             this.pool.spawnFloatingText(target.x, target.y - 95, "PH\u1EA2N \u0110\u1EA0N!", "#EF4444", false, 1);
             break;
           }
+          if (target.hakariShutterTimer > 0) {
+            target.hakariShutterTimer = 0;
+            this.playSfx("block");
+            this.pool.spawnBurst(pr.x, pr.y, 16, "#94A3B8", 70, 220, 3, 7, 0.34, this.settings.graphicsQuality, "shard", 220);
+            this.pool.spawnFloatingText(target.x, target.y - 110, "C\u1EECA CH\u1EDAP V\u1EE0!", "#86EFAC", true, 1.1);
+            pr.active = false;
+            break;
+          }
           pr.hitTargets |= targetBit;
           if (pr.explodeRadius) {
             this.triggerProjectileExplosion(pr);
           } else {
             let hitDmg = pr.damage;
             let hitKbX = pr.knockbackX;
+            let hitKbY = pr.knockbackY;
             let oxRatio = 0;
             if (pr.kind === "megumi_ox") {
               oxRatio = Math.min(1.8, Math.abs(pr.x - (pr.originX ?? pr.x)) / 340);
               hitDmg = pr.damage * (1 + oxRatio);
               hitKbX = pr.knockbackX * (1 + oxRatio * 0.45);
+            } else if (pr.kind === "hakari_steel_ball") {
+              const dir = pr.vx >= 0 ? 1 : -1;
+              const isClose = pr.closeKnockbackDist !== void 0 && (pr.traveledDist ?? 0) <= pr.closeKnockbackDist;
+              if (isClose) {
+                hitKbX = dir * HAKARI_CONSTANTS.STEEL_BALL_CLOSE_KB_X;
+                hitKbY = HAKARI_CONSTANTS.STEEL_BALL_CLOSE_KB_Y;
+                if (!target.isBlocking) {
+                  this.pool.spawnFloatingText(target.x, target.y - 112, "H\u1EA4T V\u0102NG! (BI TH\xC9P)", "#86EFAC", true, 1.14);
+                }
+              } else {
+                hitKbX = dir * HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_X;
+                hitKbY = HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_Y;
+              }
             }
             this.applyDamage(
               owner,
@@ -25023,7 +32029,7 @@ var GameEngine = class _GameEngine {
               pr.skillId,
               pr.element,
               hitKbX,
-              pr.knockbackY,
+              hitKbY,
               Boolean(pr.forceCrit),
               pr.stunDuration || 0,
               Boolean(pr.guardBreak),
@@ -25783,7 +32789,8 @@ var GameEngine = class _GameEngine {
               }
               const metalMult = f.def.isMetallic ? 1.35 : 1;
               const defMit = 100 / (100 + Math.max(0, f.tankerTimer > 0 ? f.baseDefense * 1.5 : f.baseDefense));
-              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit));
+              const luffyMult = f.def.id === "luffy" ? f.isRageActive ? 0.1 : 0.2 : 1;
+              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit * luffyMult));
               f.hp = Math.max(0, f.hp - dmg);
               f.lastHitTakenTime = this.globalTime;
               if (f.def.id !== "steve") {
@@ -26026,6 +33033,63 @@ var GameEngine = class _GameEngine {
       }
     }
   }
+  /** Id cosmetic "hiệu ứng thắng / kết liễu" mà người chơi này đang trang bị */
+  getFighterVictoryEffectId(f) {
+    const i = f.index;
+    return this.config.teamFighters?.[i]?.victoryEffectId ?? (i === 0 ? this.config.p1VictoryEffect : i === 1 ? this.config.p2VictoryEffect : null) ?? null;
+  }
+  /** Kích hoạt hiệu ứng kết liễu tại chỗ đối thủ vừa gục (hỗ trợ đồng bộ online cho cả người thắng & thua) */
+  spawnFinisherFx(killer) {
+    if (!killer || this.isDemo || this.isSkillPreview) return;
+    const enemies = this.fighters.filter((f) => f.team !== killer.team);
+    const victim = [...enemies].reverse().find((f) => f.hp <= 0) ?? enemies[enemies.length - 1];
+    if (!victim) return;
+    let payload = resolveFinisherFromCosmetic(
+      this.getFighterVictoryEffectId(killer),
+      victim.x,
+      victim.y,
+      victim.index
+    );
+    if (!payload && this.isOnlineHost) {
+      payload = resolveFinisherFromCosmetic(
+        this.getFighterVictoryEffectId(victim),
+        victim.x,
+        victim.y,
+        victim.index
+      );
+    }
+    if (!payload) return;
+    if (!this.isHeadless) {
+      this.finisherFx = instantiateFinisherFx(payload);
+    }
+    this.playSfx(`finisher:${payload.kind}`);
+    if (this.isOnlineHost) {
+      this.pushNetEvent({
+        kind: "finisher",
+        finisherKind: payload.kind,
+        x: payload.x,
+        y: payload.y,
+        victimIndex: payload.victimIndex,
+        primary: payload.primary,
+        secondary: payload.secondary
+      });
+    }
+    void toFinisherNetEvent;
+  }
+  tickFinisherFx(dt) {
+    const res = stepFinisherFx(this.finisherFx, dt);
+    this.finisherFx = res.active;
+    if (res.shake) this.triggerShake(res.shake.intensity, res.shake.duration);
+    if (res.flash) {
+      this.screenFlashColor = res.flash.color;
+      this.screenFlashAlpha = res.flash.alpha;
+    }
+    if (res.climaxFinisherKind && res.playHeavySfx) {
+      this.playSfx(`finisher:${res.climaxFinisherKind}`);
+    } else if (res.playHeavySfx) {
+      this.playSfx("heavy");
+    }
+  }
   handleRoundKO() {
     this.playSfx("heavy");
     this.triggerShake(14, 0.4);
@@ -26035,10 +33099,12 @@ var GameEngine = class _GameEngine {
       this.addTeamRoundWin(1);
       const killer = this.fighters.find((f) => f.team === 1 && f.hp > 0);
       if (killer) killer.kills += 1;
+      this.spawnFinisherFx(killer);
     } else if (blueAlive === 0 && redAlive > 0) {
       this.addTeamRoundWin(0);
       const killer = this.fighters.find((f) => f.team === 0 && f.hp > 0 && !f.isDowned);
       if (killer) killer.kills += 1;
+      this.spawnFinisherFx(killer);
       this.recordRedRoundExpertFlags();
     } else {
       this.addTeamRoundWin(0);
@@ -26092,6 +33158,7 @@ var GameEngine = class _GameEngine {
     this.currentRound += 1;
     this.roundIntroTimer = 1.4;
     this.rageCutin = null;
+    this.finisherFx = null;
     this.timeRemaining = this.config.roundTime === 0 ? -1 : this.config.roundTime;
     this.zones = [];
     this.minions = [];
@@ -26247,6 +33314,41 @@ var GameEngine = class _GameEngine {
       f.ryuAppetizerCastId = 0;
       f.ryuRageBeamTimer = 0;
       f.ryuPendingCombAfterRage = false;
+      f.hakariShutterTimer = 0;
+      f.hakariClampTimer = 0;
+      f.hakariClampBehindDir = 0;
+      f.hakariPunchFxTimer = 0;
+      f.hakariKickTimer = 0;
+      f.hakariKickStep = 0;
+      f.hakariKickTargetIdx = -1;
+      f.hakariKickCastId = 0;
+      f.hakariJackpotTimer = 0;
+      f.luffyGear4Timer = 0;
+      f.luffyStretchTimer = 0;
+      f.luffyStretchTargetX = 0;
+      f.luffyStretchTargetY = 0;
+      f.luffyGatlingTimer = 0;
+      f.luffyGatlingTicks = 0;
+      f.luffyGatlingTargetIdx = -1;
+      f.luffyGatlingCastId = 0;
+      f.luffyBoltCatchTimer = 0;
+      f.luffyBoltStep = 0;
+      f.luffyBoltTargetIdx = -1;
+      f.luffyBoltCastId = 0;
+      f.luffyGiantPunchTimer = 0;
+      f.luffyWallSlamTimer = 0;
+      f.aceEnteiTimer = 0;
+      f.aceEnteiStep = 0;
+      f.aceEnteiTargetX = 0;
+      f.aceEnteiTargetY = 0;
+      f.aceEnteiCastId = 0;
+      f.aceComboTimer = 0;
+      f.aceComboTicks = 0;
+      f.aceComboTargetIdx = -1;
+      f.aceComboCastId = 0;
+      f.aceBreathTimer = 0;
+      f.aceBreathTicks = 0;
+      f.aceBreathCastId = 0;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -26318,7 +33420,7 @@ var GameEngine = class _GameEngine {
       }
     } else if (!isBotMatch) {
       breakdown.push({
-        label: this.config.mode === "practice" ? "Ch\u1EBF \u0111\u1ED9 Luy\u1EC7n T\u1EADp (Kh\xF4ng th\u01B0\u1EDFng xu)" : this.config.mode === "online_spectator" ? "Kh\xE1n gi\u1EA3 Online (Kh\xF4ng t\xEDnh xu)" : this.isOnlineHost || this.isOnlineGuest ? "Đấu Online (Không thưởng Vé Gacha — vé chỉ nhận khi đánh Boss)" : "Ch\u1EBF \u0111\u1ED9 1v1 \u0110\u1ED1i Kh\xE1ng (Kh\xF4ng th\u01B0\u1EDFng xu)",
+        label: this.config.mode === "practice" ? "Ch\u1EBF \u0111\u1ED9 Luy\u1EC7n T\u1EADp (Kh\xF4ng th\u01B0\u1EDFng xu)" : this.config.mode === "online_spectator" ? "Kh\xE1n gi\u1EA3 Online (Kh\xF4ng t\xEDnh xu)" : this.isOnlineHost || this.isOnlineGuest ? "\u0110\u1EA5u Online (Kh\xF4ng th\u01B0\u1EDFng V\xE9 Gacha \u2014 v\xE9 ch\u1EC9 nh\u1EADn khi \u0111\xE1nh Boss)" : "Ch\u1EBF \u0111\u1ED9 1v1 \u0110\u1ED1i Kh\xE1ng (Kh\xF4ng th\u01B0\u1EDFng xu)",
         amount: 0
       });
     } else if (winner !== "p1") {
@@ -26450,6 +33552,7 @@ var GameEngine = class _GameEngine {
       this.recordReplaySample();
     }
     const highlights = this.isDemo || this.isSkillPreview || this.isHeadless ? void 0 : this.comboRecorder.finalize(this.globalTime, this.map.id);
+    const koHighlight = this.isDemo || this.isSkillPreview || this.isHeadless ? void 0 : this.comboRecorder.buildNearKoClip(this.globalTime, this.map.id) ?? void 0;
     if (!this.isHeadless) {
       this.emitHud();
     }
@@ -26464,6 +33567,7 @@ var GameEngine = class _GameEngine {
       p2Rounds: blueRounds,
       mode: this.config.mode,
       botDifficulty: this.config.botDifficulty,
+      totalRounds: this.config.totalRounds,
       durationSeconds: Math.round(this.matchElapsed),
       p1Stats: sumTeamStats(redTeam),
       p2Stats: sumTeamStats(blueTeam),
@@ -26484,6 +33588,7 @@ var GameEngine = class _GameEngine {
       weather: this.weather,
       flawlessWin: winner === "p1" && blueRounds === 0,
       highlights: highlights && highlights.length > 0 ? highlights : void 0,
+      koHighlight,
       matchToken: this.config.matchToken
     });
   }
@@ -26492,11 +33597,41 @@ var GameEngine = class _GameEngine {
     if (f.isRageActive) {
       f.buffs.push({
         id: "rage",
-        name: f.def.id === "megumi" ? "Chimera Shadow Garden" : "RAGE",
+        name: f.def.id === "megumi" ? "Chimera Shadow Garden" : f.def.id === "hakari" ? "Idle Death Gamble" : "RAGE",
         type: "buff",
         remaining: f.rageRemaining,
         duration: f.def.id === "sukuna" ? 8.5 : 10,
-        color: f.def.id === "sukuna" ? "#F43F5E" : f.def.id === "megumi" ? "#38BDF8" : "#F59E0B"
+        color: f.def.id === "sukuna" ? "#F43F5E" : f.def.id === "megumi" ? "#38BDF8" : f.def.id === "hakari" ? "#4ADE80" : "#F59E0B"
+      });
+    }
+    if (f.hakariShutterTimer > 0) {
+      f.buffs.push({
+        id: "hakari_shutter",
+        name: "Shutter Doors",
+        type: "buff",
+        remaining: f.hakariShutterTimer,
+        duration: HAKARI_CONSTANTS.SHUTTER_DURATION_SEC,
+        color: "#4ADE80"
+      });
+    }
+    if (f.hakariJackpotTimer > 0) {
+      f.buffs.push({
+        id: "hakari_jackpot",
+        name: "\u0110\u1ED9c \u0110\u1EAFc (+50 HP/s)",
+        type: "buff",
+        remaining: f.hakariJackpotTimer,
+        duration: HAKARI_CONSTANTS.JACKPOT_DURATION_SEC,
+        color: "#86EFAC"
+      });
+    }
+    if (f.luffyGear4Timer > 0) {
+      f.buffs.push({
+        id: "luffy_gear4",
+        name: "Gear 4 (+35% T\u1ED1c / +55% \u0110\xE1nh)",
+        type: "buff",
+        remaining: f.luffyGear4Timer,
+        duration: 10,
+        color: "#EF4444"
       });
     }
     if (f.megumiShadowTimer > 0) {
@@ -26755,6 +33890,7 @@ var GameEngine = class _GameEngine {
       const bananaRageC1Locked = f.def.id === "banana_guy" && f.isRageActive && f.bananaBunchActive;
       const bananaRageC2Locked = f.def.id === "banana_guy" && f.isRageActive && f.bananaBunchDepleted;
       const ryuLocks = f.def.id === "ryu" ? getRyuSkillLocks(this.readRyuState(f)) : [false, false, false];
+      const hakariLocks = f.def.id === "hakari" ? getHakariSkillLocks({ isRageActive: f.isRageActive, hp: f.hp, maxHp: f.maxHp }) : [false, false, false];
       return {
         id: f.def.id,
         name: f.def.name,
@@ -26780,7 +33916,7 @@ var GameEngine = class _GameEngine {
         skillsLocked: [
           gojoLocked || boLocked || bananaGreenLocked || bananaRageC1Locked || ryuLocks[0],
           gojoLocked || boLocked || bananaGreenLocked || bananaRageC2Locked || f.copyLockedThisRound || ryuLocks[1],
-          gojoLocked || boLocked || ryuLocks[2]
+          gojoLocked || boLocked || ryuLocks[2] || hakariLocks[2]
         ],
         adaptedSkillNames: Array.from(f.adaptedSkills).map(
           (id) => opp.def.skills.find((s) => s.id === id)?.name || id
@@ -26823,6 +33959,7 @@ var GameEngine = class _GameEngine {
       localFighterIndex: this.config.localPlayerIndex,
       mode: this.config.mode,
       onlineVariant: this.config.onlineVariant,
+      onlineQueueMode: this.config.onlineQueueMode,
       raidState: this.isOnlineGuest ? this.remoteRaidHudState : this.buildRaidHudState(),
       currentRound: this.currentRound,
       totalRounds: this.config.totalRounds,
@@ -26830,7 +33967,9 @@ var GameEngine = class _GameEngine {
       weather: this.weather,
       weatherTransition: 0,
       roundBanner,
-      isMatchOver: this.isMatchOver
+      isMatchOver: this.isMatchOver,
+      frameData: this.config.mode === "practice" && this.trainingOptions.showFrameData ? this.lastFrameData : null,
+      netcodeStats: this.isOnlineGuest ? this.netcode.getStats(this.localRttMs) : null
     };
   }
   getRaidAggroTarget(boss) {
@@ -27570,9 +34709,9 @@ var GameEngine = class _GameEngine {
         boss.animState = "skill";
         boss.actionLockTimer = Math.max(boss.actionLockTimer, 0.38);
         const isExpertBossCd = !this.isRaidCoop && this.config.botDifficulty === "expert";
-        const soloDiffCdMult = this.isRaidCoop ? 1 : RAID_BALANCE.OFFLINE_CD_BY_DIFFICULTY[this.config.botDifficulty] ?? 1;
-        const minCd = RAID_BALANCE.OFFLINE_CD_MIN_SEC * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : 1);
-        const maxCd = RAID_BALANCE.OFFLINE_CD_MAX_SEC * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : 1);
+        const soloDiffCdMult = this.isRaidCoop ? RAID_BALANCE.COOP_CD_SCALE_BY_PLAYERS[this.raidCoopPlayerCount] ?? Math.max(0.5, 1 - (this.raidCoopPlayerCount - 1) * 0.12) : RAID_BALANCE.OFFLINE_CD_BY_DIFFICULTY[this.config.botDifficulty] ?? 1;
+        const minCd = RAID_BALANCE.OFFLINE_CD_MIN_SEC * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : this.isRaidCoop ? soloDiffCdMult : 1);
+        const maxCd = RAID_BALANCE.OFFLINE_CD_MAX_SEC * (isExpertBossCd ? RAID_BALANCE.EXPERT_BOSS_CD_MULT : this.isRaidCoop ? soloDiffCdMult : 1);
         const skillCd = Math.max(
           minCd,
           Math.min(
@@ -27823,7 +34962,9 @@ var GameEngine = class _GameEngine {
       markedCountdown: markTel ? Math.ceil(markTel.remaining) : 0,
       downedCount: this.fighters.filter((f) => f.team === 0 && f.isDowned).length,
       revivesRemaining: this.raidRevivesRemaining,
-      teamDeaths: this.raidTeamDeaths
+      teamDeaths: this.raidTeamDeaths,
+      coopPlayerCount: this.isRaidCoop ? this.raidCoopPlayerCount : void 0,
+      coopDifficultyMult: this.isRaidCoop ? RAID_BALANCE.COOP_HP_SCALE_BY_PLAYERS[this.raidCoopPlayerCount] ?? this.raidCoopPlayerCount : void 0
     };
   }
   emitHud() {
@@ -27832,6 +34973,19 @@ var GameEngine = class _GameEngine {
   }
   render() {
     if (!this.ctx || !this.canvas || !this.renderer) return;
+    let savedPositions = null;
+    if (this.isOnlineGuest) {
+      for (let i = 0; i < this.fighters.length; i++) {
+        const off = this.netcode.getOffset(i);
+        if (off.dx !== 0 || off.dy !== 0) {
+          if (!savedPositions) savedPositions = [];
+          const f = this.fighters[i];
+          savedPositions.push({ idx: i, x: f.x, y: f.y });
+          f.x += off.dx;
+          f.y += off.dy;
+        }
+      }
+    }
     this.renderer.renderBattle(
       this.ctx,
       this.canvas.width,
@@ -27853,10 +35007,272 @@ var GameEngine = class _GameEngine {
       this.rageCutin,
       this.raidTelegraphs,
       this.raidPillars,
-      this.raidMarkedTargetIndex
+      this.raidMarkedTargetIndex,
+      this.finisherFx,
+      this.config.mode === "practice" && this.trainingOptions.showHitboxes
     );
+    if (savedPositions) {
+      for (const s of savedPositions) {
+        this.fighters[s.idx].x = s.x;
+        this.fighters[s.idx].y = s.y;
+      }
+    }
   }
 };
+
+// src/game/systems/netCodec.ts
+var CONTROL_ACTION_ORDER = [
+  "up",
+  "down",
+  "left",
+  "right",
+  "attack",
+  "skill1",
+  "skill2",
+  "skill3",
+  "block",
+  "dash",
+  "rage"
+];
+var WIRE_MAGIC_0 = 70;
+var WIRE_MAGIC_1 = 82;
+var WIRE_VERSION = 1;
+var KIND_INPUT = 1;
+var KIND_SNAPSHOT = 2;
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
+function decodeInputPacketBinary(raw) {
+  let bytes = null;
+  if (raw instanceof Uint8Array) {
+    bytes = raw;
+  } else if (raw instanceof ArrayBuffer) {
+    bytes = new Uint8Array(raw);
+  } else if (ArrayBuffer.isView(raw)) {
+    bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  if (!bytes || bytes.byteLength < 10) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint8(0) !== WIRE_MAGIC_0 || view.getUint8(1) !== WIRE_MAGIC_1) {
+    return null;
+  }
+  const vk = view.getUint8(2);
+  if (vk >> 4 !== WIRE_VERSION || (vk & 15) !== KIND_INPUT) return null;
+  const seq = view.getUint32(3, true);
+  const mask = view.getUint16(7, true);
+  const meta = view.getUint8(9);
+  const actions = {};
+  for (let i = 0; i < CONTROL_ACTION_ORDER.length; i++) {
+    actions[CONTROL_ACTION_ORDER[i]] = Boolean(mask & 1 << i);
+  }
+  const isHeartbeat = Boolean(mask & 1 << 15);
+  const fIdx = meta & 15;
+  const dtdBits = meta >> 4 & 3;
+  const doubleTapDashDir = dtdBits === 1 ? -1 : dtdBits === 2 ? 1 : 0;
+  return {
+    seq,
+    actions,
+    doubleTapDashDir,
+    fighterIndex: fIdx,
+    isHeartbeat
+  };
+}
+function stripFighterForStateDelta(nf) {
+  const out = {
+    index: nf.index,
+    team: nf.team,
+    id: nf.id,
+    x: nf.x,
+    y: nf.y,
+    vx: nf.vx,
+    vy: nf.vy,
+    facing: nf.facing,
+    grounded: nf.grounded,
+    hp: nf.hp,
+    maxHp: nf.maxHp,
+    delayedHp: nf.delayedHp,
+    rage: nf.rage,
+    isRageActive: nf.isRageActive,
+    rageRemaining: nf.rageRemaining,
+    animState: nf.animState,
+    animTime: nf.animTime,
+    actionLockTimer: nf.actionLockTimer,
+    hitFlashTimer: nf.hitFlashTimer,
+    squashX: nf.squashX,
+    squashY: nf.squashY,
+    attackStep: nf.attackStep,
+    skillCooldowns: nf.skillCooldowns,
+    dashCooldown: nf.dashCooldown,
+    comboCount: nf.comboCount,
+    comboMultiplier: nf.comboMultiplier
+  };
+  if (nf.isDowned) out.isDowned = true;
+  if (nf.downedTimer) out.downedTimer = nf.downedTimer;
+  if (nf.reviveProgress) out.reviveProgress = nf.reviveProgress;
+  if (nf.bossPhase && nf.bossPhase !== 1) out.bossPhase = nf.bossPhase;
+  if (nf.isEnraged) out.isEnraged = true;
+  if (nf.activeHitbox?.active) out.activeHitbox = nf.activeHitbox;
+  if (nf.isBlocking) out.isBlocking = true;
+  if (nf.invulnTimer) out.invulnTimer = nf.invulnTimer;
+  if (nf.stunTimer) out.stunTimer = nf.stunTimer;
+  if (nf.rootTimer) out.rootTimer = nf.rootTimer;
+  if (nf.slowTimer) out.slowTimer = nf.slowTimer;
+  if (nf.burnTimer) out.burnTimer = nf.burnTimer;
+  if (nf.poisonTimer) out.poisonTimer = nf.poisonTimer;
+  if (nf.sleepTimer) out.sleepTimer = nf.sleepTimer;
+  if (nf.sleepNoHeal) out.sleepNoHeal = true;
+  if (nf.freezeTimer) out.freezeTimer = nf.freezeTimer;
+  if (nf.timeStopTimer) out.timeStopTimer = nf.timeStopTimer;
+  if (nf.tankerTimer) out.tankerTimer = nf.tankerTimer;
+  if (nf.reflectTimer) out.reflectTimer = nf.reflectTimer;
+  if (nf.parryTimer) out.parryTimer = nf.parryTimer;
+  if (nf.invisTimer) out.invisTimer = nf.invisTimer;
+  if (nf.infinityTimer) out.infinityTimer = nf.infinityTimer;
+  if (nf.sukunaCounterTimer) out.sukunaCounterTimer = nf.sukunaCounterTimer;
+  if (nf.sukunaBarrageKind) out.sukunaBarrageKind = nf.sukunaBarrageKind;
+  if (nf.megumiShadowTimer) out.megumiShadowTimer = nf.megumiShadowTimer;
+  if (nf.attachedVineId) out.attachedVineId = nf.attachedVineId;
+  if (nf.vineAngle) out.vineAngle = nf.vineAngle;
+  if (nf.vineAngularVel) out.vineAngularVel = nf.vineAngularVel;
+  if (nf.wallClingSide) out.wallClingSide = nf.wallClingSide;
+  if (nf.wallStamina !== void 0 && nf.wallStamina !== 1) out.wallStamina = nf.wallStamina;
+  if (nf.wallCooldown) out.wallCooldown = nf.wallCooldown;
+  if (nf.lmsTimer) out.lmsTimer = nf.lmsTimer;
+  if (nf.chiliTimer) out.chiliTimer = nf.chiliTimer;
+  if (nf.rollingTimer) out.rollingTimer = nf.rollingTimer;
+  if (nf.milkCharge) out.milkCharge = nf.milkCharge;
+  if (nf.antiHealTimer) out.antiHealTimer = nf.antiHealTimer;
+  if (nf.antiHealFactor) out.antiHealFactor = nf.antiHealFactor;
+  if (nf.bossWeakenTimer) out.bossWeakenTimer = nf.bossWeakenTimer;
+  if (nf.bossSlayerTimer) out.bossSlayerTimer = nf.bossSlayerTimer;
+  if (nf.bananaBodyMissing) out.bananaBodyMissing = true;
+  if (nf.bananaBowTimer) out.bananaBowTimer = nf.bananaBowTimer;
+  if (nf.bananaBallTimer) out.bananaBallTimer = nf.bananaBallTimer;
+  if (nf.greenBananaTimer) out.greenBananaTimer = nf.greenBananaTimer;
+  if (nf.bananaBunchActive) out.bananaBunchActive = true;
+  if (nf.bananaBunchDepleted) out.bananaBunchDepleted = true;
+  if (nf.bananaPeelArmorTimer) out.bananaPeelArmorTimer = nf.bananaPeelArmorTimer;
+  if (nf.binhAnalyzeHits) out.binhAnalyzeHits = nf.binhAnalyzeHits;
+  if (nf.binhReflectedSkillName) out.binhReflectedSkillName = nf.binhReflectedSkillName;
+  if (nf.flyTimer) out.flyTimer = nf.flyTimer;
+  if (nf.hanaHealAuraTimer) out.hanaHealAuraTimer = nf.hanaHealAuraTimer;
+  if (nf.kashimoOrbTimer) {
+    out.kashimoOrbTimer = nf.kashimoOrbTimer;
+    out.kashimoOrbTargetX = nf.kashimoOrbTargetX;
+    out.kashimoOrbTargetY = nf.kashimoOrbTargetY;
+  }
+  if (nf.kashimoStormTimer) out.kashimoStormTimer = nf.kashimoStormTimer;
+  if (nf.ryuHeat) out.ryuHeat = nf.ryuHeat;
+  if (nf.ryuOverheated) out.ryuOverheated = true;
+  if (nf.ryuCombTimer) out.ryuCombTimer = nf.ryuCombTimer;
+  if (nf.ryuNicePoseTimer) out.ryuNicePoseTimer = nf.ryuNicePoseTimer;
+  if (nf.ryuGraniteChargeTimer) out.ryuGraniteChargeTimer = nf.ryuGraniteChargeTimer;
+  if (nf.ryuUnsatisfiedTimer) out.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer;
+  if (nf.ryuRageBeamTimer) out.ryuRageBeamTimer = nf.ryuRageBeamTimer;
+  if (nf.hakariShutterTimer) out.hakariShutterTimer = nf.hakariShutterTimer;
+  if (nf.hakariClampTimer) out.hakariClampTimer = nf.hakariClampTimer;
+  if (nf.hakariClampBehindDir) out.hakariClampBehindDir = nf.hakariClampBehindDir;
+  if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
+  if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
+  if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
+  if (nf.luffyGear4Timer) out.luffyGear4Timer = nf.luffyGear4Timer;
+  if (nf.luffyStretchTimer) out.luffyStretchTimer = nf.luffyStretchTimer;
+  if (nf.luffyStretchTargetX !== void 0) out.luffyStretchTargetX = nf.luffyStretchTargetX;
+  if (nf.luffyStretchTargetY !== void 0) out.luffyStretchTargetY = nf.luffyStretchTargetY;
+  if (nf.luffyGatlingTimer) out.luffyGatlingTimer = nf.luffyGatlingTimer;
+  if (nf.luffyBoltCatchTimer) out.luffyBoltCatchTimer = nf.luffyBoltCatchTimer;
+  if (nf.luffyGiantPunchTimer) out.luffyGiantPunchTimer = nf.luffyGiantPunchTimer;
+  if (nf.luffyWallSlamTimer) out.luffyWallSlamTimer = nf.luffyWallSlamTimer;
+  if (nf.aceEnteiTimer) out.aceEnteiTimer = nf.aceEnteiTimer;
+  if (nf.aceComboTimer) out.aceComboTimer = nf.aceComboTimer;
+  if (nf.aceBreathTimer) out.aceBreathTimer = nf.aceBreathTimer;
+  if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
+  if (nf.activeBeam) out.activeBeam = nf.activeBeam;
+  if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
+  if (nf.copyLockedThisRound) out.copyLockedThisRound = true;
+  if (nf.juggleHitsTaken) out.juggleHitsTaken = nf.juggleHitsTaken;
+  if (nf.jumpsUsed) out.jumpsUsed = nf.jumpsUsed;
+  if (nf.dashTimer) out.dashTimer = nf.dashTimer;
+  if (nf.dropThroughTimer) out.dropThroughTimer = nf.dropThroughTimer;
+  return out;
+}
+function extractFighterMeta(nf) {
+  const meta = {
+    index: nf.index,
+    roundsWon: nf.roundsWon ?? 0,
+    damageDealt: nf.damageDealt ?? 0,
+    maxCombo: nf.maxCombo ?? 0,
+    critsLanded: nf.critsLanded ?? 0,
+    kills: nf.kills ?? 0,
+    skillsUsed: nf.skillsUsed ?? 0
+  };
+  if (nf.playerName !== void 0) meta.playerName = nf.playerName;
+  if (nf.skinId !== void 0) meta.skinId = nf.skinId;
+  if (nf.modelSwapId !== void 0) meta.modelSwapId = nf.modelSwapId;
+  if (nf.skillMaxCooldowns) meta.skillMaxCooldowns = nf.skillMaxCooldowns;
+  if (nf.copyReadySkills && nf.copyReadySkills.length > 0) meta.copyReadySkills = nf.copyReadySkills;
+  if (nf.adaptedSkillNames && nf.adaptedSkillNames.length > 0) {
+    meta.adaptedSkillNames = nf.adaptedSkillNames;
+  }
+  if (nf.buffs && nf.buffs.length > 0) meta.buffs = nf.buffs;
+  return meta;
+}
+function encodeSnapshotMetaPacket(snap) {
+  return {
+    tick: snap.tick,
+    fighters: snap.fighters.map(extractFighterMeta)
+  };
+}
+function encodeSnapshotBinary(snap) {
+  const stripped = {
+    ...snap,
+    fighters: snap.fighters.map(stripFighterForStateDelta)
+  };
+  const tailPayload = {
+    ri: stripped.roundIntroTimer,
+    re: stripped.roundEndTimer,
+    cr: stripped.currentRound,
+    tr: stripped.totalRounds,
+    w: stripped.weather,
+    f: stripped.fighters
+  };
+  if (stripped.rageCutin) tailPayload.rc = stripped.rageCutin;
+  if (stripped.projectiles.length > 0) tailPayload.p = stripped.projectiles;
+  if (stripped.zones.length > 0) tailPayload.z = stripped.zones;
+  if (stripped.minions.length > 0) tailPayload.m = stripped.minions;
+  if (stripped.brokenPlatforms && stripped.brokenPlatforms.some((t) => t > 0)) {
+    tailPayload.bp = stripped.brokenPlatforms;
+  }
+  if (stripped.vineAngles && stripped.vineAngles.length > 0) {
+    tailPayload.va = stripped.vineAngles;
+  }
+  if (stripped.raidTelegraphs && stripped.raidTelegraphs.length > 0) {
+    tailPayload.rt = stripped.raidTelegraphs;
+  }
+  if (stripped.raidPillars && stripped.raidPillars.length > 0) {
+    tailPayload.rp = stripped.raidPillars;
+  }
+  if (stripped.raidState) tailPayload.rs = stripped.raidState;
+  if (stripped.events.length > 0) tailPayload.ev = stripped.events;
+  const tailBytes = textEncoder.encode(JSON.stringify(tailPayload));
+  const ackSeqs = stripped.ackSeqs ?? [];
+  const fCount = Math.min(255, ackSeqs.length);
+  const headerLen = 17 + fCount * 4;
+  const out = new Uint8Array(headerLen + tailBytes.byteLength);
+  const view = new DataView(out.buffer);
+  view.setUint8(0, WIRE_MAGIC_0);
+  view.setUint8(1, WIRE_MAGIC_1);
+  view.setUint8(2, WIRE_VERSION << 4 | KIND_SNAPSHOT);
+  view.setUint32(3, Math.max(0, stripped.tick >>> 0), true);
+  view.setUint8(7, stripped.isMatchOver ? 1 : 0);
+  view.setFloat32(8, stripped.globalTime, true);
+  view.setFloat32(12, stripped.timeRemaining, true);
+  view.setUint8(16, fCount);
+  for (let i = 0; i < fCount; i++) {
+    view.setInt32(17 + i * 4, Math.floor(ackSeqs[i] ?? -1), true);
+  }
+  out.set(tailBytes, headerLen);
+  return out;
+}
 
 // server.ts
 var isDevRuntime = process.argv.includes("--dev");
@@ -27888,7 +35304,9 @@ var ALLOWED_CHARS = /* @__PURE__ */ new Set([
   "binh_tubi",
   "chou",
   "goku",
-  "ryu"
+  "ryu",
+  "hakari",
+  "luffy"
 ]);
 var ALLOWED_ACCESSORIES = /* @__PURE__ */ new Set([
   "acc_gauntlet",
@@ -27953,6 +35371,7 @@ var CONTROL_ACTIONS = [
 var rooms = /* @__PURE__ */ new Map();
 var socketToRoom = /* @__PURE__ */ new Map();
 var rateBuckets2 = /* @__PURE__ */ new Map();
+var matchmakingQueue = /* @__PURE__ */ new Map();
 function checkRateLimit(socketId, bucket, maxCount, windowMs) {
   const key = `${socketId}:${bucket}`;
   const now = Date.now();
@@ -28013,6 +35432,16 @@ function sanitizeVerifiedSkin(socketId, characterId, rawSkinId) {
   }
   return { userId: authed?.id, skinId: null };
 }
+function sanitizeVictoryEffect(socketId, rawId) {
+  const authed = getAuthenticatedUserBySocketId(socketId);
+  if (typeof rawId === "string" && rawId.trim().startsWith("vic_")) {
+    return rawId.trim().slice(0, 48);
+  }
+  if (authed?.equippedVictoryEffect) {
+    return authed.equippedVictoryEffect;
+  }
+  return null;
+}
 function sanitizeVisibility(raw, fallback = "private") {
   return raw === "public" || raw === "private" ? raw : fallback;
 }
@@ -28052,6 +35481,7 @@ function sanitizeAccLevels(raw) {
 function sanitizeRules(raw, prev) {
   const base = prev || {
     variant: "standard",
+    queueMode: "unranked",
     teamSize: 1,
     mapId: "city",
     roundTime: 90,
@@ -28064,6 +35494,7 @@ function sanitizeRules(raw, prev) {
   if (!raw || typeof raw !== "object") return base;
   const r = raw;
   const variant = typeof r.variant === "string" && ALLOWED_VARIANTS.has(r.variant) ? r.variant : base.variant;
+  const queueMode = variant === "raid_boss" ? "unranked" : r.queueMode === "ranked" || r.queueMode === "unranked" ? r.queueMode : base.queueMode;
   const teamSize = variant === "raid_boss" ? 4 : sanitizeTeamSize(r.teamSize, base.teamSize);
   const mapId = typeof r.mapId === "string" && ALLOWED_MAPS.has(r.mapId) ? r.mapId : base.mapId;
   const roundTime = variant === "raid_boss" ? 0 : [0, 60, 90, 120, 180].includes(Number(r.roundTime)) ? Number(r.roundTime) : base.roundTime;
@@ -28072,6 +35503,7 @@ function sanitizeRules(raw, prev) {
   const weather = typeof r.weather === "string" && ALLOWED_WEATHERS.has(r.weather) ? r.weather : base.weather;
   return {
     variant,
+    queueMode,
     teamSize,
     mapId,
     roundTime,
@@ -28182,6 +35614,7 @@ function toPublicPlayer(p) {
     characterId: p.characterId,
     characterLevel: p.characterLevel,
     skinId: p.skinId,
+    victoryEffectId: p.victoryEffectId,
     accessories: p.accessories,
     accessoryLevels: p.accessoryLevels,
     ready: p.ready,
@@ -28229,6 +35662,7 @@ function getPublicRoomList() {
       maxPlayers: room.maxPlayers,
       teamSize: room.rules.teamSize,
       variant: room.rules.variant,
+      queueMode: room.rules.queueMode,
       mapId: room.rules.mapId
     });
   }
@@ -28275,7 +35709,8 @@ function handleServerMatchOver(io, room, result) {
       const finalSnap = finalEngine.exportNetSnapshot();
       room.lastSnapshotTick = finalSnap.tick;
       room.lastSnapshot = finalSnap;
-      io.to(room.code).emit("battle:snapshot", finalSnap);
+      io.to(room.code).emit("battle:bin", encodeSnapshotBinary(finalSnap));
+      io.to(room.code).emit("battle:meta", encodeSnapshotMetaPacket(finalSnap));
     } catch {
     }
   }
@@ -28352,18 +35787,24 @@ function handleServerMatchOver(io, room, result) {
           raidClearTimeMs: winTeam === 0 ? serverDurationMs : void 0,
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
-          ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0
+          ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
+          damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
+          blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0)
         });
         emitCloudProfileToUser(authedUser.id);
       });
     } else {
+      const queueMode = room.rules.queueMode || "unranked";
+      const rankDeltas = {};
       for (const pl of [...teamRed, ...teamBlue]) {
         const authedUser = (pl.userId ? getUserById(pl.userId) : null) || getAuthenticatedUserBySocketId(pl.socketId);
         if (!authedUser) continue;
-        const oppCharId = (pl.team === 0 ? teamBlue[0]?.characterId : teamRed[0]?.characterId) || "doraemon";
+        const oppPlayer = pl.team === 0 ? teamBlue[0] : teamRed[0];
+        const oppUser = oppPlayer?.userId ? getUserById(oppPlayer.userId) : null;
+        const oppCharId = oppPlayer?.characterId || "doraemon";
         const won = winTeam === 0 && pl.team === 0 || winTeam === 1 && pl.team === 1;
         const ticketsAwarded = won ? RANK_BALANCE.ONLINE_WIN_TICKETS : RANK_BALANCE.ONLINE_LOSS_TICKETS;
-        recordServerValidatedMatchResult(authedUser, {
+        const recorded = recordServerValidatedMatchResult(authedUser, {
           matchId: sharedMatchId,
           mode: pl.id === room.host.id ? "online_host" : "online_guest",
           charId: pl.characterId,
@@ -28371,10 +35812,30 @@ function handleServerMatchOver(io, room, result) {
           won,
           durationSec,
           maxCombo: fallbackCombo,
-          ticketsAwarded
+          ticketsAwarded,
+          queueMode,
+          opponentRankPoints: oppUser?.rankPoints ?? authedUser.rankPoints,
+          damageDealt: Number(
+            (pl.team === 0 ? result.p1Stats?.damageDealt : result.p2Stats?.damageDealt) ?? 0
+          ),
+          blocksLanded: Number(
+            (pl.team === 0 ? result.p1Stats?.blocksLanded : result.p2Stats?.blocksLanded) ?? 0
+          )
         });
+        rankDeltas[pl.id] = recorded.rankDelta;
+        if (queueMode === "ranked" && recorded.rankDelta !== 0) {
+          io.to(pl.socketId).emit("social:notice", {
+            type: recorded.rankDelta > 0 ? "success" : "warn",
+            text: recorded.rankDelta > 0 ? `Ranked: +${recorded.rankDelta} RP! (Hi\u1EC7n t\u1EA1i: ${authedUser.rankPoints} RP)` : `Ranked: ${recorded.rankDelta} RP. (Hi\u1EC7n t\u1EA1i: ${authedUser.rankPoints} RP)`
+          });
+        }
         emitCloudProfileToUser(authedUser.id);
       }
+      broadcastPayload = {
+        ...broadcastPayload,
+        onlineQueueMode: queueMode,
+        rankDelta: rankDeltas[room.host.id] ?? 0
+      };
     }
   }
   room.status = "ended";
@@ -28395,24 +35856,51 @@ function startServerRoomSimulation(io, room) {
       Object.assign(mergedLevels, p.accessoryLevels);
     }
   }
-  const teamFighters = seatedOrder.map((p, idx) => ({
-    memberId: p.id,
-    userId: p.userId,
-    name: p.name,
-    team: idx < teamRed.length ? 0 : 1,
-    characterId: p.characterId,
-    characterLevel: p.characterLevel || 1,
-    skinId: p.skinId || null,
-    accessories: p.accessories,
-    accessoryLevels: p.accessoryLevels
-  }));
+  const boostCheckNow = Date.now();
+  const teamFighters = seatedOrder.map((p, idx) => {
+    const dbUser = p.userId ? getUserById(p.userId) : null;
+    return {
+      memberId: p.id,
+      userId: p.userId,
+      name: p.name,
+      team: idx < teamRed.length ? 0 : 1,
+      characterId: p.characterId,
+      characterLevel: p.characterLevel || 1,
+      skinId: p.skinId || null,
+      victoryEffectId: p.victoryEffectId || null,
+      accessories: p.accessories,
+      accessoryLevels: p.accessoryLevels,
+      damageBoostActive: Number(dbUser?.activeBoosts?.damageUntil || 0) > boostCheckNow,
+      regenBoostActive: Number(dbUser?.activeBoosts?.regenUntil || 0) > boostCheckNow
+    };
+  });
+  let raidFriendCount = 0;
+  if (isRaidBoss && teamRed.length > 1) {
+    const teamUserIds = teamRed.map((p) => p.userId).filter((id) => Boolean(id));
+    for (const uid of teamUserIds) {
+      const dbUser = getUserById(uid);
+      if (!dbUser || !Array.isArray(dbUser.friends)) continue;
+      let countForUser = 0;
+      for (const otherUid of teamUserIds) {
+        if (otherUid !== uid && dbUser.friends.includes(otherUid)) {
+          countForUser += 1;
+        }
+      }
+      if (countForUser > raidFriendCount) {
+        raidFriendCount = countForUser;
+      }
+    }
+    raidFriendCount = Math.min(3, raidFriendCount);
+  }
   const p1Anchor = teamRed[0];
   const p2Anchor = teamBlue[0];
   const simConfig = {
     mode: "online_server",
     onlineVariant: room.rules.variant,
+    onlineQueueMode: room.rules.queueMode || "unranked",
     onlineTeamSize: room.rules.teamSize,
     teamFighters,
+    raidFriendCount,
     botDifficulty: isRaidBoss ? "expert" : "normal",
     mapId: room.rules.mapId,
     p1CharacterId: p1Anchor.characterId,
@@ -28421,6 +35909,8 @@ function startServerRoomSimulation(io, room) {
     p2CharacterLevel: isRaidBoss ? 1 : p2Anchor?.characterLevel || 1,
     p1SkinId: p1Anchor.skinId || null,
     p2SkinId: isRaidBoss ? null : p2Anchor?.skinId || null,
+    p1VictoryEffect: p1Anchor.victoryEffectId || null,
+    p2VictoryEffect: isRaidBoss ? null : p2Anchor?.victoryEffectId || null,
     p1Accessories: p1Anchor.accessories,
     p2Accessories: isRaidBoss ? [] : p2Anchor?.accessories || [],
     accessoryLevels: mergedLevels,
@@ -28447,17 +35937,31 @@ function startServerRoomSimulation(io, room) {
     },
     (result) => handleServerMatchOver(io, room, result)
   );
+  let lastMetaSentAt = 0;
+  let lastMetaKeyHash = "";
   const emitSnapshot = (snap) => {
     if (!rooms.has(room.code) || room.status !== "playing" || room.simEngine !== engine) return;
     if (snap.tick <= room.lastSnapshotTick) return;
-    room.lastSnapshotTick = snap.tick;
-    room.lastSnapshot = snap;
-    room.lastActivityAt = Date.now();
-    const hasUrgentEvents = Array.isArray(snap.events) && snap.events.length > 0;
-    if (hasUrgentEvents || snap.isMatchOver) {
-      io.to(room.code).emit("battle:snapshot", snap);
+    const ackSeqs = seatedOrder.map((p) => room.lastInputSeqByMember.get(p.id) ?? -1);
+    const enriched = { ...snap, ackSeqs };
+    const now = Date.now();
+    room.lastSnapshotTick = enriched.tick;
+    room.lastSnapshot = enriched;
+    room.lastActivityAt = now;
+    const hasUrgentEvents = Array.isArray(enriched.events) && enriched.events.length > 0;
+    const binSnap = encodeSnapshotBinary(enriched);
+    if (hasUrgentEvents || enriched.isMatchOver) {
+      io.to(room.code).emit("battle:bin", binSnap);
     } else {
-      io.to(room.code).volatile.emit("battle:snapshot", snap);
+      io.to(room.code).volatile.emit("battle:bin", binSnap);
+    }
+    const keyHash = enriched.fighters.map(
+      (f) => `${f.roundsWon ?? 0}:${f.kills ?? 0}:${f.playerName ?? ""}:${f.skinId ?? ""}:${f.modelSwapId ?? ""}:${f.buffs?.map((b) => b.id).join(",") ?? ""}:${f.copyReadySkills?.join(",") ?? ""}:${f.adaptedSkillNames?.join(",") ?? ""}`
+    ).join("|");
+    if (keyHash !== lastMetaKeyHash || now - lastMetaSentAt >= 250 || enriched.isMatchOver) {
+      lastMetaKeyHash = keyHash;
+      lastMetaSentAt = now;
+      io.to(room.code).emit("battle:meta", encodeSnapshotMetaPacket(enriched));
     }
   };
   engine.setOnHostSnapshot(emitSnapshot);
@@ -28623,6 +36127,32 @@ async function startServer() {
         memberCount: 1 + room.members.length,
         maxPlayers: room.maxPlayers
       };
+    },
+    getAllRooms: () => {
+      return Array.from(rooms.values()).map((room) => ({
+        code: room.code,
+        roomName: room.roomName,
+        hostName: room.host.name,
+        variant: room.rules.variant,
+        mapId: room.rules.mapId,
+        visibility: room.visibility,
+        status: room.status,
+        memberCount: 1 + room.members.length,
+        maxPlayers: room.maxPlayers,
+        createdAt: room.expiresAt - ROOM_IDLE_TTL_MS
+      }));
+    },
+    closeRoom: (code, reason) => {
+      const normalized = code.trim().toUpperCase();
+      const room = rooms.get(normalized);
+      if (!room) return false;
+      destroyRoom(
+        io,
+        room,
+        "admin_closed",
+        reason || "Ph\xF2ng \u0111\xE3 \u0111\u01B0\u1EE3c Qu\u1EA3n tr\u1ECB vi\xEAn \u0111\xF3ng."
+      );
+      return true;
     }
   });
   app.get("/api/health", (_req, res) => {
@@ -28746,6 +36276,7 @@ async function startServer() {
           characterId: hostCharId,
           characterLevel: sanitizeCharLevel(p.characterLevel),
           skinId: hostSkinCheck.skinId,
+          victoryEffectId: sanitizeVictoryEffect(socket.id, p.victoryEffectId),
           accessories: sanitizeAccessories(p.accessories),
           accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
           ready: true,
@@ -28769,9 +36300,9 @@ async function startServer() {
       rooms.set(code, room);
       socketToRoom.set(socket.id, { code, memberId });
       socket.join(code);
-      const state = toPublicRoom(room);
-      ack?.({ ok: true, role: "host", memberId, playerToken: token, room: state, chatHistory: [] });
-      socket.emit("room:state", state);
+      const state2 = toPublicRoom(room);
+      ack?.({ ok: true, role: "host", memberId, playerToken: token, room: state2, chatHistory: [] });
+      socket.emit("room:state", state2);
       broadcastPublicRooms(io);
     });
     socket.on("room:join", (payload, ack) => {
@@ -28804,13 +36335,13 @@ async function startServer() {
       if (existingMembership && existingMembership.code === room.code) {
         const alreadyPlayer = findPlayerInRoom(room, existingMembership.memberId);
         if (alreadyPlayer) {
-          const state2 = toPublicRoom(room);
+          const state3 = toPublicRoom(room);
           ack?.({
             ok: true,
             role: alreadyPlayer.role,
             memberId: alreadyPlayer.id,
             playerToken: alreadyPlayer.token,
-            room: state2,
+            room: state3,
             lastSnapshot: room.status === "playing" ? room.lastSnapshot : null,
             chatHistory: room.chatHistory
           });
@@ -28850,6 +36381,7 @@ async function startServer() {
         existingSameAccount.characterId = memberCharId2;
         existingSameAccount.characterLevel = sanitizeCharLevel(p.characterLevel);
         existingSameAccount.skinId = memberSkinCheck2.skinId;
+        existingSameAccount.victoryEffectId = sanitizeVictoryEffect(socket.id, p.victoryEffectId);
         existingSameAccount.accessories = sanitizeAccessories(p.accessories);
         existingSameAccount.accessoryLevels = sanitizeAccLevels(p.accessoryLevels);
         existingSameAccount.pingMs = latestSocketPing.get(socket.id)?.pingMs ?? null;
@@ -28858,17 +36390,17 @@ async function startServer() {
         touchRoom(room);
         socketToRoom.set(socket.id, { code, memberId: existingSameAccount.id });
         socket.join(code);
-        const state2 = toPublicRoom(room);
+        const state3 = toPublicRoom(room);
         ack?.({
           ok: true,
           role: existingSameAccount.role,
           memberId: existingSameAccount.id,
           playerToken: existingSameAccount.token,
-          room: state2,
+          room: state3,
           lastSnapshot: room.status === "playing" ? room.lastSnapshot : null,
           chatHistory: room.chatHistory
         });
-        io.to(code).emit("room:state", state2);
+        io.to(code).emit("room:state", state3);
         broadcastPublicRooms(io);
         return;
       }
@@ -28916,6 +36448,7 @@ async function startServer() {
         characterId: memberCharId,
         characterLevel: sanitizeCharLevel(p.characterLevel),
         skinId: memberSkinCheck.skinId,
+        victoryEffectId: sanitizeVictoryEffect(socket.id, p.victoryEffectId),
         accessories: sanitizeAccessories(p.accessories),
         accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
         ready: false,
@@ -28930,17 +36463,17 @@ async function startServer() {
       touchRoom(room);
       socketToRoom.set(socket.id, { code, memberId: member.id });
       socket.join(code);
-      const state = toPublicRoom(room);
+      const state2 = toPublicRoom(room);
       ack?.({
         ok: true,
         role: member.role,
         memberId: member.id,
         playerToken: token,
-        room: state,
+        room: state2,
         lastSnapshot: room.status === "playing" ? room.lastSnapshot : null,
         chatHistory: room.chatHistory
       });
-      io.to(code).emit("room:state", state);
+      io.to(code).emit("room:state", state2);
       broadcastPublicRooms(io);
     });
     socket.on("room:rejoin", (payload, ack) => {
@@ -28974,16 +36507,16 @@ async function startServer() {
       socketToRoom.set(socket.id, { code, memberId: matched.id });
       socket.join(code);
       touchRoom(room);
-      const state = toPublicRoom(room);
+      const state2 = toPublicRoom(room);
       ack?.({
         ok: true,
         role: matched.role,
         memberId: matched.id,
-        room: state,
+        room: state2,
         lastSnapshot: room.status === "playing" ? room.lastSnapshot : null,
         chatHistory: room.chatHistory
       });
-      io.to(code).emit("room:state", state);
+      io.to(code).emit("room:state", state2);
       if (matched.role !== "spectator") {
         socket.to(code).emit("room:peer_reconnected", {
           role: matched.role,
@@ -29019,15 +36552,16 @@ async function startServer() {
         player.skinId = verified.skinId;
       }
       if (p.characterLevel !== void 0) player.characterLevel = sanitizeCharLevel(p.characterLevel);
+      if (p.victoryEffectId !== void 0) player.victoryEffectId = sanitizeVictoryEffect(socket.id, p.victoryEffectId);
       if (p.accessories !== void 0) player.accessories = sanitizeAccessories(p.accessories);
       if (p.accessoryLevels !== void 0) player.accessoryLevels = sanitizeAccLevels(p.accessoryLevels);
       touchRoom(room);
-      const state = toPublicRoom(room);
-      io.to(room.code).emit("room:state", state);
+      const state2 = toPublicRoom(room);
+      io.to(room.code).emit("room:state", state2);
       if (player.role === "host" && p.name !== void 0) {
         broadcastPublicRooms(io);
       }
-      ack?.({ ok: true, room: state });
+      ack?.({ ok: true, room: state2 });
     });
     socket.on("room:switch_team", (payload, ack) => {
       if (!checkRateLimit(socket.id, "lobby_update", 15, 5e3)) return;
@@ -29095,9 +36629,9 @@ async function startServer() {
       }
       syncRoles(room);
       touchRoom(room);
-      const state = toPublicRoom(room);
-      io.to(room.code).emit("room:state", state);
-      ack?.({ ok: true, room: state });
+      const state2 = toPublicRoom(room);
+      io.to(room.code).emit("room:state", state2);
+      ack?.({ ok: true, room: state2 });
     });
     socket.on("room:ready", (payload) => {
       if (!checkRateLimit(socket.id, "lobby_update", 15, 5e3)) return;
@@ -29369,28 +36903,17 @@ async function startServer() {
       if (!room || membership.memberId !== room.host.id) return;
       destroyRoom(io, room, "host_closed", "Host \u0111\xE3 \u0111\xF3ng ph\xF2ng.");
     });
-    socket.on("battle:input", (payload) => {
-      if (!checkRateLimit(socket.id, "battle_input", 120, 1e3)) return;
-      const membership = socketToRoom.get(socket.id);
+    const applyValidatedBattleInput = (socketId, seq, cleanActions, dtd) => {
+      const membership = socketToRoom.get(socketId);
       if (!membership) return;
       const room = rooms.get(membership.code);
       if (!room || room.status !== "playing" || !room.simEngine) return;
       const { teamRed, teamBlue } = getTeams(room);
       const seatedOrder = room.rules.variant === "raid_boss" ? teamRed : [...teamRed, ...teamBlue];
-      const fighterIndex = seatedOrder.findIndex((p2) => p2.id === membership.memberId);
+      const fighterIndex = seatedOrder.findIndex((p) => p.id === membership.memberId);
       if (fighterIndex < 0) return;
-      if (!payload || typeof payload !== "object") return;
-      const p = payload;
-      const seq = Number(p.seq);
       const prevSeq = room.lastInputSeqByMember.get(membership.memberId) ?? -1;
       if (!Number.isInteger(seq) || seq < 0 || seq <= prevSeq) return;
-      if (!p.actions || typeof p.actions !== "object") return;
-      const rawActions = p.actions;
-      const cleanActions = {};
-      for (const act of CONTROL_ACTIONS) {
-        cleanActions[act] = Boolean(rawActions[act]);
-      }
-      const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
       room.lastInputSeqByMember.set(membership.memberId, seq);
       room.lastActivityAt = Date.now();
       room.simEngine.setRemoteInput({
@@ -29398,6 +36921,93 @@ async function startServer() {
         actions: cleanActions,
         doubleTapDashDir: dtd,
         fighterIndex
+      });
+    };
+    socket.on("battle:input_bin", (raw) => {
+      if (!checkRateLimit(socket.id, "battle_input", 160, 1e3)) return;
+      const decoded = decodeInputPacketBinary(raw);
+      if (!decoded) return;
+      const cleanActions = {};
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(decoded.actions[act]);
+      }
+      const dtd = decoded.doubleTapDashDir === -1 || decoded.doubleTapDashDir === 1 ? decoded.doubleTapDashDir : 0;
+      applyValidatedBattleInput(socket.id, decoded.seq, cleanActions, dtd);
+    });
+    socket.on("battle:input", (payload) => {
+      if (!checkRateLimit(socket.id, "battle_input", 160, 1e3)) return;
+      if (!payload || typeof payload !== "object") return;
+      const p = payload;
+      const seq = Number(p.seq);
+      if (!p.actions || typeof p.actions !== "object") return;
+      const rawActions = p.actions;
+      const cleanActions = {};
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(rawActions[act]);
+      }
+      const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
+      applyValidatedBattleInput(socket.id, seq, cleanActions, dtd);
+    });
+    socket.on("matchmake:join", (payload, ack) => {
+      if (!checkRateLimit(socket.id, "mm_join", 8, 1e4)) {
+        ack?.({ ok: false, error: "B\u1EA1n thao t\xE1c t\xECm tr\u1EADn qu\xE1 nhanh." });
+        return;
+      }
+      leavePreviousMembership(io, socket);
+      const p = payload && typeof payload === "object" ? payload : {};
+      const queueMode = p.queueMode === "ranked" ? "ranked" : "unranked";
+      const authed = getAuthenticatedUserBySocketId(socket.id);
+      if (queueMode === "ranked" && !authed) {
+        ack?.({ ok: false, error: "Vui l\xF2ng \u0111\u0103ng nh\u1EADp t\xE0i kho\u1EA3n \u0111\u1EC3 tham gia \u0110\u1EA5u Ranked!" });
+        return;
+      }
+      const charId = sanitizeCharId(p.characterId);
+      const skinCheck = sanitizeVerifiedSkin(socket.id, charId, p.skinId);
+      const entry = {
+        socketId: socket.id,
+        userId: authed?.id,
+        name: sanitizeName(p.name, authed?.username || "Chi\u1EBFn binh"),
+        queueMode,
+        rankPoints: authed?.rankPoints ?? RANK_BALANCE.INITIAL_POINTS,
+        characterId: charId,
+        characterLevel: sanitizeCharLevel(p.characterLevel),
+        skinId: skinCheck.skinId,
+        victoryEffectId: sanitizeVictoryEffect(socket.id, p.victoryEffectId),
+        accessories: sanitizeAccessories(p.accessories),
+        accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
+        joinedAt: Date.now()
+      };
+      matchmakingQueue.set(socket.id, entry);
+      ack?.({ ok: true, queueMode, rankPoints: entry.rankPoints, waitingCount: matchmakingQueue.size });
+      socket.emit("matchmake:status", {
+        searching: true,
+        queueMode,
+        rankPoints: entry.rankPoints,
+        waitingCount: matchmakingQueue.size
+      });
+    });
+    socket.on("matchmake:leave", () => {
+      matchmakingQueue.delete(socket.id);
+      socket.emit("matchmake:status", { searching: false, waitingCount: matchmakingQueue.size });
+    });
+    socket.on("battle:trigger_finisher", (payload) => {
+      if (!checkRateLimit(socket.id, "finisher_fx", 3, 2500)) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room) return;
+      const player = findPlayerInRoom(room, membership.memberId);
+      if (!player) return;
+      if (room.status !== "playing" && room.status !== "ended") return;
+      const p = payload && typeof payload === "object" ? payload : {};
+      const victoryEffectId = sanitizeVictoryEffect(socket.id, p.victoryEffectId ?? player.victoryEffectId);
+      if (!victoryEffectId) return;
+      io.to(room.code).emit("battle:finisher", {
+        memberId: player.id,
+        name: player.name,
+        team: player.team,
+        victoryEffectId,
+        timestamp: Date.now()
       });
     });
     socket.on("battle:snapshot", () => {
@@ -29407,6 +37017,7 @@ async function startServer() {
     socket.on("disconnect", () => {
       clearSocketRates(socket.id);
       latestSocketPing.delete(socket.id);
+      matchmakingQueue.delete(socket.id);
       const membership = socketToRoom.get(socket.id);
       if (!membership) return;
       const room = rooms.get(membership.code);
@@ -29473,6 +37084,182 @@ async function startServer() {
     });
   });
   setInterval(() => {
+    if (matchmakingQueue.size < 2) return;
+    const now = Date.now();
+    const list = Array.from(matchmakingQueue.values()).sort((a, b) => a.joinedAt - b.joinedAt);
+    const matched = /* @__PURE__ */ new Set();
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (matched.has(a.socketId)) continue;
+      const sockA = io.sockets.sockets.get(a.socketId);
+      if (!sockA) {
+        matchmakingQueue.delete(a.socketId);
+        continue;
+      }
+      const waitSecA = Math.max(0, (now - a.joinedAt) / 1e3);
+      const tolA = a.queueMode === "ranked" ? Math.min(1200, 250 + Math.floor(waitSecA / 5) * 150) : Infinity;
+      let bestB = null;
+      let bestDiff = Infinity;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (matched.has(b.socketId)) continue;
+        if (b.queueMode !== a.queueMode) continue;
+        if (a.userId && b.userId && a.userId === b.userId) continue;
+        const sockB2 = io.sockets.sockets.get(b.socketId);
+        if (!sockB2) {
+          matchmakingQueue.delete(b.socketId);
+          continue;
+        }
+        const diff = Math.abs(a.rankPoints - b.rankPoints);
+        const waitSecB = Math.max(0, (now - b.joinedAt) / 1e3);
+        const tolB = b.queueMode === "ranked" ? Math.min(1200, 250 + Math.floor(waitSecB / 5) * 150) : Infinity;
+        if (diff <= Math.min(tolA, tolB) && diff < bestDiff) {
+          bestDiff = diff;
+          bestB = b;
+        }
+      }
+      if (!bestB) continue;
+      const sockB = io.sockets.sockets.get(bestB.socketId);
+      if (!sockB) continue;
+      matched.add(a.socketId);
+      matched.add(bestB.socketId);
+      matchmakingQueue.delete(a.socketId);
+      matchmakingQueue.delete(bestB.socketId);
+      const code = generateRoomCode();
+      const hostMemberId = crypto3.randomUUID().slice(0, 10);
+      const guestMemberId = crypto3.randomUUID().slice(0, 10);
+      const hostToken = crypto3.randomUUID();
+      const guestToken = crypto3.randomUUID();
+      const mapChoices = ["city", "colosseum", "forest", "volcano", "snowpeak", "sky_sanctum"];
+      const chosenMap = mapChoices[Math.floor(Math.random() * mapChoices.length)];
+      const rules = {
+        variant: "standard",
+        queueMode: a.queueMode,
+        teamSize: 1,
+        mapId: chosenMap,
+        roundTime: 90,
+        totalRounds: 3,
+        weather: "random",
+        dynamicWeather: true,
+        rageEnabled: true,
+        weatherEffectsEnabled: true
+      };
+      const room = {
+        code,
+        roomName: a.queueMode === "ranked" ? `\u0110\u1EA5u H\u1EA1ng ${code}` : `\u0110\u1EA5u Th\u01B0\u1EDDng ${code}`,
+        visibility: "private",
+        maxPlayers: 2,
+        autoRotateWinner: false,
+        status: "waiting",
+        countdownSeconds: 0,
+        countdownTimer: null,
+        host: {
+          id: hostMemberId,
+          userId: a.userId,
+          role: "host",
+          team: 0,
+          socketId: a.socketId,
+          token: hostToken,
+          name: a.name,
+          characterId: a.characterId,
+          characterLevel: a.characterLevel,
+          skinId: a.skinId,
+          victoryEffectId: a.victoryEffectId,
+          accessories: a.accessories,
+          accessoryLevels: a.accessoryLevels,
+          ready: true,
+          connected: true,
+          wins: 0,
+          pingMs: latestSocketPing.get(a.socketId)?.pingMs ?? null,
+          jitterMs: latestSocketPing.get(a.socketId)?.jitterMs ?? null,
+          disconnectTimer: null
+        },
+        members: [
+          {
+            id: guestMemberId,
+            userId: bestB.userId,
+            role: "guest",
+            team: 1,
+            socketId: bestB.socketId,
+            token: guestToken,
+            name: bestB.name,
+            characterId: bestB.characterId,
+            characterLevel: bestB.characterLevel,
+            skinId: bestB.skinId,
+            victoryEffectId: bestB.victoryEffectId,
+            accessories: bestB.accessories,
+            accessoryLevels: bestB.accessoryLevels,
+            ready: true,
+            connected: true,
+            wins: 0,
+            pingMs: latestSocketPing.get(bestB.socketId)?.pingMs ?? null,
+            jitterMs: latestSocketPing.get(bestB.socketId)?.jitterMs ?? null,
+            disconnectTimer: null
+          }
+        ],
+        activeChallengerId: guestMemberId,
+        rules,
+        expiresAt: now + ROOM_IDLE_TTL_MS,
+        lastActivityAt: now,
+        lastInputSeqByMember: /* @__PURE__ */ new Map(),
+        lastSnapshotTick: -1,
+        lastSnapshot: null,
+        chatHistory: [],
+        simEngine: null
+      };
+      rooms.set(code, room);
+      socketToRoom.set(a.socketId, { code, memberId: hostMemberId });
+      socketToRoom.set(bestB.socketId, { code, memberId: guestMemberId });
+      sockA.join(code);
+      sockB.join(code);
+      const pub = toPublicRoom(room);
+      sockA.emit("matchmake:matched", {
+        ok: true,
+        role: "host",
+        memberId: hostMemberId,
+        playerToken: hostToken,
+        room: pub,
+        opponentName: bestB.name,
+        opponentRankPoints: bestB.rankPoints,
+        queueMode: a.queueMode
+      });
+      sockB.emit("matchmake:matched", {
+        ok: true,
+        role: "guest",
+        memberId: guestMemberId,
+        playerToken: guestToken,
+        room: pub,
+        opponentName: a.name,
+        opponentRankPoints: a.rankPoints,
+        queueMode: bestB.queueMode
+      });
+      io.to(code).emit("room:state", pub);
+      room.status = "countdown";
+      room.countdownSeconds = 3;
+      io.to(code).emit("room:state", toPublicRoom(room));
+      room.countdownTimer = setInterval(() => {
+        if (!rooms.has(code) || room.status !== "countdown") {
+          cancelCountdown(room);
+          return;
+        }
+        room.countdownSeconds -= 1;
+        if (room.countdownSeconds <= 0) {
+          cancelCountdown(room);
+          room.status = "playing";
+          room.activeMatchToken = issueMatchVerificationToken(room.host.userId, code);
+          room.matchStartedAt = Date.now();
+          touchRoom(room);
+          const startedPub = toPublicRoom(room);
+          io.to(code).emit("room:state", startedPub);
+          io.to(code).emit("room:match_start", { ...startedPub, matchToken: room.activeMatchToken });
+          startServerRoomSimulation(io, room);
+        } else {
+          io.to(code).emit("room:state", toPublicRoom(room));
+        }
+      }, 1e3);
+    }
+  }, 1500);
+  setInterval(() => {
     const now = Date.now();
     for (const room of rooms.values()) {
       if (now > room.expiresAt) {
@@ -29489,11 +37276,11 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path2.resolve(process.cwd(), "dist");
+    const distDir = path3.resolve(process.cwd(), "dist");
     app.use(express.static(distDir));
     app.get("*", (_req, res) => {
-      const indexFile = path2.resolve(distDir, "index.html");
-      if (fs2.existsSync(indexFile)) {
+      const indexFile = path3.resolve(distDir, "index.html");
+      if (fs3.existsSync(indexFile)) {
         res.sendFile(indexFile);
       } else {
         res.status(404).send("Build output not found.");

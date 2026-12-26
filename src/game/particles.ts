@@ -95,7 +95,10 @@ export interface Projectile {
     | 'chou_mini_moon'
     | 'goku_kameha'
     | 'goku_platform'
-    | 'ryu_granite_beam';
+    | 'ryu_granite_beam'
+    | 'hakari_steel_ball'
+    | 'spider_web_shot'
+    | 'spider_barrage_web';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -130,6 +133,9 @@ export interface Projectile {
   waveAmp?: number;
   baseY?: number;
   miniMoonCount?: number;
+  traveledDist?: number;
+  maxDistance?: number;
+  closeKnockbackDist?: number;
 }
 
 export interface GroundZone {
@@ -190,7 +196,7 @@ export interface BloodStain {
 export interface MinionEntity {
   id: string;
   ownerIndex: number;
-  kind: 'shadow_clone';
+  kind: 'shadow_clone' | 'soldier';
   x: number;
   y: number;
   vx: number;

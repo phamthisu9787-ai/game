@@ -11,6 +11,7 @@ import {
   getRyuRequiredActionLock,
   getRyuSkillLocks,
   stepRyuTimers,
+  triggerRyuHairComb,
   triggerRyuNicePose,
   triggerRyuRage,
 } from '../src/game/ryuLogic';
@@ -35,19 +36,19 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(ryu.id, 'ryu');
     assert.equal(ryu.skills.length, 3);
 
-    // Skill 1 - Granite Blast
+    // Skill 1 - Granite Blast (x1.25)
     assert.equal(ryu.skills[0].id, 'ryu_granite_blast');
-    assert.equal(ryu.skills[0].damage, 37.5);
+    assert.equal(ryu.skills[0].damage, 46.875);
     assert.equal(ryu.skills[0].cooldown, 0.5);
 
-    // Skill 2 - Unsatisfied
+    // Skill 2 - Unsatisfied (x1.25)
     assert.equal(ryu.skills[1].id, 'ryu_unsatisfied');
-    assert.equal(ryu.skills[1].damage, 300);
+    assert.equal(ryu.skills[1].damage, 375);
     assert.equal(ryu.skills[1].cooldown, 10.0);
 
-    // Skill 3 - Appetizer
+    // Skill 3 - Appetizer (x1.25)
     assert.equal(ryu.skills[2].id, 'ryu_appetizer');
-    assert.equal(ryu.skills[2].damage, 39);
+    assert.equal(ryu.skills[2].damage, 48.75);
     assert.equal(ryu.skills[2].cooldown, 8.0);
   });
 
@@ -59,7 +60,7 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(clampRyuHeat(Number.NaN), 0);
   });
 
-  it('adds +20% heat for Granite Blast, +30% for Appetizer, and triggers 2.25s comb reset at 100%', () => {
+  it('adds +20% heat for Granite Blast, +30% for Appetizer, and enters overheat at 100% without auto-combing', () => {
     const state = createInitialRyuHeatState();
 
     // 2x Granite Blast (+20 each = 40)
@@ -68,16 +69,15 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(addRyuHeat(state, RYU_CONSTANTS.GRANITE_BLAST_HEAT).triggeredOverheat, false);
     assert.equal(state.heat, 40);
 
-    // 2x Appetizer (+30 each = 100 -> overheat!)
+    // 2x Appetizer (+30 each = 100 -> overheat, NO auto comb!)
     assert.equal(addRyuHeat(state, RYU_CONSTANTS.APPETIZER_HEAT).triggeredOverheat, false);
     assert.equal(state.heat, 70);
     const over = addRyuHeat(state, RYU_CONSTANTS.APPETIZER_HEAT);
     assert.equal(over.triggeredOverheat, true);
-    assert.equal(over.actionLockSec, 2.25);
+    assert.equal(over.actionLockSec, 0);
     assert.equal(state.heat, 100);
     assert.equal(state.overheated, true);
-    assert.equal(state.combTimer, 2.25);
-    assert.equal(getRyuRequiredActionLock(state), 2.25);
+    assert.equal(state.combTimer, 0);
   });
 
   it('Granite Blast Tap costs only +5% heat while Hold costs +20%', () => {
@@ -88,7 +88,7 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(state.heat, 25);
   });
 
-  it('locks Skill 1 and Skill 3 when overheated, and unlocks them after 2.25s comb finishes', () => {
+  it('locks Skill 1 and Skill 3 when overheated, and unlocks them after manual double-jump hair-comb finishes', () => {
     const state = createInitialRyuHeatState();
     addRyuHeat(state, 100);
 
@@ -96,6 +96,17 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(lock1, true);
     assert.equal(lock2, false);
     assert.equal(lock3, true);
+
+    // Cannot trigger comb on ground or single jump
+    assert.equal(triggerRyuHairComb(state, { grounded: true, jumpsUsed: 2, actionLockTimer: 0 }).ok, false);
+    assert.equal(triggerRyuHairComb(state, { grounded: false, jumpsUsed: 1, actionLockTimer: 0 }).ok, false);
+
+    // Double-jump airborne -> starts 2.25s comb reset!
+    const combRes = triggerRyuHairComb(state, { grounded: false, jumpsUsed: 2, actionLockTimer: 0 });
+    assert.equal(combRes.ok, true);
+    assert.equal(combRes.actionLockSec, 2.25);
+    assert.equal(state.combTimer, 2.25);
+    assert.equal(getRyuRequiredActionLock(state), 2.25);
 
     // During comb animation, ALL actions/skills are locked for 2.25s
     assert.equal(canRyuUseSkill(state, 0, 0, state.combTimer), false);
@@ -147,7 +158,7 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(canRyuUseSkill(state, 0, 0, state.nicePoseTimer), false);
   });
 
-  it('handles Rage beam (3.0s, 0 rage, 100% heat) followed by 2.25s comb reset to 0%', () => {
+  it('handles Rage beam (3.0s, 0 rage, 100% heat) without auto-comb until triggered manually', () => {
     const state = createInitialRyuHeatState();
     const res = triggerRyuRage(state);
     assert.equal(res.rageAfter, 0);
@@ -155,16 +166,18 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
     assert.equal(res.beamDurationSec, 3.0);
     assert.equal(res.actionLockSec, 3.0);
     assert.equal(getRyuRequiredActionLock(state), 3.0);
-    assert.equal(state.pendingCombAfterRage, true);
+    assert.equal(state.pendingCombAfterRage, false);
 
-    // Finish 3.0s beam -> automatically transitions into 2.25s hair comb reset
+    // Finish 3.0s beam -> stays overheated at 100%, does NOT auto-comb
     const afterBeam = stepRyuTimers(state, 3.0);
-    assert.equal(afterBeam.startedCombAfterRage, true);
-    assert.equal(state.combTimer, 2.25);
-    assert.equal(getRyuRequiredActionLock(state), 2.25);
+    assert.equal(afterBeam.startedCombAfterRage, false);
+    assert.equal(state.combTimer, 0);
     assert.equal(state.heat, 100);
+    assert.equal(state.overheated, true);
 
-    // Finish 2.25s comb -> resets heat to 0%
+    // Manual double-jump + attack triggers 2.25s comb reset to 0%
+    const comb = triggerRyuHairComb(state, { grounded: false, jumpsUsed: 2, actionLockTimer: 0 });
+    assert.equal(comb.ok, true);
     const afterComb = stepRyuTimers(state, 2.25);
     assert.equal(afterComb.finishedCombReset, true);
     assert.equal(state.heat, 0);
@@ -172,20 +185,20 @@ describe('Ryu Overheat, Cooldowns, Skill Locks & Action Locks', () => {
   });
 
   it('keeps Granite Hold charge, Unsatisfied total damage, and animation locks exact', () => {
-    assert.equal(RYU_CONSTANTS.GRANITE_TAP_DAMAGE, 37.5);
-    assert.equal(RYU_CONSTANTS.GRANITE_HOLD_DAMAGE, 75);
+    assert.equal(RYU_CONSTANTS.GRANITE_TAP_DAMAGE, 46.875);
+    assert.equal(RYU_CONSTANTS.GRANITE_HOLD_DAMAGE, 93.75);
     assert.equal(RYU_CONSTANTS.GRANITE_HOLD_CHARGE_SEC, 1.1);
     assert.equal(RYU_CONSTANTS.GRANITE_TAP_COOLDOWN, 0.5);
     assert.equal(RYU_CONSTANTS.GRANITE_HOLD_COOLDOWN, 0.5);
 
     const hitSum = RYU_CONSTANTS.UNSATISFIED_HIT_DAMAGES.reduce((a, b) => a + b, 0);
     assert.equal(RYU_CONSTANTS.UNSATISFIED_HIT_DAMAGES.length, 4);
-    assert.equal(hitSum, 300);
+    assert.equal(hitSum, 375);
     assert.equal(RYU_CONSTANTS.UNSATISFIED_ANIM_SEC, 1.0);
     assert.equal(RYU_CONSTANTS.UNSATISFIED_STUN_SEC, 1.0);
     assert.equal(RYU_CONSTANTS.UNSATISFIED_COOLDOWN, 10.0);
 
-    assert.equal(RYU_CONSTANTS.APPETIZER_BEAM_DAMAGE, 39);
+    assert.equal(RYU_CONSTANTS.APPETIZER_BEAM_DAMAGE, 48.75);
     assert.equal(RYU_CONSTANTS.APPETIZER_BEAM_COUNT, 3);
     assert.equal(RYU_CONSTANTS.APPETIZER_COOLDOWN, 8.0);
   });
@@ -217,15 +230,24 @@ describe('Economy, Cosmetics, Accessory Slots & Skin Buff Balance', () => {
     }
   });
 
-  it('caps skin buffs and max spread across ALL skins at <= 5%', () => {
-    assert.equal(SKIN_BALANCE.MAX_BUFF_PCT, 0.05);
-    assert.equal(SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD, 0.05);
+  it('assigns exact per-stat skin buffs by rarity (1% / 2% / 3% / 5% / 7%)', () => {
+    assert.equal(SKIN_BALANCE.MAX_BUFF_PCT, 0.07);
+    const expectedByRarity: Record<string, number> = {
+      common: 0.01,
+      rare: 0.02, // Uncommon
+      epic: 0.03, // Rare
+      legendary: 0.05, // Legend
+      mythical: 0.07, // Mythical
+    };
     for (const skin of CHARACTER_SKINS) {
-      const total = getSkinTotalBuffValue(skin);
-      assert.ok(total <= 0.05 + 1e-9, `Skin ${skin.id} exceeds 5% cap: ${total}`);
+      const expected = expectedByRarity[skin.rarity];
+      assert.equal(skin.buffValue, expected, `Skin ${skin.id} primary buff mismatch`);
+      for (const b of skin.buffs) {
+        assert.equal(b.value, expected, `Skin ${skin.id} stat ${b.stat} buff mismatch`);
+      }
     }
     const spread = getSkinMaxBuffSpread(CHARACTER_SKINS);
-    assert.ok(spread <= 0.05 + 1e-9, `Skin buff spread exceeds 5%: ${spread}`);
+    assert.ok(spread <= SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD + 1e-9, `Skin buff spread exceeds max: ${spread}`);
   });
 
   it('provides pure coin-buyable cosmetics across all 3 categories with unique IDs', () => {
@@ -238,8 +260,8 @@ describe('Economy, Cosmetics, Accessory Slots & Skin Buff Balance', () => {
       assert.ok(item.price > 0, `Cosmetic ${item.id} must cost coins > 0`);
     }
     assert.ok(categories.has('profile_frame'));
+    assert.ok(categories.has('nameplate'));
     assert.ok(categories.has('victory_effect'));
-    assert.ok(categories.has('model_swap'));
 
     const owned = sanitizeOwnedCosmetics(['frame_royal_gold', 'nonexistent_item']);
     assert.deepEqual(owned, ['frame_royal_gold']);

@@ -15,6 +15,8 @@ export interface TitleDef {
   name: string;
   color: string;
   description: string;
+  exclusive?: boolean;
+  nameplateStyle?: 'mythical_exclusive';
 }
 
 export const RANK_BALANCE = {
@@ -93,11 +95,61 @@ export function getBossWinRankPoints(
   return BOSS_WIN_RP_BY_DIFFICULTY[key] + (noHpLost ? BOSS_NO_HP_LOST_RP_BONUS[key] : 0);
 }
 
+// RP bị trừ khi thua Bot theo độ khó (mức chuẩn Bo3, nhân cùng hệ số BO với thưởng thắng)
+export const BOT_LOSS_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: 0,
+  normal: -3,
+  hard: -6,
+  expert: -10,
+};
+
+export function getBotLossRankPoints(difficulty: string | undefined, totalRounds?: number): number {
+  const key = (difficulty && difficulty in BOT_LOSS_RP_BY_DIFFICULTY ? difficulty : 'normal') as
+    | 'easy'
+    | 'normal'
+    | 'hard'
+    | 'expert';
+  const base = BOT_LOSS_RP_BY_DIFFICULTY[key];
+  if (base >= 0) return 0;
+  return -Math.max(1, Math.round(Math.abs(base) * getBotRpFormatMultiplier(totalRounds)));
+}
+
+// RP bị trừ khi thua Boss solo theo độ khó (mặc định 1 hiệp x1.0; nếu custom >=5 hiệp thì x1.5)
+export const BOSS_LOSS_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: -5,
+  normal: -15,
+  hard: -30,
+  expert: -50,
+};
+
+export function getBossLossRankPoints(difficulty: string | undefined, totalRounds?: number): number {
+  const key = (difficulty && difficulty in BOSS_LOSS_RP_BY_DIFFICULTY ? difficulty : 'normal') as
+    | 'easy'
+    | 'normal'
+    | 'hard'
+    | 'expert';
+  const base = BOSS_LOSS_RP_BY_DIFFICULTY[key];
+  const rounds = Number.isFinite(totalRounds) ? Math.floor(Number(totalRounds)) : 1;
+  const mult = rounds >= 4 ? BOT_RP_FORMAT_MULTIPLIER.bo5 : 1;
+  return -Math.max(1, Math.round(Math.abs(base) * mult));
+}
+
+export type RankThresholdsConfig = Record<RankTierId, number>;
+
+export const DEFAULT_RANK_THRESHOLDS: RankThresholdsConfig = {
+  dong: 0,
+  bac: 300,
+  vang: 700,
+  bach_kim: 1200,
+  kim_cuong: 1800,
+  huyen_thoai: 2600,
+};
+
 export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'dong',
     name: 'Đồng',
-    minPoints: 0,
+    minPoints: DEFAULT_RANK_THRESHOLDS.dong,
     color: '#CD7F32',
     accentColor: '#FDBA74',
     bgColor: '#451A03',
@@ -106,7 +158,7 @@ export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'bac',
     name: 'Bạc',
-    minPoints: 300,
+    minPoints: DEFAULT_RANK_THRESHOLDS.bac,
     color: '#CBD5E1',
     accentColor: '#F8FAFC',
     bgColor: '#1E293B',
@@ -115,7 +167,7 @@ export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'vang',
     name: 'Vàng',
-    minPoints: 700,
+    minPoints: DEFAULT_RANK_THRESHOLDS.vang,
     color: '#FACC15',
     accentColor: '#FEF08A',
     bgColor: '#422006',
@@ -124,7 +176,7 @@ export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'bach_kim',
     name: 'Bạch Kim',
-    minPoints: 1200,
+    minPoints: DEFAULT_RANK_THRESHOLDS.bach_kim,
     color: '#2DD4BF',
     accentColor: '#99F6E4',
     bgColor: '#042F2E',
@@ -133,7 +185,7 @@ export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'kim_cuong',
     name: 'Kim Cương',
-    minPoints: 1800,
+    minPoints: DEFAULT_RANK_THRESHOLDS.kim_cuong,
     color: '#38BDF8',
     accentColor: '#E0F2FE',
     bgColor: '#082F49',
@@ -142,13 +194,46 @@ export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'huyen_thoai',
     name: 'Huyền Thoại',
-    minPoints: 2600,
+    minPoints: DEFAULT_RANK_THRESHOLDS.huyen_thoai,
     color: '#F43F5E',
     accentColor: '#FDE047',
     bgColor: '#4C0519',
     gemCount: 6,
   },
 ];
+
+export function sanitizeRankThresholds(
+  raw: Partial<Record<string, unknown>> | undefined
+): RankThresholdsConfig {
+  const safeVal = (key: RankTierId, fallback: number): number => {
+    const n = Number(raw?.[key]);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(50000, Math.floor(n)));
+  };
+  const dong = 0;
+  const bac = Math.max(dong + 1, safeVal('bac', DEFAULT_RANK_THRESHOLDS.bac));
+  const vang = Math.max(bac + 1, safeVal('vang', DEFAULT_RANK_THRESHOLDS.vang));
+  const bach_kim = Math.max(vang + 1, safeVal('bach_kim', DEFAULT_RANK_THRESHOLDS.bach_kim));
+  const kim_cuong = Math.max(bach_kim + 1, safeVal('kim_cuong', DEFAULT_RANK_THRESHOLDS.kim_cuong));
+  const huyen_thoai = Math.max(kim_cuong + 1, safeVal('huyen_thoai', DEFAULT_RANK_THRESHOLDS.huyen_thoai));
+  return { dong, bac, vang, bach_kim, kim_cuong, huyen_thoai };
+}
+
+export function getRankThresholds(): RankThresholdsConfig {
+  const out = { ...DEFAULT_RANK_THRESHOLDS };
+  for (const tier of RANK_TIERS) {
+    out[tier.id] = tier.minPoints;
+  }
+  return out;
+}
+
+export function applyRankThresholds(custom: Partial<Record<string, unknown>> | undefined): RankThresholdsConfig {
+  const clean = sanitizeRankThresholds(custom);
+  for (const tier of RANK_TIERS) {
+    tier.minPoints = clean[tier.id];
+  }
+  return clean;
+}
 
 export const TITLES_CATALOG: TitleDef[] = [
   {
@@ -179,19 +264,72 @@ export const TITLES_CATALOG: TitleDef[] = [
     id: 'title_death_defier',
     name: 'Nghịch Mệnh Sinh Tồn',
     color: '#F43F5E',
-    description: 'Lật kèo ở ngưỡng máu cực thấp (≤ 5% HP) tại độ khó Expert.',
+    description: 'Lật kèo ở ngưỡng máu cực thấp (≤ 10% HP) tại độ khó Hard/Expert.',
   },
   {
     id: 'title_skin_collector',
     name: 'Sưu Tập Huyền Thoại',
     color: '#C084FC',
-    description: 'Sở hữu từ 8 Skin trở lên hoặc quay trúng Skin Huyền Thoại.',
+    description: 'Sở hữu từ 5 Skin trở lên hoặc quay trúng Skin Huyền Thoại.',
   },
   {
     id: 'title_legend',
     name: 'Chí Tôn Huyền Thoại',
     color: '#FACC15',
-    description: 'Chạm mốc Rank Huyền Thoại (2.600+ Điểm Rank).',
+    description: 'Chạm mốc Rank Huyền Thoại trên bảng xếp hạng.',
+  },
+  {
+    id: 'title_arena_veteran',
+    name: 'Cựu Binh Bất Diệt',
+    color: '#F59E0B',
+    description: 'Hoàn thành nhiều trận chiến bền bỉ và làm chủ nhịp độ đấu trường.',
+  },
+  {
+    id: 'title_storm_walker',
+    name: 'Kẻ Dạo Bước Bão Tố',
+    color: '#22D3EE',
+    description: 'Linh hoạt thích nghi trước mọi kiểu thời tiết khắc nghiệt.',
+  },
+  {
+    id: 'title_lucky_star',
+    name: 'Ngôi Sao May Mắn',
+    color: '#E879F9',
+    description: 'Danh hiệu lấp lánh dành cho các tay quay Gacha và Vòng Quay đầy nhân phẩm.',
+  },
+  {
+    id: 'title_raid_commander',
+    name: 'Chỉ Huy Đột Kích',
+    color: '#FB7185',
+    description: 'Thủ lĩnh tinh nhuệ dẫn dắt đồng đội chinh phục Co-op Raid Boss.',
+  },
+  {
+    id: 'title_mythical_sovereign',
+    name: 'Hoa Rừng Thần Thoại',
+    color: '#DCFCE7',
+    description: 'Bảng tên độc quyền: Mở khóa tất cả Skin Mythical (phong cách dây leo hoa trắng rừng xanh).',
+    exclusive: true,
+    nameplateStyle: 'mythical_exclusive',
+  },
+  {
+    id: 'title_season_top1',
+    name: 'Vô Địch Mùa Giải',
+    color: '#FACC15',
+    description: 'Phần thưởng độc quyền dành cho Top 1 điểm Rank khi kết thúc mùa giải.',
+    exclusive: true,
+  },
+  {
+    id: 'title_season_top2',
+    name: 'Á Quân Mùa Giải',
+    color: '#E2E8F0',
+    description: 'Phần thưởng độc quyền dành cho Top 2 điểm Rank khi kết thúc mùa giải.',
+    exclusive: true,
+  },
+  {
+    id: 'title_season_top3',
+    name: 'Quý Quân Mùa Giải',
+    color: '#FB923C',
+    description: 'Phần thưởng độc quyền dành cho Top 3 điểm Rank khi kết thúc mùa giải.',
+    exclusive: true,
   },
 ];
 

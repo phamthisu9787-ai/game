@@ -136,8 +136,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
           <div className="text-[11px] font-mono-num font-bold uppercase tracking-[0.28em] text-amber-400/90">
             2D ARENA FIGHTER
           </div>
-          <h1 className="font-display text-5xl sm:text-6xl font-extrabold italic uppercase tracking-wider text-white drop-shadow-[0_4px_24px_rgba(245,158,11,0.28)]">
-            FRX <span className="text-amber-400">ARENA</span>
+          <h1 className="font-display text-4xl sm:text-5xl font-extrabold italic uppercase tracking-wider text-white drop-shadow-[0_4px_24px_rgba(245,158,11,0.28)]">
+            FRX <span className="text-amber-400">BATTLEGROUNDS</span>
           </h1>
           <p className="text-xs text-slate-400">
             Đang tải sẵn toàn bộ chiến binh, trang phục &amp; hiệu ứng sàn đấu...

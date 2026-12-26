@@ -2,9 +2,15 @@ import { io, Socket } from 'socket.io-client';
 import { getAuthToken } from './authToken';
 import { soundEngine } from './audio';
 import {
+  decodeSnapshotBinary,
+  encodeInputPacketBinary,
+} from './systems/netCodec';
+import {
   MatchResult,
+  NetBattleMetaPacket,
   NetBattleSnapshot,
   OnlineChatMessage,
+  OnlineQueueMode,
   OnlineRole,
   OnlineRoomRules,
   OnlineRoomState,
@@ -29,6 +35,13 @@ export interface OnlineConnectionSnapshot {
   unreadChatCount: number;
   latestUnreadPopup: OnlineChatMessage | null;
   error: string | null;
+  matchmaking: {
+    searching: boolean;
+    queueMode: OnlineQueueMode;
+    waitingCount: number;
+    opponentName?: string;
+    opponentRankPoints?: number;
+  };
 }
 
 export interface PeerDisconnectNotice {
@@ -78,6 +91,11 @@ class OnlineClientService {
     unreadChatCount: 0,
     latestUnreadPopup: null,
     error: null,
+    matchmaking: {
+      searching: false,
+      queueMode: 'unranked',
+      waitingCount: 0,
+    },
   };
   private playerToken: string | null = null;
   private lastSnapshotCache: NetBattleSnapshot | null = null;
@@ -440,6 +458,63 @@ class OnlineClientService {
       }
     });
 
+    socket.on('battle:bin', (raw: unknown) => {
+      const snap = decodeSnapshotBinary(raw);
+      if (!snap) return;
+      if (!snap.isMatchOver) {
+        const prev = this.lastSnapshotCache;
+        if (prev && prev.fighters.length === snap.fighters.length) {
+          for (let i = 0; i < snap.fighters.length; i++) {
+            const p = prev.fighters[i];
+            const n = snap.fighters[i];
+            if (n.playerName === undefined && p.playerName !== undefined) n.playerName = p.playerName;
+            if (n.skinId === undefined && p.skinId !== undefined) n.skinId = p.skinId;
+            if (n.modelSwapId === undefined && p.modelSwapId !== undefined) n.modelSwapId = p.modelSwapId;
+            if (n.skillMaxCooldowns === undefined && p.skillMaxCooldowns !== undefined) {
+              n.skillMaxCooldowns = p.skillMaxCooldowns;
+            }
+            if (n.roundsWon === undefined && p.roundsWon !== undefined) n.roundsWon = p.roundsWon;
+            if (n.damageDealt === undefined && p.damageDealt !== undefined) n.damageDealt = p.damageDealt;
+            if (n.maxCombo === undefined && p.maxCombo !== undefined) n.maxCombo = p.maxCombo;
+            if (n.critsLanded === undefined && p.critsLanded !== undefined) n.critsLanded = p.critsLanded;
+            if (n.kills === undefined && p.kills !== undefined) n.kills = p.kills;
+            if (n.skillsUsed === undefined && p.skillsUsed !== undefined) n.skillsUsed = p.skillsUsed;
+            if (n.buffs === undefined && p.buffs !== undefined) n.buffs = p.buffs;
+            if (n.copyReadySkills === undefined && p.copyReadySkills !== undefined) {
+              n.copyReadySkills = p.copyReadySkills;
+            }
+            if (n.adaptedSkillNames === undefined && p.adaptedSkillNames !== undefined) {
+              n.adaptedSkillNames = p.adaptedSkillNames;
+            }
+          }
+        }
+        this.lastSnapshotCache = snap;
+      } else {
+        this.lastSnapshotCache = null;
+      }
+    });
+
+    socket.on('battle:meta', (meta: NetBattleMetaPacket) => {
+      if (!meta || !Array.isArray(meta.fighters) || !this.lastSnapshotCache) return;
+      for (const fm of meta.fighters) {
+        const target = this.lastSnapshotCache.fighters[fm.index];
+        if (!target) continue;
+        target.roundsWon = fm.roundsWon;
+        target.damageDealt = fm.damageDealt;
+        target.maxCombo = fm.maxCombo;
+        target.critsLanded = fm.critsLanded;
+        target.kills = fm.kills;
+        target.skillsUsed = fm.skillsUsed;
+        if (fm.playerName !== undefined) target.playerName = fm.playerName;
+        if (fm.skinId !== undefined) target.skinId = fm.skinId;
+        if (fm.modelSwapId !== undefined) target.modelSwapId = fm.modelSwapId;
+        if (fm.skillMaxCooldowns !== undefined) target.skillMaxCooldowns = fm.skillMaxCooldowns;
+        target.copyReadySkills = fm.copyReadySkills;
+        target.adaptedSkillNames = fm.adaptedSkillNames;
+        target.buffs = fm.buffs;
+      }
+    });
+
     socket.on('battle:match_over', () => {
       this.lastSnapshotCache = null;
     });
@@ -447,6 +522,51 @@ class OnlineClientService {
     socket.on('room:closed', () => {
       this.clearSession();
     });
+
+    socket.on(
+      'matchmake:status',
+      (payload: { searching?: boolean; queueMode?: OnlineQueueMode; waitingCount?: number }) => {
+        if (!payload || typeof payload !== 'object') return;
+        this.state.matchmaking = {
+          ...this.state.matchmaking,
+          searching: Boolean(payload.searching),
+          queueMode: payload.queueMode === 'ranked' ? 'ranked' : payload.queueMode === 'unranked' ? 'unranked' : this.state.matchmaking.queueMode,
+          waitingCount: Number(payload.waitingCount || 0),
+        };
+        this.emitState();
+      }
+    );
+
+    socket.on(
+      'matchmake:matched',
+      (payload: {
+        ok?: boolean;
+        role?: OnlineRole;
+        memberId?: string;
+        playerToken?: string;
+        room?: OnlineRoomState;
+        opponentName?: string;
+        opponentRankPoints?: number;
+        queueMode?: OnlineQueueMode;
+      }) => {
+        if (!payload?.ok || !payload.room || !payload.playerToken) return;
+        this.playerToken = payload.playerToken;
+        this.lastSnapshotCache = null;
+        this.state.memberId = payload.memberId || null;
+        this.state.role = payload.role || this.resolveRoleFromRoom(payload.room);
+        this.state.room = payload.room;
+        this.state.matchmaking = {
+          searching: false,
+          queueMode: payload.queueMode === 'ranked' ? 'ranked' : 'unranked',
+          waitingCount: 0,
+          opponentName: payload.opponentName,
+          opponentRankPoints: payload.opponentRankPoints,
+        };
+        this.state.error = null;
+        this.emitState();
+        soundEngine.playSfx('notify');
+      }
+    );
 
     if (!this.pingTimer) {
       scheduleNextPing(1200);
@@ -518,6 +638,7 @@ class OnlineClientService {
     characterId: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories: string[];
     accessoryLevels: Record<string, number>;
     rules?: Partial<OnlineRoomRules>;
@@ -558,6 +679,7 @@ class OnlineClientService {
     characterId: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories: string[];
     accessoryLevels: Record<string, number>;
   }): Promise<AckResponse> {
@@ -588,7 +710,7 @@ class OnlineClientService {
 
           const isPlayable =
             res.room.status === 'playing' &&
-            (res.room.rules.variant === 'raid_boss'
+            (res.room.rules.variant === 'raid_boss' || res.room.rules.variant === 'tower'
               ? (res.room.teamRed?.length ?? 0) >= 2
               : (res.room.teamRed?.length && res.room.teamBlue?.length) || res.room.guest);
           if (isPlayable) {
@@ -605,6 +727,7 @@ class OnlineClientService {
     characterId?: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): void {
@@ -616,6 +739,7 @@ class OnlineClientService {
     characterId?: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): Promise<AckResponse> {
@@ -662,6 +786,12 @@ class OnlineClientService {
     this.ensureConnected().emit('room:chat', { text: text.trim() });
   }
 
+  public sendEmote(kind: 'emoji' | 'text', value: string): void {
+    const clean = value.trim();
+    if (!clean) return;
+    this.ensureConnected().emit('room:emote', { kind, value: clean });
+  }
+
   public async startMatch(): Promise<{ ok: boolean; error?: string }> {
     const socket = this.ensureConnected();
     return new Promise((resolve) => {
@@ -691,10 +821,11 @@ class OnlineClientService {
 
   public sendInput(packet: RemoteInputPacket): void {
     if (!this.socket?.connected || (this.state.role !== 'host' && this.state.role !== 'guest')) return;
+    const bin = encodeInputPacketBinary(packet);
     if (packet.isHeartbeat) {
-      this.socket.volatile.emit('battle:input', packet);
+      this.socket.volatile.emit('battle:input_bin', bin);
     } else {
-      this.socket.emit('battle:input', packet);
+      this.socket.emit('battle:input_bin', bin);
     }
   }
 
@@ -711,6 +842,48 @@ class OnlineClientService {
   public sendMatchOver(result: MatchResult): void {
     if (!this.socket?.connected || this.state.role !== 'host') return;
     this.socket.emit('battle:match_over', result);
+  }
+
+  public async joinMatchmaking(payload: {
+    queueMode: OnlineQueueMode;
+    name: string;
+    characterId: string;
+    characterLevel?: number;
+    skinId?: string | null;
+    victoryEffectId?: string | null;
+    accessories: string[];
+    accessoryLevels: Record<string, number>;
+  }): Promise<AckResponse> {
+    const socket = this.ensureConnected();
+    return new Promise((resolve) => {
+      socket.emit('matchmake:join', payload, (res: AckResponse) => {
+        if (res?.ok) {
+          this.state.matchmaking = {
+            ...this.state.matchmaking,
+            searching: true,
+            queueMode: payload.queueMode,
+          };
+          this.emitState();
+        }
+        resolve(res || { ok: false, error: 'Không thể bắt đầu tìm trận.' });
+      });
+    });
+  }
+
+  public leaveMatchmaking(): void {
+    if (this.socket?.connected) {
+      this.socket.emit('matchmake:leave');
+    }
+    this.state.matchmaking = {
+      ...this.state.matchmaking,
+      searching: false,
+    };
+    this.emitState();
+  }
+
+  public triggerFinisher(victoryEffectId?: string | null): void {
+    if (!this.socket?.connected) return;
+    this.socket.emit('battle:trigger_finisher', { victoryEffectId: victoryEffectId ?? undefined });
   }
 }
 

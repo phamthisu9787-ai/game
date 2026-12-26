@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket, Play, ShieldCheck, GraduationCap, Timer } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
+import { getCosmeticById } from '../game/cosmetics';
 import { getTitleById } from '../game/ranks';
 import { socialClient, SocialSnapshot } from '../game/socialClient';
+import { NameplateArt } from './NameplateCard';
 import { RankBadgeCanvas } from './RankBadgeCanvas';
 
 export type ScreenName =
@@ -25,6 +27,7 @@ interface MainMenuProps {
   skinTickets?: number;
   rankPoints?: number;
   equippedTitle?: string;
+  equippedNameplate?: string | null;
   claimableMissionsCount: number;
   canSpinDailyWheel?: boolean;
   hasAffordableShopItem?: boolean;
@@ -32,10 +35,17 @@ interface MainMenuProps {
   showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
+  savedTowerFloor?: number | null;
+  onResumeTower?: () => void;
   onOpenHighlights?: () => void;
   onOpenWhatsNew?: () => void;
   onOpenDailyWheel?: () => void;
   onOpenOwnProfile?: () => void;
+  onOpenAdminShortcut?: () => void;
+  onOpenTutorial?: () => void;
+  tutorialCompleted?: boolean;
+  onOpenWeeklyChallenge?: () => void;
+  weeklyChallengeWeekKey?: string;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -45,6 +55,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   skinTickets = 0,
   rankPoints = 1000,
   equippedTitle = 'title_rookie',
+  equippedNameplate = null,
   claimableMissionsCount,
   canSpinDailyWheel = false,
   hasAffordableShopItem = false,
@@ -52,10 +63,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
+  savedTowerFloor = null,
+  onResumeTower,
   onOpenHighlights,
   onOpenWhatsNew,
   onOpenDailyWheel,
   onOpenOwnProfile,
+  onOpenAdminShortcut,
+  onOpenTutorial,
+  tutorialCompleted = false,
+  onOpenWeeklyChallenge,
+  weeklyChallengeWeekKey,
   onToggleSound,
   onNavigate,
 }) => {
@@ -123,6 +141,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           {social.user && onOpenOwnProfile && (() => {
             const pts = social.cloudProfile?.rankPoints ?? rankPoints;
             const tDef = getTitleById(social.cloudProfile?.equippedTitle ?? equippedTitle);
+            const npDef = getCosmeticById(social.cloudProfile?.equippedNameplate ?? equippedNameplate);
             return (
               <button
                 type="button"
@@ -131,21 +150,42 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   soundEngine.playSfx('click');
                   onOpenOwnProfile();
                 }}
-                className="flex items-center gap-2 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-amber-500/40 rounded-lg text-slate-100 text-xs font-semibold transition-all active:scale-95"
+                className="relative overflow-hidden flex items-center gap-2 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-amber-500/40 rounded-lg text-slate-100 text-xs font-semibold transition-all active:scale-95"
                 title="Mở Hồ Sơ & Chọn Danh Hiệu"
               >
-                <RankBadgeCanvas points={pts} size={26} />
-                <div className="text-left leading-tight">
-                  <div className="font-bold text-white truncate max-w-[110px]">
-                    {social.user.username}
-                  </div>
-                  <div className="text-[10px] font-bold" style={{ color: tDef.color }}>
-                    {tDef.name}
+                {npDef?.nameplateStyle && (
+                  <NameplateArt style={npDef.nameplateStyle} className="opacity-90" />
+                )}
+                <div className="relative z-[1] flex items-center gap-2">
+                  <RankBadgeCanvas points={pts} size={26} />
+                  <div className="text-left leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                    <div className="font-bold text-white truncate max-w-[110px]">
+                      {social.user.username}
+                    </div>
+                    <div className="text-[10px] font-bold" style={{ color: tDef.color }}>
+                      {tDef.name}
+                    </div>
                   </div>
                 </div>
               </button>
             );
           })()}
+
+          {social.user?.isSoleAdmin && onOpenAdminShortcut && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenAdminShortcut();
+              }}
+              className="flex items-center gap-1.5 px-3 min-h-[44px] bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 rounded-lg text-amber-200 text-xs sm:text-sm font-bold transition-all active:scale-95"
+              title="Mở nhanh Menu Quản Trị Admin"
+            >
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Admin</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -185,9 +225,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             >
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U9
-              </span>
             </button>
           )}
           <div className="flex items-center gap-1.5 px-3 min-h-[44px] bg-fuchsia-950/60 border border-fuchsia-500/40 rounded-lg">
@@ -223,8 +260,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       <main className="relative z-10 max-w-7xl w-full mx-auto my-auto grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 items-center py-4 sm:py-8">
         <div className="lg:col-span-7 space-y-4 sm:space-y-6">
           <div>
-            <h1 className="font-display text-5xl sm:text-7xl md:text-8xl font-extrabold italic tracking-tight text-white leading-[0.92]">
-              Frx <span className="text-red-500">Arena!</span>
+            <h1 className="font-display text-5xl sm:text-6xl md:text-7xl font-extrabold italic tracking-tight text-white leading-[0.92]">
+              Frx <span className="text-red-500">Battlegrounds</span>
             </h1>
           </div>
 
@@ -273,6 +310,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 Best Combo ({latestHighlightsCount})
               </button>
             )}
+            {savedTowerFloor && onResumeTower && (
+              <button
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playSfx('click');
+                  onResumeTower();
+                }}
+                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 sm:px-6 py-3.5 sm:py-4 min-h-[48px] bg-emerald-600/25 hover:bg-emerald-500/35 border border-emerald-400/70 text-emerald-100 text-sm sm:text-base font-bold rounded-lg transition-colors whitespace-nowrap shadow-lg shadow-emerald-950/40"
+              >
+                <Play className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-300 fill-emerald-300 shrink-0" />
+                Chơi tiếp Tháp T{savedTowerFloor}
+              </button>
+            )}
           </div>
         </div>
 
@@ -296,6 +346,61 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               TOP RANK
             </span>
           </button>
+
+          {onOpenWeeklyChallenge && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenWeeklyChallenge();
+              }}
+              className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-gradient-to-r from-[#142033] to-[#1A2030] hover:from-[#1A2A42] hover:to-[#222A3E] border border-cyan-500/45 hover:border-cyan-400 rounded-lg transition-all active:scale-[0.98] text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Timer className="w-5 h-5 text-cyan-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm sm:text-base text-white truncate">
+                    Thử Thách Tuần
+                  </div>
+                  <div className="text-[10px] text-cyan-300/80 truncate">
+                    Cùng tướng · Cùng map · Đua tốc độ BXH
+                  </div>
+                </div>
+              </div>
+              <span className="font-mono-num text-[11px] font-extrabold px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 shrink-0 ml-2">
+                {weeklyChallengeWeekKey || 'TUẦN NÀY'}
+              </span>
+            </button>
+          )}
+
+          {onOpenTutorial && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenTutorial();
+              }}
+              className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-[#1A2030] hover:bg-[#222A3E] border border-sky-500/35 hover:border-sky-400 rounded-lg transition-all active:scale-[0.98] text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <GraduationCap className="w-5 h-5 text-sky-400 shrink-0" />
+                <div className="font-semibold text-sm sm:text-base text-white truncate">
+                  Hướng Dẫn Tân Thủ
+                </div>
+              </div>
+              {tutorialCompleted ? (
+                <span className="font-mono-num text-xs font-bold text-emerald-400 shrink-0 ml-2">
+                  ĐÃ HỌC
+                </span>
+              ) : (
+                <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0 ml-2">
+                  +300 XU
+                </span>
+              )}
+            </button>
+          )}
 
           {onOpenDailyWheel && (
             <button

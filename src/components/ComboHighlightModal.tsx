@@ -54,14 +54,15 @@ function drawBroadcastOverlay(
   ctx.fillRect(0, CANVAS_H - 80, CANVAS_W, 80);
 
   // Top-left Replay Badge
+  const isNearKo = clip.clipKind === 'near_ko';
   ctx.save();
-  ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
+  ctx.fillStyle = isNearKo ? 'rgba(217, 119, 6, 0.94)' : 'rgba(220, 38, 38, 0.92)';
   ctx.beginPath();
-  ctx.roundRect(18, 14, 152, 26, 6);
+  ctx.roundRect(18, 14, isNearKo ? 142 : 152, 26, 6);
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 12px "Barlow Condensed", sans-serif';
-  ctx.fillText('● BEST COMBO REPLAY', 28, 31);
+  ctx.fillText(isNearKo ? '● NEAR K.O. REPLAY' : '● BEST COMBO REPLAY', 28, 31);
 
   if (isSlowMoWindow) {
     ctx.fillStyle = 'rgba(245, 158, 11, 0.94)';
@@ -347,7 +348,9 @@ export const ComboHighlightModal: React.FC<ComboHighlightModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-lg sm:text-2xl font-extrabold uppercase text-white tracking-wide truncate">
-                Best Combo — Trình Phát Trực Tiếp
+                {clip.clipKind === 'near_ko'
+                  ? 'Khoảnh Khắc Gần K.O. — Trình Phát Trực Tiếp'
+                  : 'Best Combo — Trình Phát Trực Tiếp'}
               </h3>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
                 {clip.peakHits} Hits · {clip.totalDamage} DMG{clip.koScored ? ' · KO!' : ''}

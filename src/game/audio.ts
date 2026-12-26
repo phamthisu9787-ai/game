@@ -455,7 +455,21 @@ class SoundEngine {
       | 'gacha_snap_back'
       | 'gacha_row_lock'
       | 'gacha_refund'
+      | `finisher:${string}`
+      | `skill:${string}`
   ): void {
+    if (typeof kind === 'string') {
+      if (kind.startsWith('finisher:')) {
+        this.playFinisherSfx(kind.slice('finisher:'.length));
+        return;
+      }
+      if (kind.startsWith('skill:')) {
+        const parts = kind.slice('skill:'.length).split(':');
+        this.playSkillSfx(parts[0] || '', parts[1] || 'physical', parts[2] === '1');
+        return;
+      }
+    }
+
     const ctx = this.ensureContext(true);
     if (!ctx || !this.sfxGain) return;
 
@@ -662,6 +676,365 @@ class SoundEngine {
       }
     } catch {
       // Ignore WebAudio scheduling errors when context is interrupted
+    }
+  }
+
+  /** Synthesizes a distinct, multi-stage sound effect for each finisher / victory cosmetic. */
+  public playFinisherSfx(finisherKind: string): void {
+    const ctx = this.ensureContext(true);
+    if (!ctx || !this.sfxGain) return;
+    const key = `finisher:${finisherKind}`;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - (this.lastSfxAt.get(key) ?? -999) < 80) return;
+    this.lastSfxAt.set(key, nowMs);
+
+    try {
+      const now = ctx.currentTime;
+      const tone = (
+        f1: number,
+        f2: number,
+        dur: number,
+        type: OscillatorType = 'sine',
+        vol = 0.28,
+        delay = 0
+      ) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(Math.max(20, f1), now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur);
+        gain.gain.setValueAtTime(0.001, now + delay);
+        gain.gain.linearRampToValueAtTime(Math.max(0.002, vol), now + delay + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxGain!);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.03);
+      };
+
+      const noise = (dur: number, vol = 0.22, freq = 1000, delay = 0, q = 1.0) => {
+        const buf = this.getNoiseBuffer(dur);
+        if (!buf) return;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = freq;
+        filter.Q.value = q;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(Math.max(0.001, vol), now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.sfxGain!);
+        src.start(now + delay);
+      };
+
+      switch (finisherKind) {
+        case 'gold_fireworks':
+          // Launching whistle -> booming gold crackles -> sparkling shimmer bells
+          tone(520, 1780, 0.34, 'sine', 0.2, 0);
+          noise(0.28, 0.42, 420, 0.36, 0.8);
+          tone(130, 36, 0.32, 'triangle', 0.42, 0.36);
+          noise(0.18, 0.24, 3400, 0.46, 2.2);
+          noise(0.16, 0.2, 4200, 0.62, 2.4);
+          tone(1568, 2093, 0.22, 'sine', 0.16, 0.52);
+          tone(2093, 2637, 0.24, 'triangle', 0.14, 0.68);
+          break;
+        case 'sakura_petals':
+          // Silky spring wind gust -> pentatonic wind-chime cascade
+          noise(0.65, 0.18, 1900, 0, 1.4);
+          noise(0.5, 0.12, 3200, 0.18, 2.0);
+          [587.33, 739.99, 880, 1174.66, 1318.5, 1760].forEach((hz, i) => {
+            tone(hz, hz * 1.01, 0.38, 'sine', 0.16, 0.08 + i * 0.09);
+          });
+          break;
+        case 'blue_lightning':
+          // High-voltage plasma arc whip + cyan crystalline hum
+          tone(2400, 420, 0.14, 'sawtooth', 0.28, 0);
+          noise(0.16, 0.32, 3800, 0.02, 2.5);
+          tone(1680, 260, 0.18, 'square', 0.22, 0.11);
+          tone(220, 110, 0.34, 'triangle', 0.32, 0.14);
+          tone(1320, 1980, 0.28, 'sine', 0.15, 0.22);
+          break;
+        case 'lightning_strike':
+          // Deep thunderbolt crack from the sky + rolling rumble
+          noise(0.12, 0.48, 2600, 0, 1.6);
+          tone(1280, 120, 0.2, 'sawtooth', 0.36, 0);
+          noise(0.75, 0.42, 190, 0.06, 0.7);
+          tone(92, 28, 0.68, 'sawtooth', 0.44, 0.06);
+          tone(640, 88, 0.16, 'square', 0.22, 0.22);
+          break;
+        case 'void_rift':
+          // Reverse gravity vortex pull -> hollow sub-void implosion -> eerie fifth
+          tone(680, 52, 0.56, 'sawtooth', 0.28, 0);
+          noise(0.55, 0.24, 520, 0, 2.8);
+          tone(185, 42, 0.62, 'sine', 0.42, 0.32);
+          tone(146.83, 138.59, 0.72, 'triangle', 0.2, 0.42);
+          tone(220, 207.65, 0.68, 'sine', 0.16, 0.46);
+          break;
+        case 'angelic_light':
+          // Warm radiant heavenly harp + shimmering choral chord
+          [261.63, 392.0, 493.88, 659.25, 783.99, 1046.5].forEach((hz, i) => {
+            tone(hz, hz * 1.005, 0.85, i < 2 ? 'triangle' : 'sine', 0.14, i * 0.055);
+          });
+          noise(0.55, 0.09, 4600, 0.12, 2.0);
+          tone(1567.98, 2093.0, 0.65, 'sine', 0.11, 0.32);
+          break;
+        case 'confetti_burst':
+          // Crisp party popper cork pop + cheerful fanfare + fluttering sparkles
+          tone(280, 760, 0.07, 'triangle', 0.34, 0);
+          noise(0.09, 0.32, 2800, 0.04, 1.5);
+          tone(523.25, 523.25, 0.14, 'square', 0.13, 0.09);
+          tone(659.25, 659.25, 0.14, 'square', 0.13, 0.16);
+          tone(783.99, 1046.5, 0.26, 'triangle', 0.2, 0.23);
+          noise(0.22, 0.12, 5200, 0.18, 2.2);
+          break;
+        case 'butterflies':
+          // Rapid fluttering wing trills + delicate ascending harp glissando
+          [880, 1108.73, 1318.5, 1108.73, 1318.5, 1760, 1975.5, 2217.46].forEach((hz, i) => {
+            tone(hz, hz * 1.03, 0.18, 'sine', 0.13, i * 0.065);
+          });
+          noise(0.32, 0.1, 3600, 0.05, 3.0);
+          break;
+        case 'magician_vanish':
+          // Velvet smoke poof -> crisp card flick -> mysterious diminished music box
+          noise(0.22, 0.32, 920, 0, 1.1);
+          tone(260, 88, 0.14, 'triangle', 0.28, 0);
+          noise(0.05, 0.28, 4400, 0.16, 2.5);
+          [739.99, 880, 1046.5, 1479.98].forEach((hz, i) => {
+            tone(hz, hz * 0.99, 0.28, 'triangle', 0.15, 0.2 + i * 0.07);
+          });
+          break;
+        default:
+          tone(440, 220, 0.2, 'triangle', 0.26, 0);
+          break;
+      }
+    } catch {
+      // Ignore WebAudio scheduling errors
+    }
+  }
+
+  /** Synthesizes a guaranteed-unique sound signature for every character skill ID. */
+  public playSkillSfx(skillId: string, element = 'physical', isRage = false): void {
+    const ctx = this.ensureContext(true);
+    if (!ctx || !this.sfxGain) return;
+    const key = `skill:${skillId}`;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - (this.lastSfxAt.get(key) ?? -999) < 35) return;
+    this.lastSfxAt.set(key, nowMs);
+
+    // Explicit acoustic recipe per skill: [wave1, f1, f2, dur, wave2, ratio, noiseHz, noiseDur, bursts, gap]
+    type SkillRecipe = [
+      OscillatorType,
+      number,
+      number,
+      number,
+      OscillatorType,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+
+    const RECIPES: Record<string, SkillRecipe> = {
+      // 1. Doraemon
+      dora_door: ['sine', 360, 1420, 0.16, 'triangle', 1.5, 2200, 0.09, 2, 0.08],
+      dora_cannon: ['sawtooth', 165, 42, 0.26, 'square', 2.0, 520, 0.22, 1, 0],
+      dora_cape: ['triangle', 520, 1180, 0.22, 'sine', 1.25, 3100, 0.14, 2, 0.06],
+      // 2. Bảo C
+      baoc_roll: ['triangle', 195, 92, 0.18, 'sawtooth', 1.33, 620, 0.14, 2, 0.07],
+      baoc_slam: ['sawtooth', 132, 34, 0.28, 'triangle', 1.5, 290, 0.24, 1, 0],
+      baoc_tank: ['square', 110, 56, 0.24, 'sawtooth', 1.25, 380, 0.26, 3, 0.09],
+      // 3. Ninja
+      ninja_dash: ['sine', 920, 290, 0.11, 'triangle', 1.7, 3600, 0.1, 1, 0],
+      ninja_clones: ['triangle', 740, 1480, 0.1, 'sine', 1.5, 2800, 0.07, 3, 0.06],
+      ninja_exec: ['sawtooth', 1180, 145, 0.19, 'square', 2.1, 4100, 0.14, 2, 0.07],
+      // 4. Bò Chiến Binh
+      bo_milk: ['sine', 420, 860, 0.22, 'triangle', 1.33, 1800, 0.11, 2, 0.08],
+      bo_grass: ['triangle', 290, 580, 0.18, 'sine', 1.49, 1400, 0.16, 1, 0],
+      bo_roar: ['sawtooth', 148, 62, 0.34, 'square', 1.18, 440, 0.3, 1, 0],
+      // 5. Mahoraga
+      maho_slash: ['sawtooth', 840, 190, 0.14, 'triangle', 1.62, 2950, 0.12, 1, 0],
+      maho_copy: ['triangle', 494, 1318, 0.22, 'sine', 1.5, 2400, 0.1, 2, 0.08],
+      maho_lms: ['sine', 330, 660, 0.3, 'triangle', 1.5, 3800, 0.18, 3, 0.09],
+      // 6. Pyra
+      pyra_meteor: ['sawtooth', 320, 58, 0.32, 'triangle', 1.4, 340, 0.32, 1, 0],
+      pyra_pillar: ['sawtooth', 240, 620, 0.26, 'square', 1.25, 680, 0.24, 2, 0.07],
+      pyra_nova: ['sawtooth', 190, 44, 0.38, 'sawtooth', 1.75, 480, 0.36, 2, 0.11],
+      // 7. Glacius
+      glac_lance: ['sine', 1520, 2640, 0.13, 'triangle', 1.25, 4800, 0.08, 1, 0],
+      glac_spikes: ['triangle', 1120, 2180, 0.1, 'sine', 1.6, 5200, 0.07, 3, 0.06],
+      glac_blizzard: ['sine', 960, 1740, 0.26, 'triangle', 1.5, 3900, 0.34, 2, 0.11],
+      // 8. Volt
+      volt_bolt: ['sawtooth', 1420, 280, 0.11, 'square', 1.85, 3400, 0.09, 2, 0.04],
+      volt_blink: ['square', 680, 2150, 0.1, 'sine', 1.5, 4200, 0.07, 1, 0],
+      volt_cage: ['sawtooth', 880, 210, 0.2, 'square', 1.33, 2900, 0.18, 3, 0.06],
+      // 9. Seraphina
+      sera_orb: ['sine', 659, 1318, 0.2, 'triangle', 1.25, 4400, 0.08, 1, 0],
+      sera_sanctuary: ['sine', 523, 784, 0.32, 'sine', 1.5, 3600, 0.16, 2, 0.09],
+      sera_judgment: ['triangle', 440, 1760, 0.3, 'sine', 1.5, 4800, 0.22, 3, 0.08],
+      // 10. Graviton
+      grav_hole: ['sine', 440, 48, 0.38, 'sawtooth', 0.75, 340, 0.32, 1, 0],
+      grav_invert: ['triangle', 180, 760, 0.24, 'sine', 1.4, 920, 0.16, 1, 0],
+      grav_field: ['sawtooth', 260, 72, 0.3, 'sine', 1.12, 460, 0.28, 2, 0.11],
+      // 11. Boomer
+      boom_toss: ['triangle', 480, 240, 0.14, 'sine', 1.35, 1600, 0.07, 1, 0],
+      boom_mine: ['square', 920, 1280, 0.08, 'triangle', 1.5, 2200, 0.05, 2, 0.05],
+      boom_barrage: ['sawtooth', 142, 34, 0.24, 'square', 1.6, 260, 0.26, 3, 0.09],
+      // 12. Chronos
+      chro_rewind: ['sine', 1320, 380, 0.24, 'triangle', 0.75, 2600, 0.12, 2, 0.07],
+      chro_stop: ['triangle', 1046, 262, 0.42, 'sine', 1.41, 1800, 0.18, 1, 0],
+      chro_rush: ['square', 587, 1468, 0.09, 'triangle', 1.5, 3400, 0.06, 4, 0.045],
+      // 13. Kensei
+      kens_iaijutsu: ['sawtooth', 1640, 220, 0.13, 'sine', 1.75, 4200, 0.11, 1, 0],
+      kens_wave: ['sine', 520, 1180, 0.22, 'triangle', 1.33, 2100, 0.2, 2, 0.07],
+      kens_parry: ['square', 1180, 880, 0.12, 'triangle', 1.5, 3800, 0.08, 2, 0.04],
+      // 14. Chef Bún Bò
+      chef_pan: ['square', 980, 340, 0.16, 'triangle', 2.4, 2900, 0.08, 1, 0],
+      chef_pot: ['sawtooth', 290, 96, 0.25, 'sine', 1.6, 720, 0.24, 2, 0.08],
+      chef_feast: ['triangle', 587, 1174, 0.22, 'sine', 1.25, 2400, 0.14, 3, 0.08],
+      // 15. Steve
+      steve_tnt_cart: ['sawtooth', 160, 40, 0.3, 'square', 1.2, 320, 0.28, 2, 0.07],
+      steve_blocks: ['square', 320, 480, 0.08, 'triangle', 1.5, 1900, 0.06, 3, 0.05],
+      steve_sword: ['square', 720, 220, 0.12, 'sawtooth', 1.5, 2600, 0.09, 1, 0],
+      // 16. Gojo
+      gojo_blue: ['sine', 780, 165, 0.28, 'triangle', 1.5, 1600, 0.2, 1, 0],
+      gojo_red: ['sawtooth', 210, 940, 0.26, 'square', 1.4, 1200, 0.22, 1, 0],
+      gojo_purple: ['sawtooth', 360, 62, 0.42, 'sine', 1.85, 980, 0.36, 2, 0.12],
+      // 17. Sukuna
+      sukuna_rush: ['sawtooth', 1020, 180, 0.11, 'square', 1.9, 3600, 0.09, 3, 0.055],
+      sukuna_black_flash: ['sawtooth', 180, 32, 0.3, 'square', 2.6, 1100, 0.24, 1, 0],
+      sukuna_counter: ['triangle', 640, 130, 0.18, 'sawtooth', 1.33, 2700, 0.14, 1, 0],
+      // 18. Megumi
+      megumi_rabbits: ['triangle', 660, 1120, 0.07, 'sine', 1.5, 2300, 0.05, 4, 0.045],
+      megumi_toad: ['triangle', 190, 420, 0.18, 'sine', 0.85, 980, 0.14, 1, 0],
+      megumi_nue: ['sawtooth', 1240, 310, 0.18, 'triangle', 1.7, 3200, 0.14, 2, 0.07],
+      // 19. Xí Béo
+      xi_crush: ['sawtooth', 112, 30, 0.34, 'triangle', 1.25, 240, 0.28, 1, 0],
+      xi_fart: ['sawtooth', 140, 58, 0.28, 'square', 1.08, 360, 0.3, 2, 0.06],
+      xi_food: ['sine', 392, 659, 0.18, 'triangle', 1.5, 1600, 0.1, 2, 0.08],
+      // 20. Goat
+      goat_kids: ['triangle', 494, 784, 0.11, 'square', 1.25, 2100, 0.07, 3, 0.06],
+      goat_graze: ['sine', 554, 880, 0.22, 'triangle', 1.33, 1800, 0.1, 2, 0.09],
+      goat_ram: ['sawtooth', 220, 66, 0.22, 'square', 1.4, 540, 0.18, 1, 0],
+      // 21. Banana Guy
+      banana_shot: ['triangle', 620, 980, 0.12, 'sine', 1.5, 1800, 0.06, 1, 0],
+      banana_roll: ['sine', 440, 260, 0.14, 'triangle', 1.6, 1400, 0.12, 2, 0.065],
+      banana_green: ['sine', 740, 1480, 0.24, 'triangle', 1.25, 3200, 0.12, 2, 0.08],
+      // 22. Bình Tú Bì
+      binh_leap_wave: ['triangle', 320, 108, 0.22, 'sawtooth', 1.5, 860, 0.18, 1, 0],
+      binh_red_laser: ['sawtooth', 1320, 540, 0.28, 'square', 1.5, 2900, 0.24, 1, 0],
+      binh_ambush_stun: ['sine', 280, 1180, 0.18, 'square', 1.8, 3600, 0.12, 2, 0.06],
+      // 23. Chou
+      chou_moon_slash: ['sine', 1280, 320, 0.15, 'sawtooth', 1.62, 3400, 0.12, 1, 0],
+      chou_infinite_moons: ['triangle', 880, 1760, 0.14, 'sine', 1.5, 4200, 0.1, 3, 0.06],
+      chou_ten_thousand_moons: ['sawtooth', 980, 220, 0.24, 'sine', 1.75, 4600, 0.2, 4, 0.05],
+      // 24. Goku
+      goku_back_punch: ['sawtooth', 240, 62, 0.18, 'triangle', 1.5, 760, 0.14, 1, 0],
+      goku_kamehameha: ['sawtooth', 260, 1180, 0.36, 'sine', 2.0, 1800, 0.34, 2, 0.1],
+      goku_triple_combo: ['square', 340, 95, 0.12, 'sawtooth', 1.45, 980, 0.09, 3, 0.06],
+      // 25. Ryu
+      ryu_granite_blast: ['sawtooth', 285, 84, 0.26, 'square', 1.6, 820, 0.24, 1, 0],
+      ryu_unsatisfied: ['sawtooth', 940, 112, 0.24, 'square', 1.8, 2800, 0.18, 3, 0.07],
+      ryu_appetizer: ['triangle', 680, 195, 0.15, 'sawtooth', 1.5, 1900, 0.11, 3, 0.06],
+      // 26. Hakari
+      hakari_shutter_doors: ['square', 220, 92, 0.16, 'triangle', 1.35, 1150, 0.14, 2, 0.06],
+      hakari_steel_ball: ['triangle', 1080, 420, 0.11, 'sine', 1.75, 3200, 0.08, 1, 0],
+      hakari_shutter_pachinko: ['square', 460, 110, 0.18, 'sawtooth', 1.5, 1900, 0.14, 2, 0.055],
+      hakari_compressed_punch: ['sawtooth', 260, 58, 0.28, 'square', 1.8, 1400, 0.22, 1, 0],
+      hakari_heavy_kick: ['sawtooth', 310, 48, 0.3, 'triangle', 1.6, 980, 0.26, 2, 0.08],
+    };
+
+    // Deterministic hash fallback if a future skill ID is added without a hand-crafted entry
+    let hash = 2166136261;
+    for (let i = 0; i < skillId.length; i++) {
+      hash ^= skillId.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const hAbs = Math.abs(hash);
+    const waves: OscillatorType[] = ['sine', 'triangle', 'sawtooth', 'square'];
+
+    const recipe: SkillRecipe = RECIPES[skillId] ?? [
+      waves[hAbs % 4],
+      180 + (hAbs % 900),
+      90 + ((hAbs >> 4) % 1400),
+      0.14 + ((hAbs >> 8) % 18) * 0.01,
+      waves[(hAbs >> 2) % 4],
+      1.15 + ((hAbs >> 6) % 10) * 0.1,
+      400 + ((hAbs >> 10) % 3600),
+      0.1 + ((hAbs >> 12) % 16) * 0.01,
+      1 + ((hAbs >> 14) % 3),
+      0.06,
+    ];
+
+    try {
+      const [wave1, f1, f2, dur, wave2, ratio, noiseHz, noiseDur, bursts, gap] = recipe;
+      const now = ctx.currentTime;
+      const pitchShift = isRage ? 1.09 : 1.0;
+
+      // Subtle per-ID micro-detune guarantees zero identical waveforms even for close variants
+      const detuneFactor = 0.96 + (hAbs % 9) * 0.01;
+
+      for (let b = 0; b < bursts; b++) {
+        const delay = b * gap;
+        const stepPitch = 1 + b * 0.07;
+
+        const osc1 = ctx.createOscillator();
+        const g1 = ctx.createGain();
+        osc1.type = wave1;
+        osc1.frequency.setValueAtTime(Math.max(24, f1 * detuneFactor * pitchShift * stepPitch), now + delay);
+        osc1.frequency.exponentialRampToValueAtTime(
+          Math.max(24, f2 * detuneFactor * pitchShift * stepPitch),
+          now + delay + dur
+        );
+        g1.gain.setValueAtTime(0.001, now + delay);
+        g1.gain.linearRampToValueAtTime(isRage ? 0.28 : 0.24, now + delay + 0.01);
+        g1.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc1.connect(g1);
+        g1.connect(this.sfxGain!);
+        osc1.start(now + delay);
+        osc1.stop(now + delay + dur + 0.025);
+
+        const osc2 = ctx.createOscillator();
+        const g2 = ctx.createGain();
+        osc2.type = wave2;
+        osc2.frequency.setValueAtTime(
+          Math.max(24, f1 * ratio * detuneFactor * pitchShift * stepPitch),
+          now + delay
+        );
+        osc2.frequency.exponentialRampToValueAtTime(
+          Math.max(24, f2 * ratio * detuneFactor * pitchShift * stepPitch),
+          now + delay + dur * 0.85
+        );
+        g2.gain.setValueAtTime(0.001, now + delay);
+        g2.gain.linearRampToValueAtTime(0.11, now + delay + 0.012);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + delay + dur * 0.88);
+        osc2.connect(g2);
+        g2.connect(this.sfxGain!);
+        osc2.start(now + delay);
+        osc2.stop(now + delay + dur + 0.02);
+      }
+
+      const buf = this.getNoiseBuffer(noiseDur);
+      if (buf) {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = Math.max(180, noiseHz * (element === 'ice' ? 1.15 : 1.0));
+        filter.Q.value = element === 'electric' || element === 'chaos' ? 2.2 : 1.1;
+        const gn = ctx.createGain();
+        gn.gain.setValueAtTime(isRage ? 0.2 : 0.15, now);
+        gn.gain.exponentialRampToValueAtTime(0.001, now + noiseDur);
+        src.connect(filter);
+        filter.connect(gn);
+        gn.connect(this.sfxGain!);
+        src.start(now);
+      }
+    } catch {
+      // Ignore WebAudio scheduling errors
     }
   }
 }

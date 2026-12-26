@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert, Star } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert, Star, Play, Trash2 } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS, PRACTICE_MAP } from '../game/maps';
 import { RAID_BOSS_DEF, RAID_BOSS_ID, RAID_BOSS_SKILL_LIST } from '../game/raidBoss';
-import { ACCESSORIES } from '../game/shopData';
+import { ACCESSORIES, resolveAccessorySynergy } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
-import { BotDifficulty, GameMode, GameSettings, MatchConfig, WeatherType } from '../game/types';
+import { TOWER_ENTRY_FEE_COINS, type TowerBattleResumeSnapshot } from '../game/tower';
+import { BotAntiFarmState, BotDifficulty, GameMode, GameSettings, MatchConfig, WeatherType } from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
 interface PlaySetupProps {
@@ -22,9 +23,16 @@ interface PlaySetupProps {
   settings: GameSettings;
   bossAttemptsLeft?: number;
   bossAttemptsLimit?: number;
+  towerAttemptsLeft?: number;
+  towerAttemptsLimit?: number;
   favoriteCharacters?: string[];
+  botAntiFarm?: BotAntiFarmState;
   onToggleFavorite?: (charId: string) => void;
   onStartBattle: (config: MatchConfig) => void;
+  onStartTower?: (characterId: string) => void;
+  savedTowerResume?: TowerBattleResumeSnapshot | null;
+  onResumeTower?: () => void;
+  onDiscardTowerResume?: () => void;
   onBack: () => void;
 }
 
@@ -40,9 +48,16 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   settings,
   bossAttemptsLeft = 3,
   bossAttemptsLimit = 3,
+  towerAttemptsLeft = 2,
+  towerAttemptsLimit = 2,
   favoriteCharacters = [],
+  botAntiFarm,
   onToggleFavorite,
   onStartBattle,
+  onStartTower,
+  savedTowerResume,
+  onResumeTower,
+  onDiscardTowerResume,
   onBack,
 }) => {
   const [mode, setMode] = useState<GameMode>('vs_bot');
@@ -99,21 +114,36 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
     const resolvedP1Id =
       p1Id === 'random'
-        ? pickRandomFrom(unlockedCharacters, 'doraemon')
+        ? pickRandomFrom(
+            mode === 'local_1v1' ? CHARACTERS.map((c) => c.id) : unlockedCharacters,
+            'doraemon'
+          )
         : p1Id;
 
-    const resolvedP2Id =
+    const nowMs = Date.now();
+    const bannedMap = botAntiFarm?.bannedUntilByChar || {};
+    const isCharBannedForBot = (cid: string) => (bannedMap[cid] || 0) > nowMs;
+    const nonBannedPool = CHARACTERS.map((c) => c.id).filter((id) => !isCharBannedForBot(id));
+
+    let resolvedP2Id =
       mode === 'boss'
         ? RAID_BOSS_ID
-        : p2Id === 'random' && mode !== 'local_1v1'
-          ? pickRandomFrom(CHARACTERS.map((c) => c.id), 'doraemon')
-          : p2Id === 'random'
-            ? pickRandomFrom(unlockedCharacters, 'doraemon')
-            : p2Id;
+        : p2Id === 'random'
+          ? pickRandomFrom(mode === 'vs_bot' && nonBannedPool.length > 0 ? nonBannedPool : CHARACTERS.map((c) => c.id), 'doraemon')
+          : p2Id;
+
+    if (mode === 'vs_bot' && isCharBannedForBot(resolvedP2Id)) {
+      resolvedP2Id = pickRandomFrom(nonBannedPool.length > 0 ? nonBannedPool : CHARACTERS.map((c) => c.id), 'doraemon');
+    }
+
+    const triggerBotRage =
+      mode === 'vs_bot' &&
+      Boolean(botAntiFarm && botAntiFarm.charId === resolvedP2Id && botAntiFarm.streak >= 20);
 
     onStartBattle({
       mode,
       botDifficulty,
+      botRageActive: triggerBotRage,
       mapId: resolvedMapId,
       p1CharacterId: resolvedP1Id,
       p2CharacterId: resolvedP2Id,
@@ -179,7 +209,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             {(
               [
                 { id: 'vs_bot', label: '1P vs Bot', icon: Bot, activeClass: 'bg-red-600 border-red-500 text-white' },
-                { id: 'boss', label: 'Boss 4 Pha', icon: Flame, activeClass: 'bg-orange-600 border-orange-400 text-white' },
+                { id: 'boss', label: 'Boss', icon: Flame, activeClass: 'bg-orange-600 border-orange-400 text-white' },
                 { id: 'local_1v1', label: '1v1 Đối Kháng', icon: Users, activeClass: 'bg-blue-600 border-blue-500 text-white' },
                 { id: 'practice', label: 'Luyện Tập', icon: Target, activeClass: 'bg-emerald-600 border-emerald-400 text-white' },
               ] as const
@@ -195,6 +225,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     if (item.id === 'boss') {
                       setSelectingFor(0);
                     }
+                    if (item.id !== 'local_1v1' && p1Id !== 'random' && !unlockedCharacters.includes(p1Id)) {
+                      setP1Id(unlockedCharacters[0] || 'doraemon');
+                    }
                   }}
                   className={`flex items-center justify-center gap-1.5 py-2.5 px-2 min-h-[44px] rounded-lg text-xs font-semibold border transition-all active:scale-95 ${
                     active
@@ -209,10 +242,92 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             })}
           </div>
 
+          {onStartTower && (
+            <button
+              type="button"
+              disabled={towerAttemptsLeft <= 0}
+              onClick={() => {
+                if (towerAttemptsLeft <= 0) return;
+                soundEngine.playSfx('click');
+                const chosen =
+                  p1Id === 'random'
+                    ? unlockedCharacters[Math.floor(Math.random() * unlockedCharacters.length)] || 'doraemon'
+                    : p1Id;
+                onStartTower(chosen);
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border transition-all ${
+                towerAttemptsLeft <= 0
+                  ? 'bg-slate-900/70 border-rose-500/40 text-rose-300 opacity-75 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-amber-600/25 via-emerald-600/20 to-cyan-600/25 hover:from-amber-500/35 hover:to-cyan-500/35 border-amber-500/45 text-amber-200 active:scale-[0.99]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldAlert className={`w-4 h-4 shrink-0 ${towerAttemptsLeft <= 0 ? 'text-rose-400' : 'text-amber-400'}`} />
+                <div className="text-left min-w-0">
+                  <div className={`font-display text-sm font-bold uppercase tracking-wide leading-tight ${towerAttemptsLeft <= 0 ? 'text-rose-300' : 'text-amber-200'}`}>
+                    Leo Tháp 10 Tầng
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`text-[10px] font-mono-num font-bold px-2 py-0.5 rounded border ${
+                    towerAttemptsLeft > 0
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                  }`}
+                >
+                  {towerAttemptsLeft}/{towerAttemptsLimit} lượt
+                </span>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                  {towerAttemptsLeft > 0
+                    ? `${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu · Vào Tháp`
+                    : 'Hết lượt'}
+                </span>
+              </div>
+            </button>
+          )}
+
+          {savedTowerResume && onResumeTower && (
+            <div className="w-full flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onResumeTower();
+                }}
+                className="flex-1 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-gradient-to-r from-emerald-600/30 via-teal-600/25 to-cyan-600/30 hover:from-emerald-500/40 hover:to-cyan-500/40 border border-emerald-400/60 text-emerald-100 transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Play className="w-4 h-4 text-emerald-300 shrink-0 fill-emerald-300" />
+                  <span className="font-display text-sm font-bold uppercase tracking-wide truncate">
+                    Chơi tiếp Tầng {savedTowerResume.run.currentFloor}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-100 shrink-0">
+                  {Math.max(1, Math.ceil(savedTowerResume.timeRemaining))}s
+                </span>
+              </button>
+              {onDiscardTowerResume && (
+                <button
+                  type="button"
+                  title="Bỏ trận đã lưu"
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    onDiscardTowerResume();
+                  }}
+                  className="p-2.5 min-h-[42px] rounded-lg bg-[#0F131F] hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/60 text-slate-400 hover:text-rose-300 transition-colors shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="text-[11px] text-slate-400 bg-[#0F131F] border border-slate-800 rounded-lg px-3 py-2 leading-snug">
             {mode === 'vs_bot' && 'Đấu đối kháng tiêu chuẩn với Bot AI theo thể thức BO.'}
             {mode === 'boss' && 'Khiêu chiến Hắc Đế Hư Không (4 Pha theo ngưỡng HP, 3 tuyệt kỹ mỗi Pha kèm cảnh báo né đòn & Cuồng Nộ khi quá giờ).'}
-            {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
+            {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình (mở khóa toàn bộ nhân vật!).'}
             {mode === 'practice' && 'Luyện tập combo tự do với Dummy 4.000 HP bất tử trên sàn phẳng.'}
           </div>
 
@@ -552,7 +667,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
                 {p1Def
                   ? p1Def.archetype
-                  : `${unlockedCharacters.length} nhân vật`}
+                  : mode === 'local_1v1'
+                    ? `${CHARACTERS.length} nhân vật`
+                    : `${unlockedCharacters.length} nhân vật`}
               </p>
               {p1Skin && (
                 <div className="mt-1 text-[10px] font-bold text-purple-300 line-clamp-2">
@@ -588,6 +705,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   );
                 })}
               </div>
+              {(() => {
+                const syn = resolveAccessorySynergy(p1Acc);
+                if (!syn) return null;
+                return (
+                  <div className="px-2 py-1 rounded bg-fuchsia-500/15 border border-fuchsia-400/50 text-[10px] text-fuchsia-200 font-semibold leading-tight">
+                    Cặp Tuyệt Thế: <span className="text-fuchsia-100 font-bold">{syn.label}</span> ({syn.detail})
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -643,12 +769,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                 )}
               </div>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-                {p2Def
-                  ? p2Def.archetype
-                  : mode !== 'local_1v1'
-                    ? `${CHARACTERS.length} nhân vật`
-                    : `${unlockedCharacters.length} nhân vật`}
+                {p2Def ? p2Def.archetype : `${CHARACTERS.length} nhân vật`}
               </p>
+              {mode === 'vs_bot' && p2Def && botAntiFarm?.charId === p2Def.id && botAntiFarm.streak > 0 && (
+                <div className={`mt-1 text-[10px] font-bold ${botAntiFarm.streak >= 20 ? 'text-rose-400' : 'text-amber-300'}`}>
+                  {botAntiFarm.streak >= 20
+                    ? '⚠ Trận tới Bot NỔI ĐIÊN (x2 HP/DMG, -50% CD)!'
+                    : `Chuỗi ép Bot ${p2Def.name}: ${botAntiFarm.streak}/20`}
+                </div>
+              )}
             </div>
           </div>
           {unlockedAccessories.length > 0 && mode !== 'boss' && (
@@ -678,6 +807,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   );
                 })}
               </div>
+              {(() => {
+                const syn = resolveAccessorySynergy(p2Acc);
+                if (!syn) return null;
+                return (
+                  <div className="px-2 py-1 rounded bg-fuchsia-500/15 border border-fuchsia-400/50 text-[10px] text-fuchsia-200 font-semibold leading-tight">
+                    Cặp Tuyệt Thế: <span className="text-fuchsia-100 font-bold">{syn.label}</span> ({syn.detail})
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -750,14 +888,21 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             )}
 
             {CHARACTERS.map((char) => {
+              const isLocal1v1 = mode === 'local_1v1';
               const owned = unlockedCharacters.includes(char.id);
+              const unlockedForMode = owned || isLocal1v1;
               const isP1 = !p1IsRandom && p1Id === char.id;
               const isP2 = !p2IsRandom && mode !== 'boss' && p2Id === char.id;
               const isFav = favoriteCharacters.includes(char.id);
+              const bannedUntil = mode === 'vs_bot' && selectingFor === 1 ? (botAntiFarm?.bannedUntilByChar?.[char.id] || 0) : 0;
+              const banMinsLeft = bannedUntil > Date.now() ? Math.ceil((bannedUntil - Date.now()) / 60000) : 0;
+              const isBannedForBot = banMinsLeft > 0;
               const selectable =
                 selectingFor === 1 && mode === 'boss'
                   ? false
-                  : owned || (selectingFor === 1 && mode !== 'local_1v1');
+                  : isBannedForBot
+                    ? false
+                    : unlockedForMode || selectingFor === 1;
 
               return (
                 <div key={char.id} className="relative">
@@ -770,15 +915,17 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                       else setP2Id(char.id);
                     }}
                     className={`w-full h-full relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
-                      isP1 && isP2
-                        ? 'border-amber-400 bg-[#1D2436]'
-                        : isP1
-                          ? 'border-red-500 bg-red-950/30'
-                          : isP2
-                            ? 'border-blue-500 bg-blue-950/30'
-                            : selectable
-                              ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
-                              : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
+                      isBannedForBot
+                        ? 'border-rose-600/60 bg-rose-950/35 opacity-60 cursor-not-allowed'
+                        : isP1 && isP2
+                          ? 'border-amber-400 bg-[#1D2436]'
+                          : isP1
+                            ? 'border-red-500 bg-red-950/30'
+                            : isP2
+                              ? 'border-blue-500 bg-blue-950/30'
+                              : selectable
+                                ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+                                : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
                     }`}
                   >
                     <CanvasCharacterPreview
@@ -791,16 +938,20 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                       {char.name}
                     </span>
                     <div className="absolute top-1 left-1 flex items-center gap-1">
-                      {owned && (
+                      {isBannedForBot ? (
+                        <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-rose-600 text-white">
+                          Cấm {banMinsLeft}p
+                        </span>
+                      ) : unlockedForMode ? (
                         <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300">
                           Lv.{Math.max(1, characterLevels[char.id] || 1)}
                         </span>
-                      )}
-                      {equippedSkins[char.id] && (
+                      ) : null}
+                      {equippedSkins[char.id] && !isBannedForBot && (
                         <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14]" />
                       )}
                     </div>
-                    {!owned && (
+                    {!unlockedForMode && (
                       <Lock className="w-3 h-3 text-slate-400 absolute bottom-7 right-1.5" />
                     )}
                   </button>

@@ -37,6 +37,7 @@ function emptyAiInput(): PlayerInputState {
     block: false,
     dash: false,
     rage: false,
+    burst: false,
     justPressed,
     justReleased,
     holdDuration,

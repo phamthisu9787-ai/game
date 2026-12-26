@@ -95,19 +95,25 @@ export const RAID_BALANCE = {
     }
   >,
 
-  // Co-op Raid scaling (2-4 players, capped under 2x)
+  // Co-op Raid scaling: độ khó tăng trực tiếp theo số người trong phòng (VD: 2 người = x2, 3 người = x3, 4 người = x4)
   COOP_HP_BASE: 5000,
   COOP_HP_SCALE_BY_PLAYERS: {
     1: 1.0,
-    2: 1.35,
-    3: 1.65,
-    4: 1.9,
+    2: 2.0,
+    3: 3.0,
+    4: 4.0,
   } as Record<number, number>,
   COOP_DMG_SCALE_BY_PLAYERS: {
     1: 1.0,
-    2: 1.0,
-    3: 1.04,
-    4: 1.08,
+    2: 2.0,
+    3: 3.0,
+    4: 4.0,
+  } as Record<number, number>,
+  COOP_CD_SCALE_BY_PLAYERS: {
+    1: 1.0,
+    2: 0.84,
+    3: 0.72,
+    4: 0.62,
   } as Record<number, number>,
 
   // 4 Phases HP Ratio thresholds (Phase 1 -> 4)

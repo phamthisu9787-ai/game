@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Award, Clock, Crown, Flame, RefreshCw, ShieldCheck, Swords, Trophy } from 'lucide-react';
+import { ArrowLeft, Award, Clock, Coins, Crown, Flame, Gift, RefreshCw, ShieldCheck, Swords, Ticket, Trophy } from 'lucide-react';
 import { getCharacterById } from '../game/characters';
-import { getRankByPoints, getTitleById } from '../game/ranks';
+import { getCosmeticById } from '../game/cosmetics';
+import { getRankByPoints, getTitleById, RANK_TIERS } from '../game/ranks';
 import { socialClient } from '../game/socialClient';
-import { LeaderboardCategory, LeaderboardEntry, LeaderboardPeriod } from '../game/types';
+import { LeaderboardCategory, LeaderboardEntry, LeaderboardPeriod, SeasonPublicState, SeasonRewardTier } from '../game/types';
+import { NameplateArt } from './NameplateCard';
 import { RankBadgeCanvas } from './RankBadgeCanvas';
+
+const DEFAULT_RANK_REWARDS: SeasonRewardTier[] = [
+  { rankId: 'dong', label: 'Đồng', minPoints: 0, coins: 150, skinTickets: 0 },
+  { rankId: 'bac', label: 'Bạc', minPoints: 300, coins: 350, skinTickets: 1 },
+  { rankId: 'vang', label: 'Vàng', minPoints: 700, coins: 700, skinTickets: 2 },
+  { rankId: 'bach_kim', label: 'Bạch Kim', minPoints: 1200, coins: 1200, skinTickets: 3 },
+  { rankId: 'kim_cuong', label: 'Kim Cương', minPoints: 1800, coins: 2000, skinTickets: 5 },
+  { rankId: 'huyen_thoai', label: 'Huyền Thoại', minPoints: 2600, coins: 3500, skinTickets: 10 },
+];
 
 interface LeaderboardScreenProps {
   onBack: () => void;
@@ -34,6 +45,19 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [season, setSeason] = useState<SeasonPublicState | null>(
+    () => socialClient.getState().season ?? null
+  );
+  const [rankThresholds, setRankThresholds] = useState(
+    () => socialClient.getState().rankThresholds
+  );
+
+  useEffect(() => {
+    return socialClient.subscribe((snap) => {
+      setSeason(snap.season ?? null);
+      setRankThresholds({ ...snap.rankThresholds });
+    });
+  }, []);
 
   const loadData = async (cat: LeaderboardCategory, per: LeaderboardPeriod) => {
     setLoading(true);
@@ -50,6 +74,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   useEffect(() => {
     void loadData(category, period);
   }, [category, period]);
+
+  const rewardsList =
+    season?.rewards && season.rewards.length > 0 ? season.rewards : DEFAULT_RANK_REWARDS;
 
   return (
     <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 flex flex-col">
@@ -126,6 +153,155 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           </div>
         </div>
 
+        {/* Top 1 - Top 3 Season Podium Rewards */}
+        <section className="rounded-2xl border border-amber-400/40 bg-gradient-to-br from-[#1B1624] via-[#141826] to-[#121624] p-3.5 sm:p-5 shadow-xl space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Crown className="w-5 h-5 text-amber-300" />
+              <h2 className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wide text-amber-200">
+                Giải Thưởng Top 1 · Top 2 · Top 3 Mùa Giải
+              </h2>
+            </div>
+            <span className="text-[11px] font-semibold text-amber-300/90">
+              Cộng thêm vào thưởng bậc Rank + Danh hiệu độc quyền
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            {[
+              {
+                rank: 'TOP 1',
+                label: 'Vô Địch Mùa Giải',
+                coins: 5000,
+                tickets: 15,
+                title: 'Vô Địch Mùa Giải',
+                cls: 'border-amber-400/60 bg-amber-500/10',
+                badge: 'bg-amber-400 text-slate-950',
+                text: 'text-amber-300',
+              },
+              {
+                rank: 'TOP 2',
+                label: 'Á Quân Mùa Giải',
+                coins: 3000,
+                tickets: 10,
+                title: 'Á Quân Mùa Giải',
+                cls: 'border-slate-300/50 bg-slate-400/10',
+                badge: 'bg-slate-200 text-slate-950',
+                text: 'text-slate-200',
+              },
+              {
+                rank: 'TOP 3',
+                label: 'Quý Quân Mùa Giải',
+                coins: 1500,
+                tickets: 5,
+                title: 'Quý Quân Mùa Giải',
+                cls: 'border-orange-400/50 bg-orange-500/10',
+                badge: 'bg-orange-400 text-slate-950',
+                text: 'text-orange-300',
+              },
+            ].map((p) => (
+              <div
+                key={p.rank}
+                className={`rounded-xl border p-3 sm:p-3.5 flex flex-col gap-1.5 ${p.cls}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-black ${p.badge}`}>
+                    {p.rank}
+                  </span>
+                  <span className={`text-xs font-extrabold ${p.text}`}>{p.title}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-bold">
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <Coins className="w-3.5 h-3.5" />+{p.coins.toLocaleString('vi-VN')} Xu
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                    <Ticket className="w-3.5 h-3.5" />+{p.tickets} Vé Skin
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Rank Rewards Section */}
+        <section className="rounded-2xl border border-amber-500/25 bg-[#121624] p-4 sm:p-5 shadow-xl space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Gift className="w-5 h-5 text-amber-400" />
+              <h2 className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wide text-white">
+                Phần Thưởng Theo Bậc Rank
+              </h2>
+            </div>
+            <div className="text-xs text-slate-400">
+              {season?.enabled === false
+                ? 'Mùa giải hiện đang tạm tắt'
+                : season?.name
+                  ? `${season.name}${season.endsAt ? ` · Kết thúc ${new Date(season.endsAt).toLocaleDateString('vi-VN')}` : ''}`
+                  : 'Trao thưởng khi kết thúc mỗi mùa giải'}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {RANK_TIERS.map((tier) => {
+              const reward = rewardsList.find((r) => r.rankId === tier.id);
+              const coins = reward?.coins ?? 0;
+              const tickets = reward?.skinTickets ?? 0;
+              const minPts = rankThresholds?.[tier.id] ?? tier.minPoints;
+              return (
+                <div
+                  key={tier.id}
+                  className="rounded-xl border border-white/10 bg-slate-950/70 p-3 flex flex-col items-center text-center gap-1.5"
+                  style={{ borderColor: `${tier.color}44` }}
+                >
+                  <RankBadgeCanvas points={minPts} size={40} />
+                  <div className="text-xs font-extrabold tracking-wide" style={{ color: tier.color }}>
+                    {tier.name}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400">
+                    ≥ {minPts.toLocaleString('vi-VN')} RP
+                  </div>
+                  <div className="w-full pt-1.5 mt-0.5 border-t border-white/10 space-y-1 text-[11px] font-bold">
+                    <div className="flex items-center justify-center gap-1 text-amber-300">
+                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <span>{coins.toLocaleString('vi-VN')} Xu</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-1 text-fuchsia-300">
+                      <Ticket className="w-3.5 h-3.5 shrink-0" />
+                      <span>{tickets} Vé Skin</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              Thưởng thêm cho Top 1 – 3 cuối mùa
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {([
+                { rank: 1, label: 'TOP 1 · Vô Địch', border: 'border-amber-400/50', bg: 'bg-amber-500/10', text: 'text-amber-300', fallback: { coins: 5000, skinTickets: 15 } },
+                { rank: 2, label: 'TOP 2 · Á Quân', border: 'border-slate-300/45', bg: 'bg-slate-400/10', text: 'text-slate-200', fallback: { coins: 3000, skinTickets: 10 } },
+                { rank: 3, label: 'TOP 3 · Quý Quân', border: 'border-orange-400/45', bg: 'bg-orange-500/10', text: 'text-orange-300', fallback: { coins: 1500, skinTickets: 5 } },
+              ] as const).map((item) => {
+                const p = season?.podiumRewards?.[item.rank - 1] ?? item.fallback;
+                return (
+                  <div
+                    key={item.rank}
+                    className={`rounded-xl border ${item.border} ${item.bg} px-3 py-2 flex items-center justify-between gap-2 text-xs`}
+                  >
+                    <span className={`font-extrabold ${item.text}`}>{item.label}</span>
+                    <div className="flex items-center gap-2 font-mono-num font-bold shrink-0">
+                      <span className="text-amber-300">+{p.coins.toLocaleString('vi-VN')} Xu</span>
+                      <span className="text-fuchsia-300">+{p.skinTickets} Vé</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {error && (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
             {error}
@@ -152,6 +328,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                 const tier = getRankByPoints(row.rankPoints);
                 const title = getTitleById(row.equippedTitle);
                 const fav = row.favoriteCharId ? getCharacterById(row.favoriteCharId) : null;
+                const nameplate = getCosmeticById(row.equippedNameplate);
                 const topColor =
                   row.rank === 1
                     ? 'bg-amber-500/10 border-l-4 border-l-amber-400'
@@ -165,9 +342,12 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   <button
                     key={row.userId}
                     onClick={() => onOpenProfile({ userId: row.userId, username: row.username })}
-                    className={`w-full text-left px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 transition active:scale-[0.995] ${topColor}`}
+                    className={`relative overflow-hidden w-full text-left px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 transition active:scale-[0.995] ${topColor}`}
                   >
-                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                    {nameplate?.nameplateStyle && (
+                      <NameplateArt style={nameplate.nameplateStyle} className="opacity-85" />
+                    )}
+                    <div className="relative z-[1] flex items-center gap-3 sm:gap-4 min-w-0">
                       <div
                         className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono text-sm font-extrabold shrink-0 ${
                           row.rank === 1
@@ -214,11 +394,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="relative z-[1] text-right shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                       <div className="font-mono text-sm sm:text-base font-extrabold text-amber-300">
                         {row.scoreLabel}
                       </div>
-                      <div className="text-[10px] text-slate-500">Nhấn để xem hồ sơ</div>
+                      <div className="text-[10px] text-slate-300">Nhấn để xem hồ sơ</div>
                     </div>
                   </button>
                 );

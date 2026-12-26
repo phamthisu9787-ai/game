@@ -1,6 +1,29 @@
 import { MapDef } from './types';
 
-export const MAPS: MapDef[] = [
+const MAP_SIZE_SCALE = 1.3;
+
+function scaleMapHorizontally(map: MapDef, scale: number): MapDef {
+  return {
+    ...map,
+    worldWidth: Math.round(map.worldWidth * scale),
+    platforms: map.platforms.map((p) => ({
+      ...p,
+      x: Math.round(p.x * scale),
+      w: Math.round(p.w * scale),
+      ...(p.moveRangeX !== undefined ? { moveRangeX: Math.round(p.moveRangeX * scale) } : {}),
+    })),
+    ...(map.vines
+      ? {
+          vines: map.vines.map((v) => ({
+            ...v,
+            anchorX: Math.round(v.anchorX * scale),
+          })),
+        }
+      : {}),
+  };
+}
+
+const RAW_MAPS: MapDef[] = [
   {
     id: 'city',
     name: 'Thành Phố Neon',
@@ -248,6 +271,8 @@ export const MAPS: MapDef[] = [
   },
 ];
 
+export const MAPS: MapDef[] = RAW_MAPS.map((m) => scaleMapHorizontally(m, MAP_SIZE_SCALE));
+
 export function getPlatformDynamicX(plat: MapDef['platforms'][number], time: number): number {
   if (plat.kind === 'moving' && plat.moveRangeX) {
     return plat.x + Math.sin(time * (plat.moveSpeed ?? 1.4) + (plat.movePhase ?? 0)) * plat.moveRangeX;
@@ -255,24 +280,27 @@ export function getPlatformDynamicX(plat: MapDef['platforms'][number], time: num
   return plat.x;
 }
 
-export const PRACTICE_MAP: MapDef = {
-  id: 'practice_arena',
-  name: 'Phòng Tập Combo',
-  subtitle: 'Sân phẳng trống hoàn toàn · Không có Platform · Luyện tập cùng Dummy 4.000 HP.',
-  worldWidth: 2200,
-  worldHeight: 1000,
-  groundY: 780,
-  gravityScale: 1.0,
-  frictionScale: 1.0,
-  skyTop: '#0B101D',
-  skyBottom: '#162038',
-  groundColor: '#1E293B',
-  groundTrim: '#38BDF8',
-  accentColor: '#38BDF8',
-  allowedWeathers: ['sunny'],
-  theme: 'training',
-  platforms: [],
-};
+export const PRACTICE_MAP: MapDef = scaleMapHorizontally(
+  {
+    id: 'practice_arena',
+    name: 'Phòng Tập Combo',
+    subtitle: 'Sân phẳng trống hoàn toàn · Không có Platform · Luyện tập cùng Dummy 4.000 HP.',
+    worldWidth: 2200,
+    worldHeight: 1000,
+    groundY: 780,
+    gravityScale: 1.0,
+    frictionScale: 1.0,
+    skyTop: '#0B101D',
+    skyBottom: '#162038',
+    groundColor: '#1E293B',
+    groundTrim: '#38BDF8',
+    accentColor: '#38BDF8',
+    allowedWeathers: ['sunny'],
+    theme: 'training',
+    platforms: [],
+  },
+  MAP_SIZE_SCALE
+);
 
 export function getMapById(id: string): MapDef {
   if (id === PRACTICE_MAP.id) return PRACTICE_MAP;

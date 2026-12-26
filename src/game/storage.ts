@@ -1,4 +1,5 @@
 import { sanitizeBossDaily } from './bossDaily';
+import { sanitizeTowerDaily } from './towerDaily';
 import { createInitialMissionState, syncMissionPeriods } from './missions';
 import { RANK_BALANCE, TITLES_CATALOG } from './ranks';
 import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from './cosmetics';
@@ -34,6 +35,7 @@ export const DEFAULT_P1_KEYS: PlayerKeyBindings = {
   block: 'KeyQ',
   dash: 'KeyE',
   rage: 'KeyR',
+  burst: 'KeyB',
 };
 
 export const DEFAULT_P2_KEYS: PlayerKeyBindings = {
@@ -48,6 +50,7 @@ export const DEFAULT_P2_KEYS: PlayerKeyBindings = {
   block: 'KeyO',
   dash: 'KeyI',
   rage: 'KeyU',
+  burst: 'KeyM',
 };
 
 export const DEFAULT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = {
@@ -59,6 +62,7 @@ export const DEFAULT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = {
   block: { xPct: 67, yPct: 84 },
   dash: { xPct: 69, yPct: 68 },
   rage: { xPct: 89, yPct: 47 },
+  burst: { xPct: 79, yPct: 49 },
 };
 
 export const PORTRAIT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = {
@@ -70,13 +74,14 @@ export const PORTRAIT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = 
   block: { xPct: 54, yPct: 86 },
   dash: { xPct: 57, yPct: 75 },
   rage: { xPct: 87, yPct: 60 },
+  burst: { xPct: 72, yPct: 62 },
 };
 
 export const DEFAULT_TOUCH_CONTROLS: TouchControlsSettings = {
   moveMode: 'joystick',
-  buttonScale: 0.9,
-  joystickScale: 0.92,
-  opacity: 0.84,
+  buttonScale: 0.78,
+  joystickScale: 0.82,
+  opacity: 0.82,
   positions: { ...DEFAULT_TOUCH_POSITIONS },
   individualScales: {},
 };
@@ -97,6 +102,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   hudStyle: 'compact',
   showWeatherChip: true,
   hudAutoFade: true,
+  buttonClickFx: true,
   touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
 };
 
@@ -121,6 +127,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   equippedP2Accessories: [],
   ownedCosmetics: [],
   equippedProfileFrame: null,
+  equippedNameplate: null,
   equippedVictoryEffect: null,
   equippedModelSwap: null,
   settings: DEFAULT_SETTINGS,
@@ -136,6 +143,10 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     expertWinsByChar: {},
     expertWins: 0,
     bossExpertWins: 0,
+    onlineMatchesPlayed: 0,
+    onlineWins: 0,
+    onlineWinStreak: 0,
+    onlineBestWinStreak: 0,
     characterUpgradeProgress: {},
   },
   missions: createInitialMissionState(),
@@ -146,6 +157,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     history: [],
   },
   bossDaily: { date: '', count: 0 },
+  towerDaily: { date: '', count: 0 },
   ownedSkins: [],
   equippedSkins: {},
   skinTickets: 1,
@@ -155,12 +167,16 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   unlockedTitles: ['title_rookie'],
   equippedTitle: 'title_rookie',
   profileHidden: false,
+  profileVisibility: 'public',
+  activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
+  botAntiFarm: { charId: '', streak: 0, bannedUntilByChar: {} },
   rankPoints: RANK_BALANCE.INITIAL_POINTS,
   fastestRaidMs: null,
   charMatchStats: {},
   recentMatches: [],
   favoriteCharacters: [],
   showcaseSkins: [],
+  tutorialCompleted: false,
 };
 
 export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefined): GameSettings {
@@ -210,6 +226,7 @@ export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefi
     hudStyle: rawSettings?.hudStyle === 'classic' ? 'classic' : 'compact',
     showWeatherChip: rawSettings?.showWeatherChip !== false,
     hudAutoFade: rawSettings?.hudAutoFade !== false,
+    buttonClickFx: rawSettings?.buttonClickFx !== false,
     musicVolume: Math.min(1, safeNum(rawSettings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
     sfxVolume: Math.min(1, safeNum(rawSettings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
     p1Keys: { ...DEFAULT_P1_KEYS, ...(rawSettings?.p1Keys || {}) },
@@ -330,16 +347,17 @@ export function loadSaveData(): SaveData {
         ownedCosmetics,
         'profile_frame'
       ),
+      equippedNameplate: sanitizeEquippedCosmetic(
+        parsed.equippedNameplate,
+        ownedCosmetics,
+        'nameplate'
+      ),
       equippedVictoryEffect: sanitizeEquippedCosmetic(
         parsed.equippedVictoryEffect,
         ownedCosmetics,
         'victory_effect'
       ),
-      equippedModelSwap: sanitizeEquippedCosmetic(
-        parsed.equippedModelSwap,
-        ownedCosmetics,
-        'model_swap'
-      ),
+      equippedModelSwap: null,
       settings: sanitizeGameSettings(parsed.settings),
       stats: {
         matchesPlayed: safeNum(parsed.stats?.matchesPlayed, 0),
@@ -367,6 +385,10 @@ export function loadSaveData(): SaveData {
         })(),
         expertWins: safeNum(parsed.stats?.expertWins, 0),
         bossExpertWins: safeNum(parsed.stats?.bossExpertWins, 0),
+        onlineMatchesPlayed: safeNum(parsed.stats?.onlineMatchesPlayed, 0),
+        onlineWins: safeNum(parsed.stats?.onlineWins, 0),
+        onlineWinStreak: safeNum(parsed.stats?.onlineWinStreak, 0),
+        onlineBestWinStreak: safeNum(parsed.stats?.onlineBestWinStreak, 0),
         characterUpgradeProgress: (() => {
           const out: Record<string, import('./types').CharacterUpgradeProgress> = {};
           const rawMap = parsed.stats?.characterUpgradeProgress;
@@ -416,6 +438,7 @@ export function loadSaveData(): SaveData {
         return { lastSpinDate, totalSpins, history };
       })(),
       bossDaily: sanitizeBossDaily(parsed.bossDaily),
+      towerDaily: sanitizeTowerDaily(parsed.towerDaily),
       ownedSkins: sanitizeOwnedSkins(parsed.ownedSkins),
       equippedSkins: sanitizeEquippedSkins(parsed.equippedSkins, sanitizeOwnedSkins(parsed.ownedSkins)),
       skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
@@ -436,6 +459,36 @@ export function loadSaveData(): SaveData {
         return validSet.has(rawTitle) ? rawTitle : 'title_rookie';
       })(),
       profileHidden: Boolean(parsed.profileHidden),
+      profileVisibility:
+        parsed.profileVisibility === 'friends' || parsed.profileVisibility === 'private'
+          ? parsed.profileVisibility
+          : parsed.profileHidden
+            ? 'private'
+            : 'public',
+      activeBoosts: {
+        luckUntil: safeNum(parsed.activeBoosts?.luckUntil, 0, 0),
+        coinUntil: safeNum(parsed.activeBoosts?.coinUntil, 0, 0),
+        damageUntil: safeNum(parsed.activeBoosts?.damageUntil, 0, 0),
+        regenUntil: safeNum(parsed.activeBoosts?.regenUntil, 0, 0),
+      },
+      botAntiFarm: (() => {
+        const rawAf = parsed.botAntiFarm;
+        const bannedUntilByChar: Record<string, number> = {};
+        if (rawAf?.bannedUntilByChar && typeof rawAf.bannedUntilByChar === 'object') {
+          const now = Date.now();
+          for (const [k, v] of Object.entries(rawAf.bannedUntilByChar)) {
+            const n = Number(v);
+            if (typeof k === 'string' && Number.isFinite(n) && n > now) {
+              bannedUntilByChar[k] = Math.floor(n);
+            }
+          }
+        }
+        return {
+          charId: typeof rawAf?.charId === 'string' ? rawAf.charId : '',
+          streak: Math.max(0, Math.floor(safeNum(rawAf?.streak, 0, 0))),
+          bannedUntilByChar,
+        };
+      })(),
       rankPoints: Math.floor(safeNum(parsed.rankPoints, RANK_BALANCE.INITIAL_POINTS, 0)),
       fastestRaidMs:
         typeof parsed.fastestRaidMs === 'number' && Number.isFinite(parsed.fastestRaidMs) && parsed.fastestRaidMs > 0
@@ -478,6 +531,7 @@ export function loadSaveData(): SaveData {
         parsed.showcaseSkins,
         sanitizeOwnedSkins(parsed.ownedSkins)
       ),
+      tutorialCompleted: Boolean(parsed.tutorialCompleted),
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

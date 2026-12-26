@@ -25,7 +25,7 @@ export interface CharacterMatchupSummary {
 export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   doraemon: [
     { targetId: 'boomer', reason: 'Áo Choàng A Lê Hấp phản bom và mưa tên lửa cực hiệu quả.' },
-    { targetId: 'pyra', reason: 'Dịch chuyển ra sau né cột lửa và phản cầu lửa tầm xa.' },
+    { targetId: 'pyra', reason: 'Dịch chuyển ra sau né cột lửa Hỏa Trụ và phản cầu lửa tầm xa của Ace.' },
     { targetId: 'goat', reason: 'Cánh Cửa Thần Kỳ & Đại Bác Hơi ngắt nhịp lao húc của Sơn Dương.' },
   ],
   baoc: [
@@ -49,9 +49,9 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'goat', reason: 'Thích nghi nhanh đòn lao húc và đàn dê con đa hit của Sơn Dương.' },
   ],
   pyra: [
-    { targetId: 'glacius', reason: 'Thuộc tính Lửa áp đảo hoàn toàn Băng Ngưng của Uraume và làm tan vùng hàn khí.' },
-    { targetId: 'steve', reason: 'Cầu Lửa & Cột Lửa đánh từ trên cao vượt qua tháp 3 Block và kích nổ TNT.' },
-    { targetId: 'banana_guy', reason: 'Nhiệt hỏa đốt cháy vỏ chuối và xuyên qua lớp phòng ngự chuối xanh.' },
+    { targetId: 'glacius', reason: 'Ace khắc chế ngược bằng Hỏa Trụ phá block & thiêu đốt, dù phải né đòn Băng Ngưng của Uraume.' },
+    { targetId: 'steve', reason: 'Hỏa Trụ đánh thẳng dưới chân vượt qua tháp Block và kích nổ TNT.' },
+    { targetId: 'banana_guy', reason: 'Nhiệt hỏa đốt cháy vỏ chuối và phá block xuyên lớp phòng ngự chuối xanh.' },
   ],
   glacius: [
     { targetId: 'steve', reason: 'Băng Ngưng làm chậm và Đóng Băng cứng xuyên qua khả năng kháng Choáng của Steve.' },
@@ -64,7 +64,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'chef_bun_bo', reason: 'Tốc độ chớp nhoáng né chảo bay và giật điện qua dụng cụ thép.' },
   ],
   seraphina: [
-    { targetId: 'pyra', reason: 'Thánh Địa hồi phục liên tục vô hiệu hóa sát thương thiêu đốt.' },
+    { targetId: 'pyra', reason: 'Thánh Địa hồi phục liên tục hóa giải thiêu đốt của Ace.' },
     { targetId: 'boomer', reason: 'Hồi máu bền bỉ hóa giải lối đánh rỉa máu từ bom và tên lửa của Kim Jong Un.' },
     { targetId: 'doraemon', reason: 'Ánh Sáng Phán Quyết đánh thẳng từ trên cao, né Áo Choàng cận chiến.' },
   ],
@@ -103,7 +103,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   gojo: [
     { targetId: 'graviton', reason: 'Thương & Hách áp đảo hoàn toàn trường trọng lực, Hư Thức Tử nuốt gọn Hố Đen.' },
-    { targetId: 'pyra', reason: 'Vô Hạ Hạn chặn đứng thiêu đốt và Hư Thức Tử quét sạch cầu lửa.' },
+    { targetId: 'pyra', reason: 'Vô Hạ Hạn chặn đứng thiêu đốt và Hư Thức Tử quét sạch cầu lửa của Ace.' },
     { targetId: 'ninja', reason: 'Thương hút lộ toàn bộ phân thân tàng hình và khép góc ám sát.' },
   ],
   sukuna: [
@@ -146,6 +146,16 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'steve', reason: 'Tốc biến đấm phá Block & Khỉ Đột ném thẳng Platform nghiền nát tháp 3 Block của Steve.' },
     { targetId: 'doraemon', reason: 'Tốc biến ra sau lưng né Áo Choàng A Lê Hấp và Khỉ Đột đập nát phòng tuyến tầm xa.' },
     { targetId: 'mahoraga', reason: 'Máu càng thấp sát thương càng to cùng chuỗi 3 pha tốc biến Choáng hạ gục trước khi thích nghi.' },
+  ],
+  jungle_boy: [
+    { targetId: 'doraemon', reason: 'Dây rừng kéo lại khống chế tầm xa kết hợp tốc biến ra sau quật liên tục.' },
+    { targetId: 'ryu', reason: 'Counter Nộ phản thẳng tia Granite Blast và lao chém áp sát ngắt tích lực.' },
+    { targetId: 'kensei', reason: 'Tại Rừng Ma Thuật & Đỉnh Tuyết tăng +10% toàn chỉ số vượt trội giao tranh tay đôi.' },
+  ],
+  spiderman: [
+    { targetId: 'steve', reason: 'Đu tơ vượt tháp Block và Nộ C2 đập vỡ ném thẳng Platform nghiền nát phòng tuyến.' },
+    { targetId: 'boomer', reason: 'Giác Quan Nhện, tốc độ cao và đu tơ né hoàn toàn bom nổ từ xa.' },
+    { targetId: 'doraemon', reason: 'Màng tơ trói buộc và Loạt Tơ Ép Tường phá Block khóa chặt khả năng chạy trốn.' },
   ],
 };
 

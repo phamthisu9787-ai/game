@@ -1,4 +1,18 @@
-export type CosmeticCategory = 'profile_frame' | 'victory_effect' | 'model_swap';
+export type CosmeticCategory = 'profile_frame' | 'nameplate' | 'victory_effect';
+
+export type NameplateStyle =
+  | 'rainy_pond'
+  | 'moonlit_night'
+  | 'cosmic_nebula'
+  | 'twilight_stardust'
+  | 'solar_ember'
+  | 'holly_ribbon'
+  | 'moonlit_petals'
+  | 'velvet_frost'
+  | 'cyber_wolf'
+  | 'white_wolf_eye'
+  | 'solar_wind'
+  | 'loading_spinner';
 
 export type DiscordFrameEffect =
   | 'sakura'
@@ -12,7 +26,14 @@ export type DiscordFrameEffect =
   | 'hellfire'
   | 'dragon'
   | 'butterfly'
-  | 'nitro_prism';
+  | 'nitro_prism'
+  | 'holly_garland'
+  | 'silver_briar'
+  | 'starlight_lace'
+  | 'mythical_exclusive'
+  | 'duck_exclusive'
+  | 'moonlight_wolf'
+  | 'burning_eclipse';
 
 export interface CosmeticDef {
   id: string;
@@ -28,6 +49,10 @@ export interface CosmeticDef {
   frameBadge?: string;
   /** Optional animated overlay effect inspired by Discord profile effects & avatar decorations */
   discordEffect?: DiscordFrameEffect;
+  /** Exclusive achievement-reward cosmetic (not purchasable with coins; excluded from the 30 shop count) */
+  exclusive?: boolean;
+  /** Short unlock hint displayed when locked */
+  unlockHint?: string;
   /** Purely visual effect style id for victory celebration */
   victoryKind?:
     | 'gold_fireworks'
@@ -40,9 +65,12 @@ export interface CosmeticDef {
     | 'confetti_burst'
     | 'butterflies'
     | 'magician_vanish';
-  /** Purely visual model swap style id rendered on fighter canvas (zero stat change!) */
-  modelStyle?: 'retro_neon' | 'shadow_silhouette' | 'golden_statue' | 'hologram_cyber' | 'spirit_jade';
+  /** Purely visual style id for nameplate decorations */
+  nameplateStyle?: NameplateStyle;
 }
+
+export const EXCLUSIVE_MYTHICAL_FRAME_ID = 'frame_mythical_exclusive';
+export const EXCLUSIVE_DUCK_EFFECT_ID = 'frame_duck_exclusive';
 
 /**
  * Pure cosmetics buyable with coins.
@@ -239,24 +267,86 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     frameBadge: 'NITRO PRISM',
     discordEffect: 'nitro_prism',
   },
+  // ---- New Festive & Floral Luxury Profile Frames (980 - 1200 xu) ----
+  {
+    id: 'frame_starlight_lace',
+    name: 'Khung Ren Ánh Sao (Bạch Ngân)',
+    category: 'profile_frame',
+    price: 980,
+    description: 'Họa tiết ren bạc ánh tím uốn lượn 4 góc kèm sao pha lê lấp lánh dịu mắt. Thuần trang trí, 0% PvP.',
+    primaryColor: '#E0E7FF',
+    secondaryColor: '#C4B5FD',
+    frameClass: 'ring-2 ring-purple-200/80 shadow-[0_0_30px_rgba(216,180,254,0.5),0_0_16px_rgba(248,250,252,0.28)] border-indigo-200/75',
+    frameBadge: 'REN ÁNH SAO',
+    discordEffect: 'starlight_lace',
+  },
+  {
+    id: 'frame_holly_garland',
+    name: 'Khung Vòng Thông Nơ Đỏ',
+    category: 'profile_frame',
+    price: 1150,
+    description: 'Vòng thông Giáng Sinh xanh thẫm viền trên dưới, nơ đỏ lụa nổi bật ở đỉnh, chuông vàng hai góc và quả mọng lấp lánh. 0% PvP.',
+    primaryColor: '#F87171',
+    secondaryColor: '#166534',
+    frameClass: 'ring-2 ring-emerald-700/90 shadow-[0_0_32px_rgba(220,38,38,0.45),0_0_18px_rgba(34,197,94,0.28)] border-red-500/75',
+    frameBadge: 'GIÁNG SINH',
+    discordEffect: 'holly_garland',
+  },
+  {
+    id: 'frame_silver_briar',
+    name: 'Khung Hoa Hồng Trắng (Bạc Cổ Điển)',
+    category: 'profile_frame',
+    price: 1200,
+    description: 'Cổng dây leo bạc ánh oải hương chạm khắc tinh xảo với đóa hoa hồng trắng ngà tỏa sáng hai đầu hồ sơ. 0% PvP.',
+    primaryColor: '#F8FAFC',
+    secondaryColor: '#A5B4FC',
+    frameClass: 'ring-2 ring-indigo-200/85 shadow-[0_0_34px_rgba(199,210,254,0.52),0_0_18px_rgba(255,255,255,0.28)] border-slate-200/80',
+    frameBadge: 'BẠCH HỒNG',
+    discordEffect: 'silver_briar',
+  },
+  // ---- New Atmospheric Profile Frames (1150 - 1200 xu) ----
+  {
+    id: 'frame_burning_eclipse',
+    name: 'Khung Nhật Thực Bốc Cháy',
+    category: 'profile_frame',
+    price: 1150,
+    description: 'Đám mây lửa cam đỏ cuộn trào hai đầu hồ sơ với vòng Nhật Thực vàng rực lơ lửng phía trên. 0% PvP.',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#7C2D12',
+    frameClass: 'ring-2 ring-amber-500/85 shadow-[0_0_34px_rgba(245,158,11,0.52),0_0_18px_rgba(194,65,12,0.4)] border-orange-500/80',
+    frameBadge: 'NHẬT THỰC',
+    discordEffect: 'burning_eclipse',
+  },
+  {
+    id: 'frame_moonlight_wolf',
+    name: 'Khung Sói Trăng Tròn',
+    category: 'profile_frame',
+    price: 1200,
+    description: 'Bạch Lang ngước hú dưới vầng trăng tròn huyền ảo giữa bầu trời đêm đầy sao và làn mây mờ. 0% PvP.',
+    primaryColor: '#E9D5FF',
+    secondaryColor: '#312E59',
+    frameClass: 'ring-2 ring-purple-200/85 shadow-[0_0_36px_rgba(216,180,254,0.55),0_0_18px_rgba(248,250,252,0.3)] border-indigo-200/80',
+    frameBadge: 'BẠCH LANG',
+    discordEffect: 'moonlight_wolf',
+  },
 
-  // ===================== VICTORY EFFECTS =====================
+  // ===================== VICTORY / FINISHER EFFECTS =====================
   {
     id: 'victory_gold_fireworks',
-    name: 'Pháo Hoa Hoàng Kim',
+    name: 'Kết Liễu: Pháo Hoa Hoàng Kim',
     category: 'victory_effect',
     price: 320,
-    description: 'Màn mưa pháo hoa vàng rực rỡ khi chiến thắng. Không ảnh hưởng PvP.',
+    description: 'Khi hạ gục đối thủ, pháo hoa bắn lên 3 phía rồi nổ bung để lại vụn pháo hoa hoàng kim rơi từ từ. Thuần hiệu ứng.',
     primaryColor: '#FACC15',
     secondaryColor: '#F97316',
     victoryKind: 'gold_fireworks',
   },
   {
     id: 'victory_sakura_petals',
-    name: 'Cánh Hoa Anh Đào',
+    name: 'Kết Liễu: Cánh Hoa Anh Đào',
     category: 'victory_effect',
     price: 280,
-    description: 'Cơn mưa cánh hoa anh đào tung bay trên bảng kết quả thắng. Không ảnh hưởng PvP.',
+    description: 'Một cơn gió lớn thổi cuộn hàng chục cánh hoa anh đào bay lướt qua nơi đối thủ gục ngã. Thuần hiệu ứng.',
     primaryColor: '#F472B6',
     secondaryColor: '#FBCFE8',
     victoryKind: 'sakura_petals',
@@ -273,20 +363,20 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
   },
   {
     id: 'victory_void_rift',
-    name: 'Vết Nứt Hư Không',
+    name: 'Kết Liễu: Vết Nứt Hư Không',
     category: 'victory_effect',
     price: 480,
-    description: 'Hào quang tím Hư Không xoáy quanh màn hình khi hạ gục đối thủ. Thuần hiệu ứng.',
+    description: 'Mở ra vết nứt hư không tím đen và hút thẳng đối thủ thua cuộc vào bên trong. Thuần hiệu ứng.',
     primaryColor: '#C084FC',
     secondaryColor: '#7C3AED',
     victoryKind: 'void_rift',
   },
   {
     id: 'victory_angelic_light',
-    name: 'Ánh Sáng Thiên Đường',
+    name: 'Kết Liễu: Ánh Sáng Thiên Đường',
     category: 'victory_effect',
     price: 400,
-    description: 'Cột sáng thánh thiện chiếu rọi chiến thắng. Thuần trang trí.',
+    description: 'Tạo nên nấc thang Jacob rực rỡ chiếu xuống và kéo đối thủ thua cuộc bay lên trời cao. Thuần hiệu ứng.',
     primaryColor: '#FEF08A',
     secondaryColor: '#FFFFFF',
     victoryKind: 'angelic_light',
@@ -333,58 +423,182 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     victoryKind: 'magician_vanish',
   },
 
-  // ===================== CHARACTER MODEL SWAPS =====================
+  // ===================== NAMEPLATE DECORATIONS (5) =====================
   {
-    id: 'model_golden_statue',
-    name: 'Model Tượng Hoàng Kim',
-    category: 'model_swap',
-    price: 450,
-    description: 'Biến ngoại hình nhân vật thành tượng vàng óng ánh. Không thay đổi hitbox hay chỉ số.',
-    primaryColor: '#FACC15',
-    secondaryColor: '#92400E',
-    modelStyle: 'golden_statue',
-  },
-  {
-    id: 'model_hologram_cyber',
-    name: 'Model Hologram Tương Lai',
-    category: 'model_swap',
-    price: 520,
-    description: 'Hiệu ứng bóng ảnh kỹ thuật số xanh cyan trong suốt. Không ảnh hưởng PvP.',
-    primaryColor: '#22D3EE',
-    secondaryColor: '#0284C7',
-    modelStyle: 'hologram_cyber',
-  },
-  {
-    id: 'model_shadow_silhouette',
-    name: 'Model Bóng Ma Hắc Ám',
-    category: 'model_swap',
-    price: 480,
-    description: 'Ngoại hình hắc ảnh với viền phát sáng đỏ thẫm cực ngầu. Thuần trang trí.',
-    primaryColor: '#F43F5E',
-    secondaryColor: '#0F172A',
-    modelStyle: 'shadow_silhouette',
-  },
-  {
-    id: 'model_spirit_jade',
-    name: 'Model Ngọc Bích Thanh Tịnh',
-    category: 'model_swap',
-    price: 400,
-    description: 'Ngoại hình phủ sắc ngọc bích phát sáng dịu mắt. Không ảnh hưởng chỉ số.',
-    primaryColor: '#34D399',
-    secondaryColor: '#065F46',
-    modelStyle: 'spirit_jade',
-  },
-  {
-    id: 'model_retro_neon',
-    name: 'Model Retro Neon',
-    category: 'model_swap',
-    price: 360,
-    description: 'Đường viền neon phong cách arcade cổ điển. Không thay đổi sát thương hay tốc độ.',
-    primaryColor: '#E879F9',
+    id: 'nameplate_rainy_pond',
+    name: 'Bảng Tên: Hồ Sen Mưa',
+    category: 'nameplate',
+    price: 380,
+    description: 'Trang trí bảng tên phong cảnh hồ sen xanh thẫm với lá sen, đá cuội và giọt mưa gợn sóng. 0% PvP.',
+    primaryColor: '#4ADE80',
     secondaryColor: '#38BDF8',
-    modelStyle: 'retro_neon',
+    nameplateStyle: 'rainy_pond',
+  },
+  {
+    id: 'nameplate_moonlit_night',
+    name: 'Bảng Tên: Trăng Khuyết Đêm Mây',
+    category: 'nameplate',
+    price: 420,
+    description: 'Trang trí bảng tên bầu trời đêm xanh thẳm với trăng khuyết phát sáng, sao băng và tầng mây bồng bềnh. 0% PvP.',
+    primaryColor: '#60A5FA',
+    secondaryColor: '#E0F2FE',
+    nameplateStyle: 'moonlit_night',
+  },
+  {
+    id: 'nameplate_cosmic_nebula',
+    name: 'Bảng Tên: Tinh Vân Tím',
+    category: 'nameplate',
+    price: 450,
+    description: 'Trang trí bảng tên tinh vân tím hồng huyền ảo trên nền vũ trụ sâu thẳm. 0% PvP.',
+    primaryColor: '#E879F9',
+    secondaryColor: '#6366F1',
+    nameplateStyle: 'cosmic_nebula',
+  },
+  {
+    id: 'nameplate_twilight_stardust',
+    name: 'Bảng Tên: Dải Ngân Hà Băng',
+    category: 'nameplate',
+    price: 460,
+    description: 'Trang trí bảng tên dải ánh sáng xanh tím phấn trải chéo kèm sao lấp lánh dịu mắt. 0% PvP.',
+    primaryColor: '#C4B5FD',
+    secondaryColor: '#93C5FD',
+    nameplateStyle: 'twilight_stardust',
+  },
+  {
+    id: 'nameplate_solar_ember',
+    name: 'Bảng Tên: Tia Lửa Hoàng Kim',
+    category: 'nameplate',
+    price: 490,
+    description: 'Trang trí bảng tên bừng sáng ánh lửa vàng cam với vệt tia tốc độ rực cháy. 0% PvP.',
+    primaryColor: '#FB923C',
+    secondaryColor: '#FDE047',
+    nameplateStyle: 'solar_ember',
+  },
+  // ---- New Festive & Floral Luxury Nameplates (720 - 880 xu) ----
+  {
+    id: 'nameplate_velvet_frost',
+    name: 'Bảng Tên: Đêm Tuyết Chuông Vàng',
+    category: 'nameplate',
+    price: 720,
+    description: 'Nền nhung xanh đêm phủ tuyết rơi nhẹ, cành thông băng sương và ánh đèn bokeh vàng ấm. 0% PvP.',
+    primaryColor: '#FDE68A',
+    secondaryColor: '#34D399',
+    nameplateStyle: 'velvet_frost',
+  },
+  {
+    id: 'nameplate_holly_ribbon',
+    name: 'Bảng Tên: Nơ Đỏ Giáng Sinh',
+    category: 'nameplate',
+    price: 780,
+    description: 'Nền xanh thông trầm ấm với nơ ruy băng đỏ lụa uốn lượn, nhánh lá nhựa ruồi, quả mọng đỏ và ánh sao vàng. 0% PvP.',
+    primaryColor: '#EF4444',
+    secondaryColor: '#22C55E',
+    nameplateStyle: 'holly_ribbon',
+  },
+  {
+    id: 'nameplate_moonlit_petals',
+    name: 'Bảng Tên: Cánh Hoa Ánh Trăng',
+    category: 'nameplate',
+    price: 880,
+    description: 'Nền đêm oải hương huyền bí với những cánh hoa trắng phát sáng bồng bềnh và tinh tú lấp lánh. 0% PvP.',
+    primaryColor: '#F5F3FF',
+    secondaryColor: '#C4B5FD',
+    nameplateStyle: 'moonlit_petals',
+  },
+  // ---- New Signature Nameplates (700 - 1100 xu) ----
+  {
+    id: 'nameplate_loading_spinner',
+    name: 'Bảng Tên: Đang Tải...',
+    category: 'nameplate',
+    price: 700,
+    description: 'Nền xanh chàm trầm tối giản với vòng tròn đang tải xoay mượt mà phát sáng tím lam. 0% PvP.',
+    primaryColor: '#818CF8',
+    secondaryColor: '#1E1B4B',
+    nameplateStyle: 'loading_spinner',
+  },
+  {
+    id: 'nameplate_solar_wind',
+    name: 'Bảng Tên: Gió Lửa Hoàng Hôn',
+    category: 'nameplate',
+    price: 850,
+    description: 'Dải khí hoàng hôn đỏ cam rực cháy hòa cùng sắc tím mận sâu và bụi sao trắng lấp lánh. 0% PvP.',
+    primaryColor: '#FB923C',
+    secondaryColor: '#581C4F',
+    nameplateStyle: 'solar_wind',
+  },
+  {
+    id: 'nameplate_white_wolf_eye',
+    name: 'Bảng Tên: Ánh Mắt Bạch Lang',
+    category: 'nameplate',
+    price: 1000,
+    description: 'Bộ lông trắng ngà bồng bềnh nổi bật cùng ánh mắt sói tím thạch anh sắc lạnh. 0% PvP.',
+    primaryColor: '#A855F7',
+    secondaryColor: '#F8FAFC',
+    nameplateStyle: 'white_wolf_eye',
+  },
+  {
+    id: 'nameplate_cyber_wolf',
+    name: 'Bảng Tên: Sói Tím Tia Chớp',
+    category: 'nameplate',
+    price: 1100,
+    description: 'Chiến lang tím giáp thép với hàm nanh vàng sắc bén và đường chém năng lượng hồng trắng rực sáng qua mắt. 0% PvP.',
+    primaryColor: '#C084FC',
+    secondaryColor: '#F472B6',
+    nameplateStyle: 'cyber_wolf',
+  },
+
+  // ===================== EXCLUSIVE ACHIEVEMENT COSMETICS (NOT COUNTED IN THE 30 SHOP ITEMS) =====================
+  {
+    id: EXCLUSIVE_MYTHICAL_FRAME_ID,
+    name: 'Khung Hoa Dây Rừng Xanh',
+    category: 'profile_frame',
+    price: 0,
+    exclusive: true,
+    unlockHint: 'Mở khóa tất cả Skin Mythical',
+    description:
+      'Khung hồ sơ độc quyền: dây leo xanh uốn lượn trên dưới, lá ngọc bích, hoa trắng nhụy vàng phát sáng dịu và ánh sao lấp lánh. 0% PvP.',
+    primaryColor: '#86EFAC',
+    secondaryColor: '#FEF9C3',
+    frameClass:
+      'ring-2 ring-emerald-300/75 shadow-[0_0_32px_rgba(134,239,172,0.45),0_0_18px_rgba(254,249,195,0.35)] border-emerald-300/70',
+    frameBadge: 'HOA DÂY ĐỘC QUYỀN',
+    discordEffect: 'mythical_exclusive',
+  },
+  {
+    id: EXCLUSIVE_DUCK_EFFECT_ID,
+    name: 'Hiệu Ứng Vịt Lặn Hồ Sen',
+    category: 'profile_frame',
+    price: 0,
+    exclusive: true,
+    unlockHint: 'Mở khóa toàn bộ trang trí trong Shop',
+    description:
+      'Hiệu ứng hồ sơ độc quyền: mặt nước trong xanh lấp lánh với lá sen, tia nắng xuyên xuống đáy hồ và chú vịt trắng đang lặn chúi đầu cực dễ thương. 0% PvP.',
+    primaryColor: '#7DD3FC',
+    secondaryColor: '#0C4A6E',
+    frameClass:
+      'ring-2 ring-sky-300/80 shadow-[0_0_34px_rgba(56,189,248,0.5),0_0_18px_rgba(125,211,252,0.35)] border-sky-200/80',
+    frameBadge: 'VỊT LẶN ĐỘC QUYỀN',
+    discordEffect: 'duck_exclusive',
   },
 ];
+
+/** Purchasable shop cosmetics (excludes achievement-exclusive rewards). */
+export const SHOP_COSMETICS: CosmeticDef[] = COSMETICS_CATALOG.filter((c) => !c.exclusive);
+
+export function isExclusiveCosmetic(id: string | null | undefined): boolean {
+  if (!id) return false;
+  return Boolean(COSMETIC_BY_ID.get(id)?.exclusive);
+}
+
+export function getOwnedShopCosmeticsCount(ownedCosmetics: string[] | undefined): number {
+  if (!Array.isArray(ownedCosmetics)) return 0;
+  const set = new Set(ownedCosmetics);
+  return SHOP_COSMETICS.reduce((acc, c) => acc + (set.has(c.id) ? 1 : 0), 0);
+}
+
+export function hasAllShopCosmetics(ownedCosmetics: string[] | undefined): boolean {
+  return SHOP_COSMETICS.length > 0 && getOwnedShopCosmeticsCount(ownedCosmetics) >= SHOP_COSMETICS.length;
+}
 
 export const COSMETIC_BY_ID = new Map<string, CosmeticDef>(
   COSMETICS_CATALOG.map((c) => [c.id, c])

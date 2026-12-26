@@ -295,18 +295,12 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
                 Vòng Quay May Mắn
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                1 lượt miễn phí mỗi ngày · Làm mới lúc 00:00
+                1 lượt miễn phí mỗi ngày · 100% Vé Gacha Skin · Làm mới lúc 00:00
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {x2CoinBoost && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-lg bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 text-xs font-mono-num font-bold">
-                <Zap className="w-3.5 h-3.5" />
-                x2 COIN
-              </span>
-            )}
             <div className="flex items-center gap-1.5 px-3 min-h-[38px] bg-[#141824] border border-slate-800 rounded-lg">
               <Coins className="w-4 h-4 text-amber-400" />
               <span className="font-mono-num text-sm font-bold text-amber-300">
@@ -409,11 +403,6 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
                         />
                         <span className="text-sm font-medium text-slate-100 truncate">
                           {seg.label}
-                          {x2CoinBoost && seg.kind === 'coins' && seg.coins ? (
-                            <span className="ml-1.5 text-xs font-mono-num font-bold text-emerald-400">
-                              (x2 → +{(seg.coins * 2).toLocaleString()})
-                            </span>
-                          ) : null}
                         </span>
                       </div>
                       <div className="flex items-center gap-3 shrink-0 text-xs">
@@ -427,7 +416,7 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
                 })}
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
-                Ô +1 Thắng Expert hỗ trợ mở khóa nhân vật Shop ngẫu nhiên; ô Phụ Kiện mở khóa miễn phí 1 phụ kiện chưa sở hữu (tự động quy đổi Vàng nếu đã đủ).
+                Toàn bộ phần thưởng vòng quay hàng ngày là Vé Gacha Skin — dùng để triệu hồi trang phục trực tiếp tại Cửa hàng.
               </p>
             </div>
 

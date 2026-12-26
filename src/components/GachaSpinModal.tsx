@@ -558,9 +558,11 @@ export const GachaSpinModal: React.FC<GachaSpinModalProps> = ({
                   ? 1.8
                   : 1.1;
           ctx.strokeStyle = isWinnerCard
-            ? meta.color
+            ? skin.rarity === 'mythical'
+              ? `hsl(${(elapsedMs * 0.24) % 360}, 95%, 65%)`
+              : meta.color
             : skin.rarity === 'mythical'
-              ? 'rgba(244, 63, 94, 0.92)'
+              ? `hsl(${(elapsedMs * 0.24 + idx * 35) % 360}, 92%, 62%)`
               : skin.rarity === 'legendary'
                 ? 'rgba(250, 204, 21, 0.85)'
                 : skin.rarity === 'epic'

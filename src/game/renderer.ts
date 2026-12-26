@@ -1,9 +1,11 @@
 import { DynamicCamera } from './camera';
 import { getCosmeticById } from './cosmetics';
-import { drawFinisherFx, FinisherFxState, isVictimHidden } from './finisherFx';
+import { drawFinisherFx, FinisherFxState, getVictimTransform, isVictimHidden } from './finisherFx';
 import { FighterEntity } from './fighterModel';
-import { getPlatformDynamicX } from './maps';
 import { GroundZone, MinionEntity, ParticlePool, Projectile } from './particles';
+import { drawTrainingDebugOverlay } from './systems/renderDebug';
+import { WeatherEffectRenderer } from './systems/renderEffects';
+import { drawVinesSystem, drawWorldStageSystem } from './systems/renderWorld';
 import {
   CharacterSkinDef,
   FighterAnimState,
@@ -15,18 +17,8 @@ import {
   WeatherType,
 } from './types';
 
-interface WeatherDrop {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  len: number;
-  size: number;
-}
-
 export class GameRenderer {
-  private weatherDrops: WeatherDrop[] = [];
-  private weatherInitFor: string | null = null;
+  private weatherRenderer = new WeatherEffectRenderer();
   private activeBeamFighters: FighterEntity[] = [];
   private cachedCtx: CanvasRenderingContext2D | null = null;
   private cachedSkyKey = '';
@@ -37,30 +29,6 @@ export class GameRenderer {
   private cachedShrineGrad: CanvasGradient | null = null;
   private cachedPlanetKey = '';
   private cachedPlanetGrad: CanvasGradient | null = null;
-  private cachedFogKey = '';
-  private cachedFogGrad: CanvasGradient | null = null;
-
-  private ensureWeatherDrops(weather: WeatherType, w: number, h: number, quality: GraphicsQuality): void {
-    const key = `${weather}:${quality}`;
-    if (this.weatherInitFor === key && this.weatherDrops.length > 0) return;
-    this.weatherInitFor = key;
-    const density = quality === 'low' || quality === 'potato' ? 0 : quality === 'medium' ? 0.5 : 1.0;
-    let count = 0;
-    if (weather === 'rain' || weather === 'thunderstorm') count = Math.round(130 * density);
-    else if (weather === 'snow') count = Math.round(85 * density);
-    else if (weather === 'blizzard') count = Math.round(160 * density);
-    else if (weather === 'sandstorm') count = Math.round(120 * density);
-    else if (weather === 'heatwave') count = Math.round(35 * density);
-
-    this.weatherDrops = Array.from({ length: count }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vx: 0,
-      vy: 0,
-      len: 8 + Math.random() * 14,
-      size: 2 + Math.random() * 3.5,
-    }));
-  }
 
   public renderBattle(
     ctx: CanvasRenderingContext2D,
@@ -84,7 +52,8 @@ export class GameRenderer {
     raidTelegraphs: RaidTelegraphWarning[] = [],
     raidPillars: RaidPillarEntity[] = [],
     raidMarkedTargetIndex: number | null = null,
-    finisherFx: FinisherFxState | null = null
+    finisherFx: FinisherFxState | null = null,
+    showHitboxes = false
   ): void {
     if (viewportW <= 0 || viewportH <= 0 || !Number.isFinite(camera.zoom) || camera.zoom <= 0) {
       return;
@@ -100,7 +69,7 @@ export class GameRenderer {
       this.cachedVoidKey = '';
       this.cachedShrineKey = '';
       this.cachedPlanetKey = '';
-      this.cachedFogKey = '';
+      this.weatherRenderer.resetCache();
     }
 
     ctx.save();
@@ -367,7 +336,7 @@ export class GameRenderer {
     let redSlotNum = 0;
     let blueSlotNum = 0;
     for (const f of fighters) {
-      if (finisherFx && isVictimHidden(finisherFx, f.index)) continue; // ảo thuật gia đã làm nạn nhân biến mất
+      if (finisherFx && isVictimHidden(finisherFx, f.index)) continue; // ảo thuật gia / hư không / thiên đường đã cuốn nạn nhân đi
       let tag: string;
       if (isTeamMatch) {
         const slot = f.team === 0 ? ++redSlotNum : ++blueSlotNum;
@@ -375,16 +344,46 @@ export class GameRenderer {
       } else {
         tag = f.playerName ? f.playerName.slice(0, 10) : (f.index === 0 ? 'P1' : p2Tag);
       }
-      this.drawFighter(
-        ctx,
-        f,
-        time,
-        tag,
-        isBotMode,
-        isMinimalFx,
-        raidMarkedTargetIndex === f.index,
-        isMedium
-      );
+      const victimTx = finisherFx ? getVictimTransform(finisherFx, f.index) : null;
+      if (victimTx) {
+        const pivotX = f.x;
+        const pivotY = f.y - f.height * 0.45;
+        ctx.save();
+        ctx.globalAlpha = victimTx.alpha;
+        ctx.translate(pivotX + victimTx.dx, pivotY + victimTx.dy);
+        ctx.rotate(victimTx.rotation);
+        ctx.scale(victimTx.scale, victimTx.scale);
+        ctx.translate(-pivotX, -pivotY);
+        this.drawFighter(
+          ctx,
+          f,
+          time,
+          tag,
+          isBotMode,
+          isMinimalFx,
+          raidMarkedTargetIndex === f.index,
+          isMedium
+        );
+        if (victimTx.glowColor && victimTx.glowAlpha && victimTx.glowAlpha > 0.02) {
+          ctx.globalAlpha = victimTx.glowAlpha * victimTx.alpha;
+          ctx.fillStyle = victimTx.glowColor;
+          ctx.beginPath();
+          ctx.ellipse(pivotX, pivotY, 36, 52, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        this.drawFighter(
+          ctx,
+          f,
+          time,
+          tag,
+          isBotMode,
+          isMinimalFx,
+          raidMarkedTargetIndex === f.index,
+          isMedium
+        );
+      }
     }
 
     // 7b. Dr. Strange 9-Illusion Multiverse Sequence & Kashimo 3 Electric Orb Auto-Aim Beams
@@ -501,6 +500,11 @@ export class GameRenderer {
 
     // 11b. Hiệu ứng kết liễu (sét / confeti / bươm bướm / ảo thuật gia)
     if (finisherFx) drawFinisherFx(ctx, finisherFx, quality);
+
+    // 11c. Advanced Training Mode Hitbox / Hurtbox Debug Overlay
+    if (showHitboxes) {
+      drawTrainingDebugOverlay(ctx, fighters, pool.projectiles, map.groundY);
+    }
 
     ctx.restore(); // End world camera transform
 
@@ -734,157 +738,7 @@ export class GameRenderer {
     platformBrokenTimers: number[] = [],
     isPotato = false
   ): void {
-    // Ground body
-    ctx.fillStyle = map.groundColor;
-    ctx.fillRect(0, map.groundY, map.worldWidth, map.worldHeight - map.groundY + 400);
-
-    // Top trim strip
-    ctx.fillStyle = map.groundTrim;
-    ctx.fillRect(0, map.groundY, map.worldWidth, 7);
-
-    // Subtle ground grid / floor markings (skipped in potato mode)
-    if (!isPotato) {
-      if (map.theme === 'training') {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-        for (let gx = 100; gx < map.worldWidth; gx += 100) {
-          const isMajor = gx % 200 === 0;
-          ctx.fillRect(gx - 1, map.groundY + 7, 2, isMajor ? 18 : 10);
-        }
-      } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-        for (let gx = 80; gx < map.worldWidth; gx += 160) {
-          ctx.fillRect(gx, map.groundY + 14, 70, 5);
-        }
-      }
-    }
-
-    // Arena Boundary Pillars
-    ctx.fillStyle = map.groundTrim;
-    ctx.fillRect(0, 120, 14, map.groundY - 120);
-    ctx.fillRect(map.worldWidth - 14, 120, 14, map.groundY - 120);
-
-    // Volcano lava glow beneath ground edge
-    if (!isPotato && map.theme === 'volcano') {
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.35 + Math.sin(time * 4) * 0.12})`;
-      ctx.fillRect(0, map.groundY + 40, map.worldWidth, 24);
-    }
-
-    // Platforms (distinct, high-contrast standable ledges + special exclusive platforms!)
-    for (let i = 0; i < map.platforms.length; i++) {
-      const plat = map.platforms[i];
-      const platX = getPlatformDynamicX(plat, time);
-      const brokenLeft = platformBrokenTimers[i] || 0;
-
-      // Guide rail behind moving platforms
-      if (!isPotato && plat.kind === 'moving' && plat.moveRangeX) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.32)';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 8]);
-        ctx.beginPath();
-        ctx.moveTo(plat.x - plat.moveRangeX, plat.y + plat.h * 0.5);
-        ctx.lineTo(plat.x + plat.w + plat.moveRangeX, plat.y + plat.h * 0.5);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-
-      if (brokenLeft > 0) {
-        const progress = Math.max(0, Math.min(1, 1 - brokenLeft / 10));
-        ctx.save();
-        ctx.strokeStyle = 'rgba(232, 121, 249, 0.45)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([7, 6]);
-        ctx.strokeRect(platX, plat.y, plat.w, plat.h);
-        ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
-        ctx.fillRect(platX, plat.y, plat.w * progress, plat.h);
-        if (!isPotato) {
-          ctx.fillStyle = '#E879F9';
-          ctx.font = '700 12px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(`HỒI PHỤC ${brokenLeft.toFixed(1)}s`, platX + plat.w * 0.5, plat.y - 6);
-        }
-        ctx.restore();
-        continue;
-      }
-
-      if (!isPotato && plat.kind !== 'moving') {
-        if (map.theme === 'space' || map.theme === 'city' || map.theme === 'sky_temple' || map.theme === 'cyber_rail') {
-          ctx.fillStyle = `${map.accentColor}26`;
-          ctx.fillRect(platX + 18, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
-          ctx.fillRect(platX + plat.w - 28, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
-        } else {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-          ctx.fillRect(platX + 22, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
-          ctx.fillRect(platX + plat.w - 36, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
-        }
-      }
-
-      // Platform deck body
-      ctx.fillStyle =
-        plat.kind === 'bounce'
-          ? '#FEF08A'
-          : plat.kind === 'moving'
-            ? '#0E7490'
-            : plat.kind === 'conveyor'
-              ? '#31102F'
-              : plat.isMetallic
-                ? '#334155'
-                : map.groundColor;
-      ctx.fillRect(platX, plat.y, plat.w, plat.h);
-
-      // Bright top surface strip
-      ctx.fillStyle =
-        plat.kind === 'bounce'
-          ? '#FACC15'
-          : plat.kind === 'moving'
-            ? '#22D3EE'
-            : plat.kind === 'conveyor'
-              ? '#F97316'
-              : map.groundTrim;
-      ctx.fillRect(platX, plat.y, plat.w, 6);
-
-      if (!isPotato) {
-        if (plat.kind === 'bounce') {
-          // Animated golden spring arcs + upward arrows
-          const lift = Math.abs(Math.sin(time * 5.5)) * 5;
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 2.5;
-          for (let ax = platX + 26; ax < platX + plat.w - 16; ax += 36) {
-            ctx.beginPath();
-            ctx.moveTo(ax - 7, plat.y - 4 - lift);
-            ctx.lineTo(ax, plat.y - 11 - lift);
-            ctx.lineTo(ax + 7, plat.y - 4 - lift);
-            ctx.stroke();
-          }
-        } else if (plat.kind === 'conveyor' && plat.conveyorSpeed) {
-          // Animated directional belt chevrons
-          const dir = plat.conveyorSpeed >= 0 ? 1 : -1;
-          const shift = ((time * Math.abs(plat.conveyorSpeed) * 0.45) % 24) * dir;
-          ctx.strokeStyle = '#FB923C';
-          ctx.lineWidth = 2.4;
-          for (let bx = platX + 16; bx < platX + plat.w - 16; bx += 24) {
-            const cx = platX + ((((bx - platX + shift) % Math.max(24, plat.w - 20)) + Math.max(24, plat.w - 20)) % Math.max(24, plat.w - 20));
-            ctx.beginPath();
-            ctx.moveTo(cx - dir * 5, plat.y + 8);
-            ctx.lineTo(cx + dir * 4, plat.y + plat.h * 0.5 + 2);
-            ctx.lineTo(cx - dir * 5, plat.y + plat.h - 4);
-            ctx.stroke();
-          }
-        } else if (plat.kind === 'moving') {
-          // Thruster hover glow underneath
-          ctx.fillStyle = 'rgba(34, 211, 238, 0.5)';
-          ctx.beginPath();
-          ctx.ellipse(platX + 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
-          ctx.ellipse(platX + plat.w - 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(platX, plat.y, plat.w, plat.h);
-      }
-    }
+    drawWorldStageSystem(ctx, map, time, platformBrokenTimers, isPotato);
   }
 
   private drawVines(
@@ -893,62 +747,7 @@ export class GameRenderer {
     time: number,
     vineStates: { angle: number; angularVel?: number }[]
   ): void {
-    const vines = map.vines;
-    if (!vines || vines.length === 0) return;
-
-    ctx.save();
-    for (let i = 0; i < vines.length; i++) {
-      const v = vines[i];
-      const angle = vineStates[i]?.angle ?? Math.sin(time * 1.3 + i * 1.4) * 0.08;
-      const tipX = v.anchorX + Math.sin(angle) * v.length;
-      const tipY = v.anchorY + Math.cos(angle) * v.length;
-
-      // Canopy anchor cluster
-      ctx.fillStyle = '#064E3B';
-      ctx.beginPath();
-      ctx.arc(v.anchorX, v.anchorY, 16, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Main vine rope
-      ctx.strokeStyle = '#15803D';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(v.anchorX, v.anchorY);
-      ctx.quadraticCurveTo(
-        (v.anchorX + tipX) * 0.5 - Math.sin(angle) * 14,
-        (v.anchorY + tipY) * 0.5,
-        tipX,
-        tipY
-      );
-      ctx.stroke();
-
-      ctx.strokeStyle = '#4ADE80';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Leaves along the vine
-      for (let l = 1; l <= 4; l++) {
-        const t = l / 5;
-        const lx = v.anchorX + (tipX - v.anchorX) * t;
-        const ly = v.anchorY + (tipY - v.anchorY) * t;
-        const side = l % 2 === 0 ? 1 : -1;
-        ctx.fillStyle = l % 2 === 0 ? '#22C55E' : '#16A34A';
-        ctx.beginPath();
-        ctx.ellipse(lx + side * 8, ly, 8, 4, side * 0.5 + angle, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Grab loop at tip
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.25)';
-      ctx.strokeStyle = '#86EFAC';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
+    drawVinesSystem(ctx, map, time, vineStates);
   }
 
   private drawGroundZone(ctx: CanvasRenderingContext2D, z: GroundZone, time: number): void {
@@ -1395,30 +1194,48 @@ export class GameRenderer {
       ctx.fillStyle = '#E2E8F0';
       ctx.fillRect(10, -40 + bob, 24, 4);
     } else {
-      // Mít Tơ Bít's Brown Minions!
-      ctx.fillStyle = isHit ? '#FFFFFF' : '#78350F';
-      ctx.strokeStyle = isHit ? '#FEF08A' : '#451A03';
+      // Tower wave armored monster tinted by m.color
+      const primary = isHit ? '#FFFFFF' : m.color || '#EF4444';
+      ctx.globalAlpha = isHit ? 0.98 : 0.92;
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = isHit ? '#FEF08A' : '#0F172A';
       ctx.lineWidth = 2.5;
-      // Capsule body
+      // Armored torso
       ctx.beginPath();
-      ctx.roundRect(-14, -46 + bob, 28, 38, 12);
+      ctx.roundRect(-16, -54 + bob, 32, 42, 8);
       ctx.fill();
       ctx.stroke();
-      // Goggles
+      // Horned helmet / head
+      ctx.fillStyle = isHit ? '#FFFFFF' : '#1E293B';
+      ctx.beginPath();
+      ctx.arc(0, -64 + bob, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = primary;
+      ctx.beginPath();
+      ctx.moveTo(-10, -72 + bob);
+      ctx.lineTo(-16, -84 + bob);
+      ctx.lineTo(-4, -75 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(10, -72 + bob);
+      ctx.lineTo(16, -84 + bob);
+      ctx.lineTo(4, -75 + bob);
+      ctx.closePath();
+      ctx.fill();
+      // Glowing visor eyes
+      ctx.fillStyle = isHit ? '#EF4444' : '#FACC15';
+      ctx.fillRect(2, -67 + bob, 9, 4);
+      // Heavy gauntlet / axe arm
       ctx.fillStyle = '#CBD5E1';
-      ctx.fillRect(-8, -38 + bob, 20, 9);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(4, -33.5 + bob, 4, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(12, -42 + bob, 16, 7);
+      ctx.fillStyle = primary;
+      ctx.fillRect(24, -48 + bob, 8, 19);
+      // Boots
       ctx.fillStyle = '#0F172A';
-      ctx.beginPath();
-      ctx.arc(5, -33.5 + bob, 2, 0, Math.PI * 2);
-      ctx.fill();
-      // Feet
-      ctx.fillStyle = '#1C1917';
-      ctx.fillRect(-10, -8, 8, 8);
-      ctx.fillRect(2, -8, 8, 8);
+      ctx.fillRect(-12, -12, 9, 12);
+      ctx.fillRect(3, -12, 9, 12);
     }
 
     // Status overlays matching full fighter visual feedback
@@ -1471,7 +1288,7 @@ export class GameRenderer {
     const hpRatio = Math.max(0, m.hp / m.maxHp);
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillRect(-16, -88, 32, 4);
-    ctx.fillStyle = m.kind === 'shadow_clone' ? '#A855F7' : '#F59E0B';
+    ctx.fillStyle = m.kind === 'shadow_clone' ? '#A855F7' : m.color || '#F59E0B';
     ctx.fillRect(-16, -88, 32 * hpRatio, 4);
 
     ctx.restore();
@@ -1661,6 +1478,37 @@ export class GameRenderer {
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.ellipse(len * 0.12, 0, len * 0.65, pr.radius * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'hakari_steel_ball') {
+      ctx.rotate(pr.angle || time * 20);
+      const r = pr.radius;
+      // Motion glint ring
+      ctx.strokeStyle = 'rgba(134, 239, 172, 0.72)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.stroke();
+      // Metallic steel sphere body
+      const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.12, 0, 0, r);
+      grad.addColorStop(0, '#F8FAFC');
+      grad.addColorStop(0.45, '#94A3B8');
+      grad.addColorStop(1, '#334155');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Subtle light-green pachinko seam glint
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.65, -0.7, 0.7);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.32, Math.max(1.5, r * 0.24), 0, Math.PI * 2);
       ctx.fill();
     } else if (pr.kind === 'pan_boomerang') {
       ctx.rotate(time * 18);
@@ -2479,6 +2327,50 @@ export class GameRenderer {
       ctx.lineTo(-wSlab * 0.05, hSlab * 0.2);
       ctx.lineTo(wSlab * 0.16, -hSlab * 0.1);
       ctx.stroke();
+    } else if (pr.kind === 'spider_web_shot') {
+      const r = pr.radius;
+      const isSymbiote = pr.color === '#1E1B4B' || pr.color === '#A855F7';
+      ctx.strokeStyle = isSymbiote ? '#0F172A' : '#E2E8F0';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-Math.sign(pr.vx || 1) * r * 1.9, 0);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+      ctx.fillStyle = isSymbiote ? '#09090B' : '#FFFFFF';
+      ctx.strokeStyle = isSymbiote ? '#C084FC' : '#94A3B8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = isSymbiote ? '#A855F7' : '#CBD5E1';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6 + time * 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05);
+        ctx.stroke();
+      }
+    } else if (pr.kind === 'spider_barrage_web') {
+      const r = pr.radius;
+      const isSymbiote = pr.color === '#1E1B4B' || pr.color === '#A855F7';
+      ctx.rotate(Math.atan2(pr.vy, pr.vx));
+      ctx.strokeStyle = isSymbiote ? '#A855F7' : '#F8FAFC';
+      ctx.lineWidth = r * 0.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.2, 0);
+      ctx.lineTo(r * 1.2, 0);
+      ctx.stroke();
+      ctx.strokeStyle = isSymbiote ? '#09090B' : '#94A3B8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.0, -3);
+      ctx.lineTo(r * 0.8, 3);
+      ctx.stroke();
+      ctx.setLineDash([]);
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -2696,6 +2588,14 @@ export class GameRenderer {
     if (f.attachedVineId) {
       ctx.rotate(-f.facing * f.vineAngle * 0.45);
     }
+    let spiderSwingTilt = 0;
+    if (f.def.id === 'spiderman' && f.spiderSwingTimer > 0 && !f.grounded && Math.abs(f.vx) > 200) {
+      const p = 1 - Math.min(1, f.spiderSwingTimer / 0.52);
+      spiderSwingTilt = Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.54 + 0.16;
+      ctx.translate(0, -48);
+      ctx.rotate(spiderSwingTilt);
+      ctx.translate(0, 48);
+    }
 
     // Death / Downed tilt
     if (f.animState === 'death' || f.isDowned) {
@@ -2780,28 +2680,6 @@ export class GameRenderer {
               bunchDepleted: f.bananaBunchDepleted,
             }
           : undefined;
-      const modelCosmetic = f.modelSwapId ? getCosmeticById(f.modelSwapId) : undefined;
-      if (modelCosmetic?.modelStyle && !isMinimalFx) {
-        ctx.save();
-        switch (modelCosmetic.modelStyle) {
-          case 'golden_statue':
-            ctx.filter = 'sepia(1) saturate(3.2) hue-rotate(8deg) brightness(1.08)';
-            break;
-          case 'hologram_cyber':
-            ctx.filter = 'hue-rotate(155deg) saturate(1.8) brightness(1.2)';
-            ctx.globalAlpha = 0.82;
-            break;
-          case 'shadow_silhouette':
-            ctx.filter = 'brightness(0.28) contrast(2.2) drop-shadow(0 0 6px #F43F5E)';
-            break;
-          case 'spirit_jade':
-            ctx.filter = 'hue-rotate(110deg) saturate(1.45) brightness(1.1)';
-            break;
-          case 'retro_neon':
-            ctx.filter = 'contrast(1.25) saturate(2.1) drop-shadow(0 0 5px #E879F9)';
-            break;
-        }
-      }
       this.drawCharacterRig(
         ctx,
         f.def.id,
@@ -2811,11 +2689,9 @@ export class GameRenderer {
         f.isRageActive,
         f.team,
         bananaOpts,
-        f.skinDef?.useDefaultModel ? null : f.skinDef
+        f.skinDef?.useDefaultModel ? null : f.skinDef,
+        f.luffyGear4Timer > 0
       );
-      if (modelCosmetic?.modelStyle && !isMinimalFx) {
-        ctx.restore();
-      }
 
       // Ryu active animation FX (Comb Hair / Nice Pose / Unsatisfied lightning aura / Granite charge)
       if (f.def.id === 'ryu') {
@@ -2871,6 +2747,656 @@ export class GameRenderer {
             ctx.stroke();
           }
         }
+      }
+
+      // Luffy (One Piece) active VFX: Gear 4 steam/Haki, Gear 5 Nika clouds, Rocket stretch, Gatling flurry, Lightning Catch, Giant Punch
+      if (f.def.id === 'luffy') {
+        const g4 = f.luffyGear4Timer > 0;
+        const g5 = f.isRageActive;
+        if (g4 || g5) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 12) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 66 * pulse);
+          if (g5) {
+            auraGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+            auraGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.24)');
+            auraGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          } else {
+            auraGrad.addColorStop(0, 'rgba(239, 68, 68, 0.34)');
+            auraGrad.addColorStop(0.6, 'rgba(15, 23, 42, 0.25)');
+            auraGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+          }
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 66 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          if (g5) {
+            // Iconic Gear 5 floating cloud scarf puffs
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+            for (let i = 0; i < 6; i++) {
+              const ang = (i / 6) * Math.PI * 2 + time * 1.4;
+              const cx = Math.cos(ang) * 34;
+              const cy = -58 + Math.sin(ang) * 14;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 8.5 + (i % 2) * 2.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            ctx.strokeStyle = 'rgba(254, 202, 202, 0.72)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.arc(0, -48, 44 * pulse, -time * 5, -time * 5 + Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        }
+        if (f.luffyStretchTimer > 0) {
+          ctx.save();
+          ctx.scale(f.facing, 1);
+          const dx = f.luffyStretchTargetX - f.x;
+          const dy = f.luffyStretchTargetY - (f.y - 46);
+          ctx.strokeStyle = g5 ? '#F8FAFC' : g4 ? '#1E293B' : '#FDE6C4';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(8, -46);
+          ctx.lineTo(dx, dy);
+          ctx.stroke();
+          ctx.fillStyle = g5 ? '#FEF08A' : '#DC2626';
+          ctx.beginPath();
+          ctx.arc(dx, dy, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (f.luffyGatlingTimer > 0) {
+          ctx.save();
+          for (let i = 0; i < 4; i++) {
+            const ox = 28 + ((Math.sin(time * 38 + i * 1.9) + 1) * 0.5) * 44;
+            const oy = -62 + i * 11 + Math.cos(time * 32 + i) * 4;
+            ctx.fillStyle = g5 ? 'rgba(254, 240, 138, 0.8)' : 'rgba(239, 68, 68, 0.78)';
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 16, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyBoltCatchTimer > 0) {
+          ctx.save();
+          if (f.luffyBoltCatchTimer > 0.5) {
+            // Phase 0 (1.0s wait in sky): charging thundercloud warning above Luffy before lightning strikes
+            const charge = 1 - Math.min(1, (f.luffyBoltCatchTimer - 0.5) / 1.0);
+            ctx.fillStyle = `rgba(51, 65, 85, ${0.45 + charge * 0.4})`;
+            ctx.beginPath();
+            ctx.ellipse(0, -180, 44 + charge * 18, 16 + charge * 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(254, 240, 138, ${0.3 + charge * 0.65})`;
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(0, -164);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + charge * 0.65})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, -76, 16 * (1 - charge * 0.4), 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (f.luffyBoltCatchTimer > 0.25) {
+            // Phase 1: lightning strikes straight down and Luffy catches the bolt in his hand
+            ctx.strokeStyle = '#FEF08A';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(0, -320);
+            ctx.lineTo(-14, -210);
+            ctx.lineTo(12, -145);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.arc(0, -76, 18 + Math.sin(time * 40) * 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(0, -76, 10 + Math.sin(time * 40) * 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Phase 2: brief residual sparks after throwing the bolt
+            const fade = Math.max(0, f.luffyBoltCatchTimer / 0.25);
+            ctx.fillStyle = `rgba(254, 240, 138, ${fade * 0.7})`;
+            ctx.beginPath();
+            ctx.arc(14, -56, 12 * fade, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyGiantPunchTimer > 0) {
+          ctx.save();
+          const tNorm = Math.min(1, f.luffyGiantPunchTimer / 0.44);
+          const fistX = 62 + (1 - tNorm) * 42;
+          ctx.fillStyle = g5 ? '#F8FAFC' : '#0F172A';
+          ctx.strokeStyle = '#FACC15';
+          ctx.lineWidth = 4;
+          ctx.fillRect(10, -68, fistX - 10, 36);
+          ctx.beginPath();
+          ctx.arc(fistX + 20, -50, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Ace (pyra ID) active skill VFX: Entei giant sun overhead, Flame Breath cone, Rapid Combo fire punches
+      if (f.def.id === 'pyra') {
+        if (f.aceEnteiTimer > 0.42) {
+          ctx.save();
+          const charge = 1 - Math.min(1, (f.aceEnteiTimer - 0.42) / 0.73);
+          const r = 24 + charge * 46;
+          const orbY = -120 - charge * 10;
+          const grad = ctx.createRadialGradient(0, orbY, r * 0.15, 0, orbY, r * 1.35);
+          grad.addColorStop(0, '#FFFFFF');
+          grad.addColorStop(0.32, '#FEF08A');
+          grad.addColorStop(0.68, '#F97316');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, orbY, r * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(254, 240, 138, ${0.4 + Math.sin(time * 28) * 0.25})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, orbY, r * (0.95 + Math.sin(time * 22) * 0.06), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.aceBreathTimer > 0) {
+          ctx.save();
+          const reach = 420 + Math.sin(time * 36) * 32;
+          const grad = ctx.createLinearGradient(16, -54, reach, -54);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+          grad.addColorStop(0.25, 'rgba(253, 224, 71, 0.88)');
+          grad.addColorStop(0.7, 'rgba(249, 115, 22, 0.62)');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(16, -68);
+          ctx.lineTo(reach, -142 + Math.sin(time * 28) * 14);
+          ctx.lineTo(reach, 34 + Math.cos(time * 28) * 14);
+          ctx.lineTo(16, -34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        if (f.aceComboTimer > 0) {
+          ctx.save();
+          for (let i = 0; i < 3; i++) {
+            const ang = time * 26 + i * 2.1;
+            const px = 22 + Math.abs(Math.sin(ang)) * 34;
+            const py = -52 + Math.cos(ang * 1.3) * 18;
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(249, 115, 22, 0.72)' : 'rgba(254, 240, 138, 0.65)';
+            ctx.beginPath();
+            ctx.arc(px, py, 11 + (i % 2) * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Combo-Escape Burst expanding shockwave ring
+      if (f.burstFxTimer > 0) {
+        const p = 1 - Math.min(1, f.burstFxTimer / 0.55);
+        ctx.save();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - p) * 0.95})`;
+        ctx.lineWidth = Math.max(2, (1 - p) * 14);
+        ctx.beginPath();
+        ctx.arc(0, -46, 36 + p * 230, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(186, 230, 253, ${(1 - p) * 0.3})`;
+        ctx.beginPath();
+        ctx.arc(0, -46, 28 + p * 160, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Spider-Man active VFX
+      if (f.def.id === 'spiderman') {
+        const isVenomSkin = f.skinDef?.id === 'skin_spiderman_venom';
+        if (f.spiderBuffTimer > 0) {
+          const pulse = 0.65 + Math.sin(time * 16) * 0.25;
+          ctx.save();
+          ctx.strokeStyle = isVenomSkin
+            ? `rgba(168, 85, 247, ${pulse})`
+            : `rgba(239, 68, 68, ${pulse})`;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(0, -48, 48 + Math.sin(time * 12) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = isVenomSkin
+            ? `rgba(248, 250, 252, ${pulse * 0.55})`
+            : `rgba(59, 130, 246, ${pulse * 0.7})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.arc(0, -48, 54, -time * 5, -time * 5 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (f.spiderSwingTimer > 0) {
+          ctx.save();
+          const p = 1 - Math.min(1, f.spiderSwingTimer / 0.52);
+          const fade = Math.min(1, f.spiderSwingTimer / 0.16);
+          const isTrueSwing = !f.grounded && Math.abs(f.vx) > 200;
+
+          // Trailing wind streaks & curved swoosh arc in tilted swing direction
+          if (isTrueSwing && !isMinimalFx) {
+            ctx.save();
+            ctx.globalAlpha = fade * 0.85;
+            // Curved aerodynamic swoosh arc behind body
+            const arcGrad = ctx.createLinearGradient(-115, -48, 22, -48);
+            if (isVenomSkin) {
+              arcGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+              arcGrad.addColorStop(0.55, 'rgba(192, 132, 252, 0.55)');
+              arcGrad.addColorStop(1, 'rgba(248, 250, 252, 0.92)');
+            } else {
+              arcGrad.addColorStop(0, 'rgba(59, 130, 246, 0)');
+              arcGrad.addColorStop(0.45, 'rgba(59, 130, 246, 0.48)');
+              arcGrad.addColorStop(0.8, 'rgba(239, 68, 68, 0.65)');
+              arcGrad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+            }
+            ctx.strokeStyle = arcGrad;
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-108, -14);
+            ctx.quadraticCurveTo(-56, -72, 24, -64);
+            ctx.stroke();
+
+            // Crisp wind speed streaks
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = isVenomSkin ? 'rgba(216, 180, 254, 0.72)' : 'rgba(224, 242, 254, 0.82)';
+            for (let i = 0; i < 4; i++) {
+              const sy = -78 + i * 19;
+              const sx = -26 - ((i * 19 + time * 260) % 44);
+              const slen = 34 + (i % 2) * 20;
+              ctx.beginPath();
+              ctx.moveTo(sx, sy);
+              ctx.lineTo(sx - slen, sy + 7);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Compute exact wrist position in un-rotated local coordinates
+          const wx0 = 16;
+          const wy0 = -8;
+          const cosT = Math.cos(spiderSwingTilt);
+          const sinT = Math.sin(spiderSwingTilt);
+          const handX = wx0 * cosT - wy0 * sinT;
+          const handY = -48 + wx0 * sinT + wy0 * cosT;
+
+          // Undo body tilt so anchor line locks onto the real world anchor point
+          if (spiderSwingTilt !== 0) {
+            ctx.translate(0, -48);
+            ctx.rotate(-spiderSwingTilt);
+            ctx.translate(0, 48);
+          }
+
+          const ax = (f.spiderSwingAnchorX - f.x) * f.facing;
+          const ay = f.spiderSwingAnchorY - f.y;
+          const vx = ax - handX;
+          const vy = ay - handY;
+          const len = Math.max(1, Math.hypot(vx, vy));
+          const nx = -vy / len;
+          const ny = vx / len;
+          // Whip curve snaps taut quickly after launch
+          const sag = (1 - Math.min(1, p * 2.4)) * 20 * Math.sin(time * 28 + p * 6);
+          const cpx = (handX + ax) * 0.5 + nx * sag;
+          const cpy = (handY + ay) * 0.5 + ny * sag;
+
+          // Outer glow around web cable
+          ctx.globalAlpha = fade;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = isVenomSkin ? 'rgba(168, 85, 247, 0.45)' : 'rgba(226, 232, 240, 0.42)';
+          ctx.lineWidth = isVenomSkin ? 9 : 7;
+          ctx.beginPath();
+          ctx.moveTo(handX, handY);
+          ctx.quadraticCurveTo(cpx, cpy, ax, ay);
+          ctx.stroke();
+
+          // Primary taut silk line
+          ctx.strokeStyle = isVenomSkin ? '#09090B' : '#FFFFFF';
+          ctx.lineWidth = isVenomSkin ? 4.8 : 3.2;
+          ctx.beginPath();
+          ctx.moveTo(handX, handY);
+          ctx.quadraticCurveTo(cpx, cpy, ax, ay);
+          ctx.stroke();
+
+          // Intertwined braided helix silk strand (or Venom symbiote tendril)
+          const segs = isMinimalFx ? 6 : 14;
+          ctx.strokeStyle = isVenomSkin ? '#C084FC' : 'rgba(224, 242, 254, 0.92)';
+          ctx.lineWidth = isVenomSkin ? 1.8 : 1.35;
+          ctx.beginPath();
+          for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const omt = 1 - t;
+            const bx = omt * omt * handX + 2 * omt * t * cpx + t * t * ax;
+            const by = omt * omt * handY + 2 * omt * t * cpy + t * t * ay;
+            const env = Math.sin(t * Math.PI);
+            const wave = isVenomSkin
+              ? Math.sin(t * 20 - time * 26) * 5.2 * env
+              : Math.sin(t * 16 - time * 22) * 3.1 * env;
+            const px = bx + nx * wave;
+            const py = by + ny * wave;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          // Anchor spider-web rosette locked at (ax, ay)
+          ctx.save();
+          ctx.translate(ax, ay);
+          const webR = 13 + Math.sin(time * 18) * 1.5;
+          ctx.fillStyle = isVenomSkin ? 'rgba(192, 132, 252, 0.5)' : 'rgba(255, 255, 255, 0.55)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isVenomSkin ? '#C084FC' : '#FFFFFF';
+          ctx.lineWidth = 1.6;
+          for (let s = 0; s < 6; s++) {
+            const a = s * (Math.PI / 3) + 0.2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * webR, Math.sin(a) * webR);
+            ctx.stroke();
+          }
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, webR * 0.62, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // Web-shooter launch puff ring near wrist
+          if (p < 0.45) {
+            const rp = p / 0.45;
+            ctx.strokeStyle = isVenomSkin
+              ? `rgba(192, 132, 252, ${1 - rp})`
+              : `rgba(255, 255, 255, ${1 - rp})`;
+            ctx.lineWidth = 2.4 * (1 - rp * 0.5);
+            ctx.beginPath();
+            ctx.arc(handX, handY, 6 + rp * 20, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Bright web-shooter glint at wrist
+          ctx.fillStyle = isVenomSkin ? '#E9D5FF' : '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(handX, handY, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.restore();
+        }
+        if (f.spiderBarrageTimer > 0) {
+          ctx.save();
+          const p = f.spiderBarrageTimer / 0.42;
+          ctx.strokeStyle = isVenomSkin
+            ? `rgba(192, 132, 252, ${p})`
+            : `rgba(248, 250, 252, ${p})`;
+          ctx.lineWidth = 2.5;
+          for (let i = -2; i <= 2; i++) {
+            ctx.beginPath();
+            ctx.moveTo(20, -48);
+            ctx.lineTo(118 + Math.random() * 14, -48 + i * 18);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        if (f.spiderMaxTimer > 0) {
+          ctx.save();
+          ctx.strokeStyle = isVenomSkin ? '#C084FC' : '#EF4444';
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.85;
+          for (let i = 0; i < 6; i++) {
+            const ang = time * 14 + i * 1.05;
+            const len = 70 + (i % 2) * 28;
+            ctx.beginPath();
+            ctx.moveTo(-Math.cos(ang) * len, -48 - Math.sin(ang) * len);
+            ctx.lineTo(Math.cos(ang) * len, -48 + Math.sin(ang) * len);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Victim Web Cocoon / Wall-Pin Overlays
+      if (f.spiderWebTrapTimer > 0 || f.spiderWallPinTimer > 0) {
+        ctx.save();
+        const isWallPin = f.spiderWallPinTimer > 0;
+        const rad = isWallPin ? 52 : 34;
+        ctx.fillStyle = isWallPin
+          ? 'rgba(248, 250, 252, 0.28)'
+          : 'rgba(248, 250, 252, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(0, -46, rad * (isWallPin ? 1.05 : 0.88), rad * 1.25, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 2.2;
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          ctx.beginPath();
+          ctx.moveTo(0, -46);
+          ctx.lineTo(Math.cos(a) * rad * 1.15, -46 + Math.sin(a) * rad * 1.25);
+          ctx.stroke();
+        }
+        for (const ring of [0.42, 0.72, 1.0]) {
+          ctx.beginPath();
+          ctx.ellipse(0, -46, rad * ring, rad * 1.1 * ring, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Jungle Boy active VFX
+      if (f.def.id === 'jungle_boy') {
+        if (f.jbSlashTimer > 0) {
+          const p = f.jbSlashTimer / 0.36;
+          ctx.save();
+          ctx.strokeStyle = `rgba(74, 222, 128, ${Math.min(1, p * 1.2)})`;
+          ctx.lineWidth = 7 * p;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(10, -86);
+          ctx.lineTo(96, -12);
+          ctx.moveTo(96, -86);
+          ctx.lineTo(10, -12);
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(220, 252, 231, ${p})`;
+          ctx.lineWidth = 3 * p;
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.jbVineTimer > 0) {
+          ctx.save();
+          const dx = (f.jbVineTargetX - f.x) * f.facing;
+          const dy = f.jbVineTargetY - f.y;
+          ctx.strokeStyle = '#16A34A';
+          ctx.lineWidth = 7;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(10, -48);
+          ctx.quadraticCurveTo(dx * 0.5, dy * 0.5 - 24, dx, dy);
+          ctx.stroke();
+          ctx.strokeStyle = '#86EFAC';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 6]);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.jbTreeTimer > 0) {
+          const p = 1 - Math.min(1, f.jbTreeTimer / 1.4);
+          ctx.save();
+          const reach = Math.min(1, p * 2.2) * 280;
+          for (let i = 0; i < 3; i++) {
+            const yOff = -28 - i * 24;
+            ctx.strokeStyle = i === 1 ? '#713F12' : '#451A03';
+            ctx.lineWidth = 14 - i * 2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-12, yOff);
+            ctx.quadraticCurveTo(reach * 0.45, yOff - 26 + i * 16, reach, yOff + Math.sin(time * 18 + i) * 14);
+            ctx.stroke();
+            ctx.fillStyle = '#16A34A';
+            ctx.beginPath();
+            ctx.arc(reach, yOff + Math.sin(time * 18 + i) * 14, 13, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.jbCounterTimer > 0) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 18) * 0.08;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, -48, 52 * pulse, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.18)';
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Hakari Kinji active VFX: Idle Death Gamble light-green aura, compressed punch burst, Jackpot regen ring
+      if (f.def.id === 'hakari') {
+        if (f.isRageActive) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 14) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 60 * pulse);
+          auraGrad.addColorStop(0, 'rgba(134, 239, 172, 0.34)');
+          auraGrad.addColorStop(0.6, 'rgba(74, 222, 128, 0.2)');
+          auraGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 60 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          const hakariRingColor =
+            f.skinDef && !f.skinDef.useDefaultModel ? f.skinDef.auraColor : '#86EFAC';
+          ctx.strokeStyle = hakariRingColor;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, -48, 46 * pulse, time * 4, time * 4 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (f.hakariPunchFxTimer > 0) {
+          const tNorm = Math.min(1, f.hakariPunchFxTimer / 0.28);
+          ctx.save();
+          ctx.fillStyle = `rgba(134, 239, 172, ${0.45 * tNorm})`;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(14, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 - 18 * tNorm);
+          ctx.lineTo(86 + (1 - tNorm) * 32, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 + 18 * tNorm);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(16, -52);
+          ctx.lineTo(80 + (1 - tNorm) * 28, -52);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.hakariJackpotTimer > 0) {
+          ctx.save();
+          const jpPulse = 1 + Math.sin(time * 10) * 0.06;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(0, -10, 40 * jpPulse, 11 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#DCFCE7';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, -76, 30 * jpPulse, 7 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Hakari Shutter Doors defensive shield (normal C1)
+      if (f.hakariShutterTimer > 0) {
+        const drawShutterDoor = (dx: number, w: number, h: number) => {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.88)';
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          // Horizontal metallic shutter slats
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 1.6;
+          for (let sy = -h + 10; sy < -6; sy += 9) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          // Glowing green hazard trim strip
+          ctx.fillStyle = '#86EFAC';
+          ctx.fillRect(dx - w / 2 + 2, -h + 3, w - 4, 4);
+        };
+        ctx.save();
+        drawShutterDoor(28, 12, 86);
+        drawShutterDoor(-28, 12, 86);
+        ctx.restore();
+      }
+
+      // Hakari clamping shutter doors on ANY enemy (normal C3 clamp both sides; Rage C2 both doors stacked behind target in world coords)
+      if (f.hakariClampTimer > 0) {
+        ctx.save();
+        ctx.scale(f.facing, 1); // un-flip so hakariClampBehindDir aligns with world X
+        const drawClampDoor = (dx: number, w: number, h: number) => {
+          ctx.fillStyle = 'rgba(71, 85, 105, 0.92)';
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 1.8;
+          for (let sy = -h + 10; sy < -6; sy += 10) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#86EFAC';
+          ctx.fillRect(dx - w / 2 + 2, -h + 4, w - 4, 4);
+        };
+        if (f.hakariClampBehindDir === 1 || f.hakariClampBehindDir === -1) {
+          // Rage C2: Two shutter doors stacked behind enemy blocking their flight path
+          const dir = f.hakariClampBehindDir;
+          drawClampDoor(dir * 26, 12, 96);
+          drawClampDoor(dir * 42, 12, 96);
+        } else {
+          // Normal C3: Shutters clamping tightly on both sides of enemy torso
+          drawClampDoor(-22, 12, 90);
+          drawClampDoor(22, 12, 90);
+        }
+        ctx.restore();
       }
 
       // Protective / Counter Overlays
@@ -3475,7 +4001,8 @@ export class GameRenderer {
       bunchActive?: boolean;
       bunchDepleted?: boolean;
     },
-    skinDef?: CharacterSkinDef | null
+    skinDef?: CharacterSkinDef | null,
+    luffyGear4Active = false
   ): void {
     const t = animTime;
     const isRun = animState === 'run';
@@ -3824,18 +4351,65 @@ export class GameRenderer {
       }
 
       case 'pyra': {
-        drawLegs(ss || '#7F1D1D', '#450A0A');
-        drawTorso(32, 36, sp || '#DC2626');
-        drawHead(15, '#FB923C', -3);
-        ctx.fillStyle = isRage ? '#38BDF8' : sa || '#FEF08A';
+        // Portgas D. Ace (Hỏa Quyền): Cowboy hat with orange beads, shirtless torso with bead necklace, black shorts & flaming fists
+        const hatColor = sp || '#EA580C';
+        const brimColor = ss || '#9A3412';
+        const beadColor = sa || '#FDE047';
+        // Black shorts + sturdy boots
+        drawLegs('#0F172A', '#1E293B');
+        // Muscular bare torso
+        drawTorso(30, 34, '#E8B89A');
+        // Yellow belt + blue pouch on hip
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(-15, -31 + bob, 30, 5);
+        ctx.fillStyle = '#2563EB';
+        ctx.fillRect(-14, -29 + bob, 8, 9);
+        // Red/orange bead necklace
+        ctx.fillStyle = '#EF4444';
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath();
+          ctx.arc(i * 4.8, -56 + bob + Math.abs(i) * 0.9, 2.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Subtle flame aura along shoulders in Rage
+        if (isRage) {
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.55)';
+          ctx.beginPath();
+          ctx.arc(0, -48 + bob, 24 + Math.sin(t * 18) * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Head + black messy hair under hat
+        drawHead(14, '#E8B89A', -2);
+        // Freckles across nose
+        ctx.fillStyle = '#9A3412';
+        ctx.fillRect(3, -64 + bob, 1.8, 1.8);
+        ctx.fillRect(7, -64 + bob, 1.8, 1.8);
+        // Iconic wide-brimmed cowboy hat
+        ctx.fillStyle = brimColor;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-12, -76 + bob);
-        ctx.lineTo(-6, -96 + bob + Math.sin(t * 14) * 3);
-        ctx.lineTo(0, -82 + bob);
-        ctx.lineTo(7, -98 + bob + Math.cos(t * 14) * 3);
-        ctx.lineTo(13, -76 + bob);
+        ctx.ellipse(0, -76 + bob, 25, 5.5, -0.05, 0, Math.PI * 2);
         ctx.fill();
-        drawArm(sp || '#DC2626', sa || '#FACC15');
+        ctx.stroke();
+        ctx.fillStyle = hatColor;
+        ctx.beginPath();
+        ctx.roundRect(-12, -89 + bob, 24, 14, 5);
+        ctx.fill();
+        ctx.stroke();
+        // Orange beads band around hat
+        ctx.fillStyle = beadColor;
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath();
+          ctx.arc(i * 4.5, -79 + bob, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Flaming arm / fist
+        drawArm('#E8B89A', isRage ? '#FDE047' : '#F97316');
+        ctx.fillStyle = isRage ? '#FEF08A' : '#FB923C';
+        ctx.beginPath();
+        ctx.arc(17 + armPunch, -46 + bob, isRage ? 10 : 7.5 + Math.sin(t * 20) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
@@ -5006,6 +5580,471 @@ export class GameRenderer {
         break;
       }
 
+      case 'hakari': {
+        // Kinji Hakari (Jujutsu Kaisen): supports custom skin palettes (Tokyo, Fever, Crimson Train, 777 Jackpot)
+        const isFever = sid === 'skin_hakari_fever';
+        const isCrimson = sid === 'skin_hakari_crimson';
+        const isJackpot = sid === 'skin_hakari_jackpot';
+
+        const legColor = ss || '#0F172A';
+        const shoeColor = isJackpot ? '#FACC15' : isCrimson ? '#9F1239' : isFever ? '#5B21B6' : '#334155';
+        const jacketColor = sp || '#1E293B';
+        const shirtColor = isFever ? '#FCE7F3' : isCrimson ? '#18181B' : isJackpot ? '#FEF9C3' : '#F8FAFC';
+        const energyColor = isRage ? (isJackpot ? '#FDE047' : sa || '#4ADE80') : sa || '#86EFAC';
+        const hairBase = isJackpot ? '#064E3B' : isCrimson ? '#450A0A' : isFever ? '#3B0764' : '#1E293B';
+        const hairTop = isJackpot ? '#FDE047' : isCrimson ? '#FB7185' : isFever ? '#F472B6' : '#FACC15';
+        const eyeGlow = isRage || isJackpot ? (isJackpot ? '#4ADE80' : sa || '#4ADE80') : isFever ? '#E879F9' : isCrimson ? '#FACC15' : '#0F172A';
+
+        drawLegs(legColor, shoeColor);
+        // Open Jujutsu jacket over shirt
+        drawTorso(35, 38, jacketColor);
+        ctx.fillStyle = shirtColor;
+        ctx.fillRect(-9, -62 + bob, 18, 25);
+        // Cursed energy lapel / Idle Death Gamble glow
+        ctx.fillStyle = energyColor;
+        ctx.fillRect(-11, -63 + bob, 3, 26);
+        ctx.fillRect(8, -63 + bob, 3, 26);
+        // Jackpot gold trim & emblem on legendary / crimson skins
+        if (isJackpot || isCrimson) {
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(-16, -63 + bob, 32, 3);
+          ctx.beginPath();
+          ctx.arc(0, -49 + bob, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Belt buckle
+        ctx.fillStyle = isJackpot ? '#FACC15' : '#94A3B8';
+        ctx.fillRect(-16, -37 + bob, 32, 5);
+        ctx.fillStyle = isRage ? energyColor : isJackpot ? '#4ADE80' : '#E2E8F0';
+        ctx.fillRect(-4, -38 + bob, 8, 7);
+
+        drawHead(14, '#FDE6C4', -2);
+        // Dark shaved/undercut hair base
+        ctx.fillStyle = hairBase;
+        ctx.fillRect(-13, -80 + bob, 25, 8);
+        // Iconic spiky hair tufts on top
+        ctx.fillStyle = hairTop;
+        ctx.strokeStyle = isJackpot ? '#4ADE80' : outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, -77 + bob);
+        ctx.lineTo(-17, -89 + bob);
+        ctx.lineTo(-7, -84 + bob);
+        ctx.lineTo(-3, -95 + bob);
+        ctx.lineTo(5, -86 + bob);
+        ctx.lineTo(13, -93 + bob);
+        ctx.lineTo(18, -81 + bob);
+        ctx.lineTo(12, -76 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Confident smirk & glowing eyes
+        ctx.fillStyle = eyeGlow;
+        ctx.fillRect(4, -73 + bob, 5, 3);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(5, -66 + bob, 7, 2);
+        // Arms with cursed energy wrap
+        drawArm('#FDE6C4', energyColor);
+        break;
+      }
+
+      case 'luffy': {
+        // Monkey D. Luffy: supports Gear 2, Gear 3, Gear 4, Gear 5, and Prime skins + live Gear 4/5 transforms!
+        const isGear2 = sid === 'skin_luffy_gear2';
+        const isGear3 = sid === 'skin_luffy_gear3';
+        const isGear4Skin = sid === 'skin_luffy_gear4' || luffyGear4Active;
+        const isGear5 = sid === 'skin_luffy_gear5' || isRage;
+
+        const skinTone = isGear5 ? '#F8FAFC' : isGear2 ? '#FBCFE8' : '#FDE6C4';
+        const vestColor = isGear5 ? '#FFFFFF' : isGear4Skin ? '#7F1D1D' : sp || '#DC2626';
+        const shortsColor = isGear5 ? '#F1F5F9' : ss || '#1E3A8A';
+        const sashColor = isGear5 ? '#C084FC' : sa || '#FACC15';
+        const armColor = isGear4Skin || isGear3 ? '#18181B' : skinTone;
+        const fistTrim = isGear5 ? '#FEF08A' : isGear4Skin ? '#EF4444' : '#FACC15';
+
+        drawLegs(shortsColor, '#92400E');
+        // Torso & iconic open red vest
+        drawTorso(isGear4Skin ? 40 : 34, 38, vestColor);
+        ctx.fillStyle = skinTone;
+        ctx.fillRect(-8, -62 + bob, 16, 25);
+        // X-shaped chest scar
+        ctx.strokeStyle = isGear5 ? '#CBD5E1' : '#B91C1C';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -56 + bob);
+        ctx.lineTo(5, -46 + bob);
+        ctx.moveTo(5, -56 + bob);
+        ctx.lineTo(-5, -46 + bob);
+        ctx.stroke();
+        // Yellow / purple sash belt
+        ctx.fillStyle = sashColor;
+        ctx.fillRect(-17, -38 + bob, 34, 6);
+
+        // Gear 5 white floating cloud scarf behind shoulders
+        if (isGear5) {
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.beginPath();
+          ctx.arc(-18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(0, -68 + bob, 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        drawHead(14, skinTone, -2);
+        // Hair
+        ctx.fillStyle = isGear5 ? '#FFFFFF' : '#0F172A';
+        ctx.beginPath();
+        ctx.arc(0, -78 + bob, 14, Math.PI, Math.PI * 2);
+        ctx.fill();
+        // Iconic Straw Hat (unless in full Gear 5 cloud hair!)
+        if (!isGear5) {
+          ctx.fillStyle = '#FACC15';
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, -82 + bob, 22, 5.5, -0.05, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, -83 + bob, 12, Math.PI, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Red hat ribbon
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(-12, -85 + bob, 24, 3.5);
+        } else {
+          // Wild spiky white Nika hair flames
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.moveTo(-14, -78 + bob);
+          ctx.lineTo(-18, -94 + bob);
+          ctx.lineTo(-6, -88 + bob);
+          ctx.lineTo(0, -98 + bob);
+          ctx.lineTo(8, -88 + bob);
+          ctx.lineTo(18, -93 + bob);
+          ctx.lineTo(14, -78 + bob);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Eyes & grin
+        ctx.fillStyle = isGear5 ? '#EF4444' : '#0F172A';
+        ctx.fillRect(4, -73 + bob, 4.5, 3);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(3, -67 + bob, 8, 2.5);
+        drawArm(armColor, fistTrim);
+        break;
+      }
+
+      case 'jungle_boy': {
+        // Jungle Boy: wild tribal warrior with emerald headband, leaf tunic, dual wood blades & jungle Rage aura
+        const tunicColor = sp || '#15803D';
+        const trimColor = sa || '#84CC16';
+        const woodColor = ss || '#78350F';
+        const skinTone = '#D9A066';
+
+        drawLegs(woodColor, '#3F6212');
+        // Leaf cape / vines swaying behind
+        ctx.fillStyle = isRage ? '#22C55E' : '#166534';
+        ctx.beginPath();
+        ctx.moveTo(-14, -60 + bob);
+        ctx.lineTo(-28 - Math.sin(t * 8) * 4, -22 + bob);
+        ctx.lineTo(-6, -28 + bob);
+        ctx.closePath();
+        ctx.fill();
+
+        drawTorso(34, 38, skinTone);
+        // Diagonal leaf shoulder sash
+        ctx.fillStyle = tunicColor;
+        ctx.beginPath();
+        ctx.moveTo(-16, -62 + bob);
+        ctx.lineTo(-2, -62 + bob);
+        ctx.lineTo(17, -28 + bob);
+        ctx.lineTo(4, -28 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Leaf waist skirt
+        ctx.fillStyle = trimColor;
+        ctx.beginPath();
+        ctx.moveTo(-18, -32 + bob);
+        ctx.lineTo(18, -32 + bob);
+        ctx.lineTo(22, -16 + bob);
+        ctx.lineTo(8, -22 + bob);
+        ctx.lineTo(0, -14 + bob);
+        ctx.lineTo(-8, -22 + bob);
+        ctx.lineTo(-22, -16 + bob);
+        ctx.closePath();
+        ctx.fill();
+
+        drawHead(14, skinTone, -2);
+        // Wild messy hair
+        ctx.fillStyle = isRage ? '#14532D' : '#451A03';
+        ctx.beginPath();
+        ctx.moveTo(-16, -78 + bob);
+        ctx.lineTo(-20, -90 + bob);
+        ctx.lineTo(-8, -86 + bob);
+        ctx.lineTo(-2, -97 + bob);
+        ctx.lineTo(7, -87 + bob);
+        ctx.lineTo(17, -92 + bob);
+        ctx.lineTo(15, -78 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Emerald headband + flying tails
+        ctx.fillStyle = isRage ? '#4ADE80' : '#22C55E';
+        ctx.fillRect(-14, -81 + bob, 28, 4.5);
+        ctx.beginPath();
+        ctx.moveTo(-14, -80 + bob);
+        ctx.lineTo(-28, -74 + Math.sin(t * 10) * 4 + bob);
+        ctx.lineTo(-24, -69 + Math.sin(t * 10) * 4 + bob);
+        ctx.lineTo(-14, -76 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Determined eyes
+        ctx.fillStyle = isRage ? '#4ADE80' : '#0F172A';
+        ctx.fillRect(4, -73 + bob, 4.5, 3);
+        // Arms with wooden claw bracers
+        drawArm(skinTone, trimColor);
+        ctx.fillStyle = '#E5E7EB';
+        ctx.beginPath();
+        ctx.moveTo(22, -46 + bob);
+        ctx.lineTo(36, -54 + bob);
+        ctx.lineTo(28, -42 + bob);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+
+      case 'spiderman': {
+        const isVenom = skinDef?.id === 'skin_spiderman_venom';
+        if (isVenom) {
+          // VENOM SYMBIOTE MODEL: bulky obsidian-black alien beast, writhing tendrils, jagged white eyes, fanged grin & white chest spider!
+          const symBody = '#09090B';
+          const symHighlight = '#1E1B4B';
+          // Writhing symbiote tendrils behind shoulders
+          ctx.strokeStyle = '#09090B';
+          ctx.lineWidth = 4.5;
+          ctx.lineCap = 'round';
+          for (let i = -1; i <= 1; i++) {
+            const wave = Math.sin(t * 7 + i * 2.1) * 7;
+            ctx.beginPath();
+            ctx.moveTo(-10 + i * 6, -62 + bob);
+            ctx.quadraticCurveTo(-28 - i * 6, -78 + wave + bob, -38 - Math.abs(i) * 8, -94 + wave * 1.4 + bob);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.strokeStyle = '#09090B';
+            ctx.lineWidth = 4.5;
+          }
+          drawLegs(symBody, symHighlight);
+          // Bulky muscular torso
+          drawTorso(42, 44, symBody);
+          // Glossy purple-blue symbiote highlight along chest rim
+          ctx.fillStyle = 'rgba(147, 51, 234, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(-6, -54 + bob, 9, 14, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+          // Jagged iconic white Venom spider emblem on chest
+          ctx.fillStyle = '#F8FAFC';
+          ctx.beginPath();
+          ctx.moveTo(0, -56 + bob);
+          ctx.lineTo(5, -48 + bob);
+          ctx.lineTo(3, -38 + bob);
+          ctx.lineTo(0, -34 + bob);
+          ctx.lineTo(-3, -38 + bob);
+          ctx.lineTo(-5, -48 + bob);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#F8FAFC';
+          ctx.lineWidth = 2.2;
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * 4, -50 + bob);
+            ctx.lineTo(side * 15, -59 + bob);
+            ctx.moveTo(side * 5, -46 + bob);
+            ctx.lineTo(side * 17, -48 + bob);
+            ctx.moveTo(side * 4, -42 + bob);
+            ctx.lineTo(side * 15, -35 + bob);
+            ctx.stroke();
+          }
+          // Oversized Venom Head (center: 0, -71 + bob, r = 17)
+          const venomCy = -71 + bob;
+          const venomR = 17;
+          drawHead(venomR, symBody, -3);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, venomCy, venomR - 1.2, 0, Math.PI * 2);
+          ctx.clip();
+          // Symmetric aggressive sweeping white symbiote eyes
+          for (const side of [-1, 1]) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(side * 2, venomCy - 1);
+            ctx.lineTo(side * 13.5, venomCy - 9);
+            ctx.quadraticCurveTo(side * 14, venomCy - 1, side * 9.5, venomCy + 1.5);
+            ctx.quadraticCurveTo(side * 5, venomCy + 2.5, side * 2, venomCy - 1);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Wide symmetric fanged grin
+          ctx.fillStyle = '#7F1D1D';
+          ctx.beginPath();
+          ctx.moveTo(-12, venomCy + 5);
+          ctx.quadraticCurveTo(0, venomCy + 13.5, 12, venomCy + 5);
+          ctx.lineTo(10.5, venomCy + 11);
+          ctx.quadraticCurveTo(0, venomCy + 16, -10.5, venomCy + 11);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          for (let i = -3; i <= 3; i++) {
+            const tx = i * 3.1;
+            ctx.beginPath();
+            ctx.moveTo(tx - 1.2, venomCy + 6.8 + Math.abs(i) * -0.45);
+            ctx.lineTo(tx, venomCy + 10.6 - Math.abs(i) * 0.3);
+            ctx.lineTo(tx + 1.2, venomCy + 6.8 + Math.abs(i) * -0.45);
+            ctx.fill();
+          }
+          ctx.restore();
+          // Whipping Venom tongue
+          ctx.strokeStyle = '#EF4444';
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(2, venomCy + 9.5);
+          ctx.quadraticCurveTo(16, venomCy + 16 + Math.sin(t * 14) * 4, 24, venomCy + 6 + Math.cos(t * 14) * 5);
+          ctx.stroke();
+          // Massive clawed arm
+          drawArm(symBody, symHighlight);
+          ctx.strokeStyle = '#F8FAFC';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(22, -48 + bob);
+          ctx.lineTo(31, -50 + bob);
+          ctx.moveTo(22, -44 + bob);
+          ctx.lineTo(32, -44 + bob);
+          ctx.moveTo(22, -40 + bob);
+          ctx.lineTo(30, -37 + bob);
+          ctx.stroke();
+        } else {
+          // CLASSIC SPIDER-MAN SUIT (never changes color across Tobey / Andrew / Tom Holland / Prime!)
+          const suitRed = '#DC2626';
+          const suitBlue = '#1D4ED8';
+          const suitDark = '#0F172A';
+          drawLegs(suitBlue, suitRed);
+          // Red & Blue classic Spider-Man torso
+          drawTorso(33, 38, suitRed);
+          // Classic blue side panels
+          ctx.fillStyle = suitBlue;
+          ctx.fillRect(-16, -54 + bob, 7, 25);
+          ctx.fillRect(9, -54 + bob, 7, 25);
+          // Red belt stripe
+          ctx.fillStyle = suitRed;
+          ctx.fillRect(-16, -32 + bob, 32, 6);
+          // Symmetric chest web grid lines
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.36)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          for (const wy of [-59, -51, -43, -36]) {
+            ctx.moveTo(-9, wy + bob);
+            ctx.lineTo(9, wy + bob);
+          }
+          for (const wx of [-4.5, 0, 4.5]) {
+            ctx.moveTo(wx, -63 + bob);
+            ctx.lineTo(wx, -32 + bob);
+          }
+          ctx.stroke();
+          // Crisp black spider emblem on chest
+          ctx.fillStyle = suitDark;
+          ctx.beginPath();
+          ctx.ellipse(0, -49 + bob, 2.8, 4.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = suitDark;
+          ctx.lineWidth = 1.4;
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * 2, -52 + bob);
+            ctx.lineTo(side * 8, -56 + bob);
+            ctx.moveTo(side * 2, -50 + bob);
+            ctx.lineTo(side * 9, -50 + bob);
+            ctx.moveTo(side * 2, -47 + bob);
+            ctx.lineTo(side * 8, -42 + bob);
+            ctx.stroke();
+          }
+          // Classic red Spider-Man mask (true center: hx = 0, hy = -70 + bob, r = 14.5)
+          const headCy = -70 + bob;
+          const headR = 14.5;
+          drawHead(headR, suitRed, -2);
+          // Symmetric black web-line grid clipped tightly inside mask circle
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, headCy, headR - 1.2, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+          ctx.lineWidth = 0.85;
+          // Radial web spokes perfectly centered at (0, headCy)
+          ctx.beginPath();
+          for (let i = 0; i < 12; i++) {
+            const ang = (i * Math.PI) / 6;
+            ctx.moveTo(0, headCy);
+            ctx.lineTo(Math.cos(ang) * headR, headCy + Math.sin(ang) * headR);
+          }
+          ctx.stroke();
+          // Concentric subtle web rings
+          ctx.beginPath();
+          ctx.arc(0, headCy, headR * 0.42, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, headCy, headR * 0.78, 0, Math.PI * 2);
+          ctx.stroke();
+          // Subtle mask highlight on forehead for 3D depth
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.beginPath();
+          ctx.ellipse(0, headCy - 7.5, 6.5, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          // Perfectly mirrored, crisp, expressive Spider-Man lenses (identical left & right!)
+          for (const side of [-1, 1]) {
+            // Bold black lens frame
+            ctx.fillStyle = suitDark;
+            ctx.beginPath();
+            ctx.moveTo(side * 1.6, headCy + 0.2);
+            ctx.quadraticCurveTo(side * 5.2, headCy - 5.2, side * 11.4, headCy - 5.4);
+            ctx.quadraticCurveTo(side * 12.2, headCy + 2.2, side * 7.6, headCy + 4.3);
+            ctx.quadraticCurveTo(side * 3.8, headCy + 4.2, side * 1.6, headCy + 0.2);
+            ctx.closePath();
+            ctx.fill();
+            // Bright white expressive inner lens
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(side * 3.0, headCy + 0.3);
+            ctx.quadraticCurveTo(side * 5.8, headCy - 3.6, side * 10.0, headCy - 3.7);
+            ctx.quadraticCurveTo(side * 10.5, headCy + 1.5, side * 7.2, headCy + 3.0);
+            ctx.quadraticCurveTo(side * 4.4, headCy + 2.9, side * 3.0, headCy + 0.3);
+            ctx.closePath();
+            ctx.fill();
+            // Subtle cool silver shine inside lower corner
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
+            ctx.beginPath();
+            ctx.moveTo(side * 4.2, headCy + 1.1);
+            ctx.quadraticCurveTo(side * 7.2, headCy + 2.3, side * 9.2, headCy + 0.8);
+            ctx.quadraticCurveTo(side * 7.5, headCy + 3.0, side * 4.2, headCy + 1.1);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Agile arm with red glove + web-shooter cuff
+          drawArm(suitBlue, suitRed);
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fillRect(19, -47 + bob, 4, 4);
+          if (isRage) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, -52 + bob, 42 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -5248,94 +6287,7 @@ export class GameRenderer {
     weather: WeatherType,
     quality: GraphicsQuality
   ): void {
-    if (quality === 'potato' || quality === 'low') return;
-    this.ensureWeatherDrops(weather, w, h, quality);
-
-    ctx.save();
-
-    // Fog / Blizzard / Sandstorm atmospheric tint
-    if (weather === 'fog') {
-      const fogKey = `${h}`;
-      if (this.cachedFogKey !== fogKey || !this.cachedFogGrad) {
-        const fogGrad = ctx.createLinearGradient(0, 0, 0, h);
-        fogGrad.addColorStop(0, 'rgba(148, 163, 184, 0.25)');
-        fogGrad.addColorStop(1, 'rgba(203, 213, 225, 0.45)');
-        this.cachedFogGrad = fogGrad;
-        this.cachedFogKey = fogKey;
-      }
-      ctx.fillStyle = this.cachedFogGrad;
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'blizzard') {
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.24)';
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'sandstorm') {
-      ctx.fillStyle = 'rgba(217, 119, 6, 0.22)';
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'heatwave') {
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.08 + Math.sin(time * 5) * 0.03})`;
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'thunderstorm') {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    // Animate particles in screen space
-    for (const d of this.weatherDrops) {
-      if (weather === 'rain' || weather === 'thunderstorm') {
-        d.x -= 4.5;
-        d.y += 16;
-        if (d.y > h) {
-          d.y = -20;
-          d.x = Math.random() * (w + 120);
-        }
-        if (d.x < -20) d.x = w + 20;
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x - 4, d.y + d.len);
-        ctx.stroke();
-      } else if (weather === 'snow') {
-        d.x += Math.sin(time * 2 + d.y * 0.02) * 0.9;
-        d.y += 2.2;
-        if (d.y > h) {
-          d.y = -10;
-          d.x = Math.random() * w;
-        }
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (weather === 'blizzard') {
-        d.x -= 11;
-        d.y += 4.5;
-        if (d.x < -10) d.x = w + 10;
-        if (d.y > h) d.y = -10;
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (weather === 'sandstorm') {
-        d.x += 13;
-        d.y += Math.sin(time * 5 + d.x * 0.02) * 1.5;
-        if (d.x > w + 10) d.x = -10;
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.55)';
-        ctx.fillRect(d.x, d.y, d.size * 2.5, d.size * 0.8);
-      } else if (weather === 'heatwave') {
-        d.y -= 1.8;
-        d.x += Math.sin(time * 3 + d.y * 0.05) * 0.7;
-        if (d.y < -10) {
-          d.y = h + 10;
-          d.x = Math.random() * w;
-        }
-        ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size * 0.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
+    this.weatherRenderer.drawOverlay(ctx, w, h, time, weather, quality);
   }
 
   private drawRageCutin(
@@ -5676,16 +6628,21 @@ export class GameRenderer {
       }
 
       case 'pyra': {
-        // Blue Hellfire Flame Tornado
-        for (let i = 0; i < 5; i++) {
-          const ry = 60 - i * 30;
-          const rw = 36 + i * 16 + Math.sin(p * 18 + i) * 8;
-          ctx.strokeStyle = i % 2 === 0 ? '#38BDF8' : '#FACC15';
-          ctx.lineWidth = 6;
-          ctx.beginPath();
-          ctx.ellipse(0, ry, rw, 14, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        // Ace Dai Enkai · Entei: Blazing miniature sun + cowboy hat silhouette
+        const sunGrad = ctx.createRadialGradient(0, -10, 12, 0, -10, 92);
+        sunGrad.addColorStop(0, '#FFFFFF');
+        sunGrad.addColorStop(0.32, '#FEF08A');
+        sunGrad.addColorStop(0.68, '#F97316');
+        sunGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(0, -10, 92 + Math.sin(p * 20) * 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 26, 68, 12, 0, 0, Math.PI * 2);
+        ctx.stroke();
         break;
       }
 
@@ -6080,6 +7037,130 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.ellipse(28, 0, 48, 10, 0, 0, Math.PI * 2);
         ctx.fill();
+        break;
+      }
+
+      case 'hakari': {
+        // Idle Death Gamble: green glowing pachinko shutter doors + "777" jackpot emblem
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.3)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        // Left & right metallic shutter doors
+        for (const sx of [-38, 38]) {
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#86EFAC';
+          ctx.lineWidth = 4;
+          ctx.fillRect(sx - 18, -56, 36, 112);
+          ctx.strokeRect(sx - 18, -56, 36, 112);
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 3;
+          for (let sy = -42; sy <= 42; sy += 14) {
+            ctx.beginPath();
+            ctx.moveTo(sx - 15, sy);
+            ctx.lineTo(sx + 15, sy);
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = '#86EFAC';
+        ctx.font = '900 38px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('777', 0, 2);
+        break;
+      }
+
+      case 'luffy': {
+        // Straw Hat & Gear 5 Sun God emblem
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 72, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 10, 42, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(-42, 0, 84, 12);
+        break;
+      }
+
+      case 'jungle_boy': {
+        // Jungle Boy ancient emerald leaf & roar emblem
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 86, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#15803D';
+        ctx.strokeStyle = '#86EFAC';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, -68);
+        ctx.quadraticCurveTo(64, -18, 0, 66);
+        ctx.quadraticCurveTo(-64, -18, 0, -68);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#DCFCE7';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -48);
+        ctx.lineTo(0, 48);
+        ctx.stroke();
+        break;
+      }
+
+      case 'spiderman': {
+        // Radial web backdrop + sharp spider silhouette emblem
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.lineWidth = 2.5;
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * 92, Math.sin(a) * 92);
+          ctx.stroke();
+        }
+        for (const r of [30, 56, 82]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#F8FAFC';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 18, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -22, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#F8FAFC';
+        ctx.lineWidth = 5;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(side * 12, -16);
+          ctx.lineTo(side * 44, -42);
+          ctx.lineTo(side * 66, -18);
+          ctx.moveTo(side * 16, -2);
+          ctx.lineTo(side * 58, -16);
+          ctx.lineTo(side * 76, 12);
+          ctx.moveTo(side * 16, 14);
+          ctx.lineTo(side * 54, 24);
+          ctx.lineTo(side * 66, 56);
+          ctx.moveTo(side * 10, 26);
+          ctx.lineTo(side * 34, 52);
+          ctx.lineTo(side * 28, 76);
+          ctx.stroke();
+        }
         break;
       }
 

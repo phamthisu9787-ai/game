@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink, Award, ShieldCheck, Flame, Sparkles, PartyPopper } from 'lucide-react';
+import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink, Award, ShieldCheck, Flame, Sparkles, PartyPopper, Ticket, Swords, Crown } from 'lucide-react';
+import { getCosmeticById } from '../game/cosmetics';
 import { getTitleById } from '../game/ranks';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
@@ -62,6 +63,20 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
         {(
           [
             {
+              key: 'collection',
+              label: 'Bộ Sưu Tập, Gacha & Trang Trí',
+              icon: <Crown className="w-5 h-5 text-fuchsia-400" />,
+              accent: 'text-fuchsia-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'collection'),
+            },
+            {
+              key: 'online',
+              label: 'Chế Độ Online (Thưởng Vé Gacha)',
+              icon: <Swords className="w-5 h-5 text-emerald-400" />,
+              accent: 'text-emerald-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'online'),
+            },
+            {
               key: 'expert_perfect',
               label: 'Nhóm Hoàn Hảo (Expert & Raid)',
               icon: <ShieldCheck className="w-5 h-5 text-sky-400" />,
@@ -99,37 +114,82 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
               {group.list.map((ach) => {
                 const done = stats.unlockedAchievements.includes(ach.id);
                 const titleReward = ach.titleRewardId ? getTitleById(ach.titleRewardId) : null;
+                const cosmeticReward = ach.cosmeticRewardId ? getCosmeticById(ach.cosmeticRewardId) : null;
                 return (
                   <div
                     key={ach.id}
                     className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${
                       done
-                        ? 'bg-emerald-950/20 border-emerald-500/40'
-                        : 'bg-[#141824] border-slate-800'
+                        ? ach.exclusiveReward
+                          ? 'bg-gradient-to-r from-amber-950/40 via-rose-950/30 to-purple-950/40 border-amber-400/60 shadow-[0_0_20px_rgba(250,204,21,0.16)]'
+                          : 'bg-emerald-950/20 border-emerald-500/40'
+                        : ach.exclusiveReward
+                          ? 'bg-gradient-to-r from-[#1D162B] to-[#141824] border-amber-500/45'
+                          : 'bg-[#141824] border-slate-800'
                     }`}
                   >
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-white">{ach.title}</span>
-                        {done && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
-                        {titleReward && (
-                          <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold"
-                            style={{
-                              color: titleReward.color,
-                              borderColor: `${titleReward.color}55`,
-                              backgroundColor: `${titleReward.color}18`,
-                            }}
-                          >
-                            <Award className="w-3 h-3" />
-                            {titleReward.name}
+                        <span className={`font-semibold ${ach.exclusiveReward ? 'text-amber-200' : 'text-white'}`}>
+                          {ach.title}
+                        </span>
+                        {ach.exclusiveReward && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-[9.5px] font-extrabold uppercase tracking-wider text-amber-200">
+                            Độc Quyền
                           </span>
                         )}
+                        {done && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
                       </div>
                       <p className="text-xs text-slate-400">{ach.description}</p>
+                      {(titleReward || cosmeticReward) && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {titleReward && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold"
+                              style={{
+                                color: titleReward.color,
+                                borderColor: `${titleReward.color}55`,
+                                backgroundColor: `${titleReward.color}18`,
+                              }}
+                            >
+                              <Award className="w-3 h-3" />
+                              Bảng tên: {titleReward.name}
+                            </span>
+                          )}
+                          {cosmeticReward && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold"
+                              style={{
+                                color: cosmeticReward.primaryColor,
+                                borderColor: `${cosmeticReward.primaryColor}55`,
+                                backgroundColor: `${cosmeticReward.primaryColor}18`,
+                              }}
+                            >
+                              <Sparkles className="w-3 h-3" />
+                              {cosmeticReward.name}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="font-mono-num text-sm font-bold text-amber-400 shrink-0">
-                      +{ach.reward} Xu
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      {ach.reward > 0 && (
+                        <div className="font-mono-num text-sm font-bold text-amber-400">
+                          +{ach.reward.toLocaleString('vi-VN')} Xu
+                        </div>
+                      )}
+                      {ach.ticketReward && ach.ticketReward > 0 && (
+                        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 font-mono-num text-[11px] font-bold text-purple-200">
+                          <Ticket className="w-3 h-3 text-purple-300" />
+                          +{ach.ticketReward} Vé
+                        </div>
+                      )}
+                      {ach.exclusiveReward && (
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-400/40 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                          <Sparkles className="w-3 h-3 text-yellow-200" />
+                          Vật Phẩm Độc Quyền
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -262,23 +322,6 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
     const upper = raw.toUpperCase();
     if (!raw) return;
 
-    if (raw === 'taodz') {
-      soundEngine.unlock();
-      setSubmittingCode(true);
-      const res = await socialClient.unlockAdmin('taodz');
-      setSubmittingCode(false);
-      if (res.ok) {
-        soundEngine.playSfx('buy');
-        setCodeInput('');
-        setFeedback({ ok: true, text: 'Đã mở khóa Trang Quản Trị Admin!' });
-        onOpenAdmin?.();
-      } else {
-        soundEngine.playSfx('click');
-        setFeedback({ ok: false, text: res.error || 'Không thể mở Admin.' });
-      }
-      return;
-    }
-
     if (raw === 'LInXJXcV1NMJlMnT') {
       soundEngine.unlock();
       if (redeemedCodes.includes('LInXJXcV1NMJlMnT')) {
@@ -335,9 +378,14 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         return;
       }
       setSubmittingCode(true);
-      const res = await socialClient.redeemGiftCode(upper);
+      const res = await socialClient.redeemGiftCode(raw);
       setSubmittingCode(false);
-      if (res.ok && res.giftCode) {
+      if (res.ok && res.adminUnlocked) {
+        soundEngine.playSfx('buy');
+        setCodeInput('');
+        setFeedback({ ok: true, text: 'Đã mở khóa Trang Quản Trị Admin!' });
+        onOpenAdmin?.();
+      } else if (res.ok && res.giftCode) {
         onRedeemCustomGiftCode?.(res.giftCode);
         setCodeInput('');
         const parts: string[] = [];
@@ -436,7 +484,7 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
         <div className="space-y-1">
           <div className="font-display text-xl font-bold uppercase text-sky-300 flex items-center gap-2">
             <Users className="w-5 h-5" />
-            Cộng đồng Frx Arena!
+            Cộng đồng Frx Battlegrounds
           </div>
           <p className="text-xs sm:text-sm text-slate-300">
             Giao lưu, tìm kèo đấu Online, góp ý cập nhật và săn code mới cùng mọi người.

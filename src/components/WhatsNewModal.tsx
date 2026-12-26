@@ -20,45 +20,48 @@ const BADGE_COLOR_CLASSES: Record<WhatsNewSectionPayload['badgeColor'], string> 
 };
 
 const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 9',
-  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
+  version: 'UPDATE 12',
+  subtitle: 'Jungle Boy • Burst Thoát Combo • Leo Tháp 10 Tầng • Truy Nã Online • Buff Ace & Nerf Kashimo',
   updatedAt: 0,
   sections: [
     {
-      badge: 'NHÂN VẬT MỚI',
-      badgeColor: 'rose',
-      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
-      items: [
-        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
-        'Chiêu 1 (Granite Blast): Tap 37.5 sát thương (+5% nhiệt) / Hold 75 sát thương (tích lực 1.1s, +20% nhiệt), hồi 0.5s, gây choáng, phá block.',
-        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 300 sát thương, choáng full, phá block, hồi 10s).',
-        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (39 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
-      ],
-    },
-    {
-      badge: 'COSMETIC · 0% PVP',
-      badgeColor: 'sky',
-      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
-      items: [
-        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
-        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
-      ],
-    },
-    {
-      badge: 'SLOT PHỤ KIỆN',
+      badge: 'TƯỚNG MỚI',
       badgeColor: 'emerald',
-      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      title: 'Jungle Boy — Chiến Binh Rừng Xanh (850 Xu)',
       items: [
-        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
-        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+        'Nội tại: Tăng +10% toàn bộ chỉ số khi thi đấu ở map Rừng Ma Thuật và Đỉnh Tuyết Vĩnh Cửu.',
+        'C1: Lao tới chém 2 nhát cắt chéo gây choáng (block được). C2: Biến ra sau quật liên tục gây choáng 1s và chảy máu 2s sau khi kết thúc. C3: Ném dây rừng kéo đối thủ gây choáng 2s (block được).',
+        'Nộ C1: Gầm rừng xanh gây choáng AoE 3s. Nộ C2: Cổ thụ từ lưng lao tới quật đối thủ vào tường (1.4s). Nộ C3: Thế Phản Đòn (Counter) phá block & choáng ngược.',
       ],
     },
     {
-      badge: 'CÂN BẰNG SKIN',
-      badgeColor: 'amber',
-      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      badge: 'COMBO & CÂN BẰNG',
+      badgeColor: 'sky',
+      title: 'Burst (Single & Online) • Ace • Kashimo',
       items: [
-        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
+        'Rework Burst: kích hoạt BẤT KỲ LÚC NÀO (không cần bị combo ≥5 hit), tốn 50% Nộ (không giới hạn số lần), gây 100 sát thương + choáng 3 giây (không đẩy lùi).',
+        'Tùy chỉnh phím Burst riêng cho Player 1 ([B]) & Player 2 ([M]) trong Cài đặt, cùng nút Burst riêng tùy chỉnh vị trí/kích cỡ trên Mobile.',
+        'Ace C2 (Thổi Lửa): tăng tầm rộng x2 và thổi tan chiêu Sương Tịnh cùng đạn băng. Kashimo: hồi chiêu x1.2. Đổi tên "Boss 4 Pha" thành "Boss".',
+      ],
+    },
+    {
+      badge: 'CHẾ ĐỘ MỚI',
+      badgeColor: 'amber',
+      title: 'Leo Tháp 10 Tầng (Single & Online 2–4P)',
+      items: [
+        'Bản đồ mỗi tầng bắt buộc RANDOM. Chọn 4 độ khó nhân hệ số thưởng. Tầng thường spawn dần 10–20 tướng ngẫu nhiên (trong 28 nhân vật, 1/2 HP & chỉ số, kỹ năng như Bot thật).',
+        'Leo Tháp Online nằm ngay trong mục chọn Thể loại phòng đấu và yêu cầu ít nhất 2 người chơi Đội Đỏ cùng hợp lực.',
+        'Sau mỗi tầng hồi +30% HP và chọn 1 trong 3 phụ kiện ngẫu nhiên MAX Lv.10. Tầng 5 & 10 là Boss Hắc Đế Hư Không (Easy).',
+      ],
+    },
+    {
+      badge: 'TRUY NÃ ONLINE',
+      badgeColor: 'rose',
+      title: 'Hệ Thống Truy Nã (Bounty) Online PvP',
+      items: [
+        'Người chơi đạt chuỗi thắng Online ≥3 trận tự động bị treo thưởng Truy Nã.',
+        'Bạn có thể dùng Xu để treo thêm tiền thưởng lên người chơi khác trong Bảng Truy Nã (tại Sảnh Online / BXH).',
+        'Hạ gục mục tiêu đang bị truy nã trong trận Online để hốt trọn toàn bộ tiền thưởng!',
       ],
     },
   ],

@@ -15,26 +15,26 @@ export const RYU_CONSTANTS = {
   NICE_POSE_ANIM_SEC: 1.0,
   COMB_HAIR_ANIM_SEC: 2.25,
 
-  GRANITE_TAP_DAMAGE: 37.5,
+  GRANITE_TAP_DAMAGE: 46.875,
   GRANITE_TAP_COOLDOWN: 0.5,
-  GRANITE_HOLD_DAMAGE: 75,
+  GRANITE_HOLD_DAMAGE: 93.75,
   GRANITE_HOLD_CHARGE_SEC: 1.1,
   GRANITE_HOLD_COOLDOWN: 0.5,
 
-  UNSATISFIED_TOTAL_DAMAGE: 300,
-  UNSATISFIED_HIT_DAMAGES: [60, 60, 60, 120] as readonly [number, number, number, number],
+  UNSATISFIED_TOTAL_DAMAGE: 375,
+  UNSATISFIED_HIT_DAMAGES: [75, 75, 75, 150] as readonly [number, number, number, number],
   UNSATISFIED_ANIM_SEC: 1.0,
   UNSATISFIED_STUN_SEC: 1.0,
   UNSATISFIED_COOLDOWN: 10.0,
 
-  APPETIZER_BEAM_DAMAGE: 39,
+  APPETIZER_BEAM_DAMAGE: 48.75,
   APPETIZER_BEAM_COUNT: 3,
   APPETIZER_ANIM_SEC: 0.9,
   APPETIZER_COOLDOWN: 8.0,
 
   RAGE_BEAM_DURATION_SEC: 3.0,
   RAGE_BEAM_LOCK_SEC: 3.0,
-  RAGE_BEAM_DAMAGE_PER_SEC: 180,
+  RAGE_BEAM_DAMAGE_PER_SEC: 225,
 } as const;
 
 export interface RyuHeatState {
@@ -117,23 +117,20 @@ export function canRyuUseSkill(
 }
 
 /**
- * Adds heat to Ryu and triggers the 2.25s hair-comb overheat reset when heat hits 100%.
+ * Adds heat to Ryu and enters overheat (locking Skill 1 & Skill 3) when heat hits 100%.
+ * Hair-comb reset is now triggered manually via double-jump + normal attack (not auto-triggered).
  */
 export function addRyuHeat(
   state: RyuHeatState,
   deltaHeat: number,
-  options?: { deferComb?: boolean }
+  _options?: { deferComb?: boolean }
 ): { triggeredOverheat: boolean; actionLockSec: number } {
   const nextHeat = clampRyuHeat(state.heat + deltaHeat);
   state.heat = nextHeat;
   if (nextHeat >= RYU_CONSTANTS.HEAT_MAX) {
     state.overheated = true;
-    if (options?.deferComb) {
-      state.pendingCombAfterRage = true;
-      return { triggeredOverheat: true, actionLockSec: 0 };
-    }
-    state.combTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
-    return { triggeredOverheat: true, actionLockSec: RYU_CONSTANTS.COMB_HAIR_ANIM_SEC };
+    state.pendingCombAfterRage = false;
+    return { triggeredOverheat: true, actionLockSec: 0 };
   }
   return { triggeredOverheat: false, actionLockSec: 0 };
 }
@@ -173,8 +170,40 @@ export function triggerRyuNicePose(
 }
 
 /**
+ * Double-jump + normal attack in air while overheated (100% heat) -> manual hair-comb reset (2.25s -> 0% heat).
+ */
+export function triggerRyuHairComb(
+  state: RyuHeatState,
+  params: { grounded: boolean; jumpsUsed: number; actionLockTimer: number }
+): { ok: boolean; actionLockSec: number } {
+  if (params.grounded || params.jumpsUsed < 2) {
+    return { ok: false, actionLockSec: 0 };
+  }
+  if (!state.overheated && state.heat < RYU_CONSTANTS.HEAT_MAX) {
+    return { ok: false, actionLockSec: 0 };
+  }
+  if (
+    params.actionLockTimer > 0 ||
+    state.combTimer > 0 ||
+    state.nicePoseTimer > 0 ||
+    state.graniteCharging ||
+    state.unsatisfiedTimer > 0 ||
+    state.rageBeamTimer > 0
+  ) {
+    return { ok: false, actionLockSec: 0 };
+  }
+  state.pendingCombAfterRage = false;
+  state.overheated = true;
+  state.combTimer = RYU_CONSTANTS.COMB_HAIR_ANIM_SEC;
+  return {
+    ok: true,
+    actionLockSec: RYU_CONSTANTS.COMB_HAIR_ANIM_SEC,
+  };
+}
+
+/**
  * Activates Ryu's Rage: 3.0s ultra-wide beam, empties Rage to 0, sets heat to 100%.
- * After the 3.0s beam ends, Ryu automatically enters the 2.25s hair-comb reset back to 0% heat.
+ * Hair-comb reset is triggered manually afterwards via double-jump + normal attack.
  */
 export function triggerRyuRage(state: RyuHeatState): {
   rageAfter: number;
@@ -189,7 +218,7 @@ export function triggerRyuRage(state: RyuHeatState): {
   state.unsatisfiedTimer = 0;
   state.heat = RYU_CONSTANTS.HEAT_MAX;
   state.overheated = true;
-  state.pendingCombAfterRage = true;
+  state.pendingCombAfterRage = false;
   return {
     rageAfter: 0,
     heatAfter: RYU_CONSTANTS.HEAT_MAX,
